@@ -102,6 +102,7 @@ class MainActivity:ComponentActivity(){
  LaunchedEffect(Unit){while(true){running=AssistantService.running;revision++;delay(2000)}}
  val tabs=listOf("Главная","Чаты","Обучение","Инструменты")
  val nav: (String)->Unit={if(page!=it){page=it;status=""}}
+ val tabNav: (String)->Unit={target->nav(if(target=="Чаты"&&SenderPolicy.mode(s)==SenderMode.PERSONAL)"Личные чаты Telegram" else target)}
  BackHandler(enabled=page!="Главная"&&page!="Добро пожаловать"){nav(LayoutPolicy.parent(page))}
  val fold by produceState<FoldingFeature?>(null){
   WindowInfoTracker.getOrCreate(this@MainActivity).windowLayoutInfo(this@MainActivity).collect{info->
@@ -111,6 +112,7 @@ class MainActivity:ComponentActivity(){
  var origin by remember{mutableStateOf(Offset.Zero)}
  val density=LocalDensity.current
  val pageScroll=rememberSaveable(page,saver=ScrollState.Saver){ScrollState(0)}
+ val buildVersion=remember{runCatching{packageManager.getPackageInfo(packageName,0).versionName}.getOrNull()?:"—"}
  Surface(color=bg,modifier=Modifier.fillMaxSize()){
  BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().onGloballyPositioned{origin=it.positionInWindow()}){
  val vertical=fold?.takeIf{it.orientation==FoldingFeature.Orientation.VERTICAL}
@@ -131,7 +133,7 @@ class MainActivity:ComponentActivity(){
     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(40.dp));Column{Text("AMEN",fontSize=19.sp,fontWeight=FontWeight.Bold,color=AmenWhite);Text("TELEGRAM AI",fontSize=10.sp,color=cyan)}}
     AmenStatus(running)
     HorizontalDivider(Modifier.padding(vertical=8.dp))
-    tabs.forEachIndexed{i,t->SideNav(t,listOf("⌂","▤","✧","▦")[i],LayoutPolicy.tab(page)==t){nav(t)}}
+    tabs.forEachIndexed{i,t->SideNav(t,listOf("⌂","▤","✧","▦")[i],LayoutPolicy.tab(page)==t){tabNav(t)}}
     HorizontalDivider(Modifier.padding(vertical=8.dp))
     listOf("Поручения","Модели","Ресурсы","Настройки").forEach{t->SideNav(t,"›",page==t){nav(t)}}
    }
@@ -141,7 +143,7 @@ class MainActivity:ComponentActivity(){
  Column(Modifier.weight(1f).fillMaxHeight()){
  if(page!="Добро пожаловать")Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
  if(page !in tabs && page!="Добро пожаловать")IconButton(onClick={nav(LayoutPolicy.parent(page))}){Icon(Icons.Outlined.ArrowBack,contentDescription="Назад",tint=cyan)}
- if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(40.dp));Column{Text("AMEN",fontSize=20.sp,fontWeight=FontWeight.Bold);Text("TELEGRAM AI",fontSize=10.sp,color=cyan)}}}else Text(page,fontSize=if(maxWidth<360.dp)18.sp else 22.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
+ if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(40.dp));Column{Text("Amen AI",fontSize=19.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)}}}else Text(page,fontSize=if(maxWidth<360.dp)18.sp else 22.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
  if(page=="Главная"&&!width)AmenStatus(running,activeText="Активен",inactiveText="Стоп")
  if(!width)IconButton(onClick={nav("Настройки")}){Icon(Icons.Outlined.Settings,contentDescription="Настройки",tint=cyan)}
  }
@@ -786,7 +788,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Правила ответов","Управление автоматизацией"){nav("Правила ответов")}
  LinkTile("Режим активности","Расписание и временная пауза"){nav("Режим активности")}
  LinkTile("Диагностика","Проверка подключения и готовности"){nav("Диагностика")}
- Tile("Версия приложения","0.28.0 · нативный Android · ARM64")
+ Tile("Версия приложения",buildVersion+" · нативный Android · ARM64")
  LinkTile("Фоновый режим","Системные настройки Android"){
  startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))
  }
@@ -889,7 +891,7 @@ class MainActivity:ComponentActivity(){
  }
  if(busy||status.isNotBlank())Box(Modifier.padding(horizontal=12.dp,vertical=4.dp)){AmenResult(status,busy){status=""}}
  if(page!="Добро пожаловать"&&!width)NavigationBar(containerColor=panel,modifier=Modifier.height(64.dp),windowInsets=WindowInsets(0,0,0,0)){
- tabs.forEachIndexed{i,t->NavigationBarItem(selected=LayoutPolicy.tab(page)==t,onClick={nav(t)},icon={Icon(amenIcon(t),contentDescription=null,modifier=Modifier.size(23.dp))},colors=NavigationBarItemDefaults.colors(selectedIconColor=cyan,selectedTextColor=cyan,indicatorColor=Color(0xFF25284B),unselectedIconColor=AmenMuted,unselectedTextColor=AmenMuted),label={Text(t,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)})}
+ tabs.forEachIndexed{i,t->NavigationBarItem(selected=LayoutPolicy.tab(page)==t,onClick={tabNav(t)},icon={Icon(amenIcon(t),contentDescription=null,modifier=Modifier.size(23.dp))},colors=NavigationBarItemDefaults.colors(selectedIconColor=cyan,selectedTextColor=cyan,indicatorColor=Color(0xFF25284B),unselectedIconColor=AmenMuted,unselectedTextColor=AmenMuted),label={Text(t,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)})}
  }
  }
  }

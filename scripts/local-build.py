@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import zipfile
+from elf_alignment import check_elf
 
 ROOT = Path(__file__).resolve().parents[1]
 NDK = "28.2.13676358"
@@ -62,6 +63,12 @@ def main():
         native = [n for n in z.namelist() if n.startswith("lib/") and n.endswith(".so")]
         if not native or any(not n.startswith("lib/arm64-v8a/") for n in native):
             raise RuntimeError("Unexpected APK native ABI")
+        for name in native:
+            try:
+                count = check_elf(z.read(name))
+                print("ELF OK:", name, "(" + str(count) + " LOAD segments)")
+            except ValueError as e:
+                raise RuntimeError(name + ": " + str(e)) from e
         if args.full:
             expected = {"lib/arm64-v8a/" + n for n in ("libtdjson.so", "libamen_td.so", "libamen_gguf.so")}
             if not expected.issubset(native):
@@ -71,7 +78,7 @@ def main():
     subprocess.run([str(signer), "verify", "--verbose", str(apk)], check=True)
     subprocess.run([str(build_tools / ("zipalign" + suffix)), "-c", "-P", "16", "-v", "4", str(apk)], check=True)
     print("Debug APK:", apk)
-    print("APK verification does not establish ELF alignment or live Telegram/model functionality.")
+    print("APK signature, ZIP and ELF alignment verified; live Telegram/model functionality remains untested.")
     return 0
 
 if __name__ == "__main__":

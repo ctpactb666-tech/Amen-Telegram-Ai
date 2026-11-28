@@ -17,10 +17,11 @@ object KnowledgeFolders{
  }
 }
 object HistoryCategory{
+ private fun botSent(event:String)=listOf("Отправлено приветствие в личный чат ","Отправлен локальный ИИ-ответ в личный чат ","Отправлено описание ИИ в личный чат ","Отправлен шаблон в личный чат ","Приветствие обычного бота: группа ").any{event.startsWith(it)}
  fun type(event:String)=when{
   event.startsWith("Владелец")||event.startsWith("Импорт базы") -> 1
-  event.startsWith("Отправлено")||event.startsWith("Приветствие обычного бота")||event.startsWith("Личный аккаунт: сообщение")||event.startsWith("Личный аккаунт: доставка")||event.startsWith("Ручной ответ") -> 0
+  botSent(event)||event.startsWith("Личный аккаунт: сообщение")||event.startsWith("Личный аккаунт: доставка")||event.startsWith("Ручной ответ") -> 0
   else->2
  }
- fun confirmed(event:String)=event.startsWith("Отправлено")||event.startsWith("Приветствие обычного бота")||event=="Личный аккаунт: сообщение принято Telegram"||event=="Личный аккаунт: доставка подтверждена"
+ fun confirmed(event:String)=botSent(event)||event=="Личный аккаунт: сообщение принято Telegram"||event=="Личный аккаунт: доставка подтверждена"
 }
