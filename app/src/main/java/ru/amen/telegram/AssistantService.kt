@@ -19,18 +19,19 @@ class AssistantService:Service(){
  val usePersonal=s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL
  if(usePersonal&&PersonalAccount.state.value.phase!="ready"){stopSelf();return START_NOT_STICKY}
  val n=Notification.Builder(this,"assistant").setSmallIcon(R.drawable.ic_amen).setContentTitle("Amen Telegram AI").setContentText(if(usePersonal)"Личный аккаунт: автоматизация" else "Telegram Business: фоновый режим").setOngoing(true).setContentIntent(open).addAction(Notification.Action.Builder(null,"Остановить",stop).build()).build()
- startForeground(10,n);if(job?.isActive!=true){running=true;personalRunning=usePersonal;personalStartedAt=System.currentTimeMillis();job=scope.launch{if(usePersonal){while(isActive&&running&&s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase=="ready")delay(500);personalRunning=false;running=false;stopSelf()}else poll()}}
+ startForeground(10,n);if(job?.isActive!=true){running=true;personalRunning=usePersonal;personalStartedAt=System.currentTimeMillis();job=scope.launch{if(usePersonal){while(isActive&&running&&s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase=="ready")delay(2000);personalRunning=false;running=false;stopSelf()}else poll()}}
  if(metricsJob?.isActive!=true)metricsJob=scope.launch{
  val monitor=ResourceMonitor(applicationContext)
  while(isActive&&running){
  if(s.flag("resource_history",false))runCatching{MetricsDb.get(applicationContext).sample(monitor.sample())}
+ if(LocalEngine.isResident())runCatching{LocalEngine.trimIfNeeded(applicationContext)}
  delay(60000)
  }
  }
  return START_NOT_STICKY
  }
  private suspend fun poll(){
- var backoff=1000L;var identity="";var activeToken="";var bot=""
+ var backoff=1000L;var lastErrorLog=0L;var identity="";var activeToken="";var bot=""
  while(currentCoroutineContext().isActive){
  try{
  val token=s.secret("bot");if(token.isBlank()){s.log("Нет Bot Token");stopSelf();return}
@@ -46,14 +47,14 @@ class AssistantService:Service(){
  val a=Api.telegram(token,"getUpdates",JSONObject().put("offset",-1).put("limit",1).put("timeout",0).put("allowed_updates",allowed)).getJSONArray("result")
  if(a.length()>0){offset=a.getJSONObject(0).getLong("update_id")+1;s.put(k,offset.toString())}
  };identity=bot
- val a=Api.telegram(token,"getUpdates",JSONObject().put("offset",offset).put("timeout",20).put("allowed_updates",allowed)).getJSONArray("result")
+ val a=Api.telegram(token,"getUpdates",JSONObject().put("offset",offset).put("timeout",45).put("allowed_updates",allowed)).getJSONArray("result")
  for(i in 0 until a.length()){
  currentCoroutineContext().ensureActive();if(!running||s.secret("bot")!=token)break
  val u=a.getJSONObject(i);s.put(k,(u.getLong("update_id")+1).toString())
  try{handle(token,u)}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Событие пропущено: ошибка обработки; повторная отправка отключена")}
  }
  backoff=1000
- }catch(e:CancellationException){throw e}catch(e:Exception){s.log("Telegram: ошибка запроса или подключения");delay(backoff);backoff=(backoff*2).coerceAtMost(60000)}
+ }catch(e:CancellationException){throw e}catch(e:Exception){val now=android.os.SystemClock.elapsedRealtime();if(lastErrorLog==0L||now-lastErrorLog>=60000L){s.log("Telegram: ошибка запроса или подключения");lastErrorLog=now};delay(backoff+kotlin.random.Random.nextLong(0,500));backoff=(backoff*2).coerceAtMost(60000)}
  }
  }
  private suspend fun handle(token:String,u:JSONObject){

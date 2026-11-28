@@ -290,6 +290,33 @@ class MainActivity:ComponentActivity(){
  LinkTile("Черновики ответов","Сгенерировать и исправить"){nav("Черновики")}
  Text("Адаптация через память и инструкции, без переобучения весов модели.")
  }
+ "Производительность"->{
+ var profile by remember{mutableStateOf(PerformanceSettings.mode(s))}
+ var measured by remember{mutableStateOf("")}
+ Text("Профиль локального движка",fontWeight=FontWeight.Bold)
+ PerformanceMode.entries.forEach{m->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){RadioButton(profile==m,onClick={profile=m;s.put("performance_mode",m.name);revision++},enabled=!busy);Text(m.label)}}
+ val plan=PerformanceSettings.plan(applicationContext,s)
+ Tile("Текущая конфигурация","Удержание "+plan.keepSeconds+" сек · GGUF: "+plan.threads+" потока, до "+plan.outputTokens+" токенов")
+ Tile("Модель в памяти",if(LocalEngine.isResident())"Загружена" else "Не загружена")
+ Text("При энергосбережении или умеренном перегреве применяется экономичный профиль. При сильном перегреве или системном lowMemory генерация блокируется. Число потоков и лимит ответа относятся только к GGUF; MediaPipe управляет вычислениями самостоятельно.")
+ Action("Измерить холодный и повторный запрос",!busy&&ModelPolicy.provider(s)=="Локальная модель"&&s.get("model_Локальная модель").isNotBlank()&&!running){
+ val f=File(filesDir,"models/"+File(s.get("model_Локальная модель")).name)
+ work{
+ LocalEngine.release()
+ val prompt="Ответь одним коротким предложением: доброе утро."
+ val t1=android.os.SystemClock.elapsedRealtime()
+ LocalEngine.generate(applicationContext,f,prompt,true)
+ val cold=android.os.SystemClock.elapsedRealtime()-t1
+ val t2=android.os.SystemClock.elapsedRealtime()
+ try{LocalEngine.generate(applicationContext,f,prompt,true)
+ val warm=android.os.SystemClock.elapsedRealtime()-t2
+ "Первый запрос: "+formatNumber(cold/1000.0)+" с; повторный: "+formatNumber(warm/1000.0)+" с"}
+ finally{LocalEngine.release()}
+ }
+ }
+ Text("Замер выполняется только при остановленной службе. Время включает генерацию, а первый запрос — загрузку модели. Это не гарантия задержки в Telegram.")
+ LinkTile("Ресурсы устройства","Фактические показатели"){nav("Ресурсы")}
+ }
  "Ресурсы"->{
  val monitor=remember{ResourceMonitor(applicationContext)}
  var stats by remember{mutableStateOf<ResourceSnapshot?>(null)}
@@ -302,6 +329,7 @@ class MainActivity:ComponentActivity(){
  }
  }
  Text("Обновление каждые 3 секунды на этом экране.",color=violet)
+ LinkTile("Производительность","Настройка профиля и замер задержки"){nav("Производительность")}
  Flag("История за 24 часа","Сохранять показатели раз в минуту при работающей службе или открытом экране",s,"resource_history")
  LinkTile("История нагрузки","Среднее, максимум, график"){nav("История нагрузки")}
  if(resourceError)Text("Не удалось прочитать показатели устройства")
@@ -597,8 +625,9 @@ class MainActivity:ComponentActivity(){
  Text("Форматы .task (MediaPipe) и .gguf (llama.cpp, ARM64).")
  Tile("Движок GGUF",if(GgufEngine.available)"Нативная библиотека обнаружена; требуется тест модели" else "Не включён в эту сборку. GGUF можно импортировать, но генерация недоступна.")
  Flag("Быстрый режим","Компактный контекст и короткая инструкция",s,"fast_local",true)
- Flag("Держать модель в ОЗУ","До 2 минут после запроса; снижает повторную задержку, но расходует память",s,"keep_model",true)
- Action("Предзагрузить выбранную модель",!busy&&s.get("model_Локальная модель").isNotBlank()){val f=File(filesDir,"models/"+File(s.get("model_Локальная модель")).name);work{LocalEngine.warm(this@MainActivity,f);"Модель загружена на 2 минуты"}}
+ Flag("Держать модель в ОЗУ","Время зависит от профиля, температуры и энергосбережения",s,"keep_model",true)
+ LinkTile("Производительность","Скорость, баланс, экономия и замер задержки"){nav("Производительность")}
+ Action("Предзагрузить выбранную модель",!busy&&s.get("model_Локальная модель").isNotBlank()){val f=File(filesDir,"models/"+File(s.get("model_Локальная модель")).name);work{LocalEngine.warm(this@MainActivity,f);"Модель загружена; время удержания зависит от профиля"}}
  Action("Освободить оперативную память",!busy){work{LocalEngine.release();"Модель выгружена"}}
  Text("Каталог локальных моделей",fontWeight=FontWeight.Bold)
  Text("Модели Gemma требуют принятия лицензии Hugging Face. Открой страницу, войди, прими условия и при необходимости сохрани токен только для чтения. Можно скачать в браузере и импортировать файл.")

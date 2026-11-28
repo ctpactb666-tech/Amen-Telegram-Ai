@@ -50,7 +50,7 @@ class ResourceMonitor(private val context:Context) {
         val dir=File(context.filesDir,"models")
         return ResourceSnapshot(mem.totalPss.toLong(),rt.totalMemory()-rt.freeMemory(),rt.maxMemory(),
             ram.availMem,ram.totalMem,raw,raw?.div(cores),cores,
-            dir.listFiles()?.filter{it.isFile&&it.name.endsWith(".task",true)}?.sumOf{it.length()}?:0L,
+            dir.listFiles()?.filter{it.isFile&&ModelFiles.supported(it.name)}?.sumOf{it.length()}?:0L,
             context.filesDir.usableSpace,if(level>=0&&scale>0)level*100/scale else null,temp,current,voltage,watts,charging,
             if(Build.VERSION.SDK_INT>=29)pm.currentThermalStatus else null,pm.isPowerSaveMode,
             pm.isIgnoringBatteryOptimizations(context.packageName),AssistantService.running)

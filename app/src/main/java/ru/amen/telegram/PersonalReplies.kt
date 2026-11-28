@@ -11,6 +11,7 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
  private val ready:()->Boolean,private val transmit:(JSONObject)->Unit){
  private val seen=LinkedHashSet<Pair<Long,Long>>()
  private val pending=mutableMapOf<String,Pair<Long,Long>>()
+ private val pendingTime=mutableMapOf<String,Long>()
  private val outgoing=mutableSetOf<Pair<Long,Long>>()
  private var work:Job?=null
  private var enabledSince=0L
@@ -26,10 +27,11 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
   }
   val tag=e.optString("@extra")
   if(tag.startsWith("personal-send:")){
+   pendingTime.remove(tag)
    val p=pending.remove(tag)?:return
    if(type=="message"){
     val id=e.optLong("id")
-    if(id!=0L)outgoing.add(p.first to id)
+    if(id!=0L){outgoing.add(p.first to id);if(outgoing.size>256)outgoing.remove(outgoing.first())}
     if(e.isNull("sending_state"))s.log("Личный аккаунт: сообщение принято Telegram")
     else s.log("Личный аккаунт: сообщение поставлено на отправку")
    }else if(type=="error")s.log("Личный аккаунт: отправка отклонена, код "+e.optInt("code"))
@@ -98,12 +100,13 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
     (if(hello!=null)s.flag("personal_greetings",true) else s.flag("personal_local_ai"))&&
     (contextQuery==null||s.flag("personal_context",false))
   }
-  if(!stillAllowed()||work?.isActive==true||pending.size>=20)return
+  val expired=pendingTime.filterValues{now-it>120000L}.keys.toList();expired.forEach{pendingTime.remove(it);pending.remove(it)}
+  if(!stillAllowed()||pending.size>=20)return
   if(hello!=null||help){
    dispatch(owner,chat,mid,topic,if(hello!=null)"Amen AI: "+hello else LocalReplyProtocol.PERSONAL_NOTICE,lastKey,::stillAllowed)
    return
   }
-  if(ModelPolicy.provider(s)!="Локальная модель"||query==null)return
+  if(work?.isActive==true||ModelPolicy.provider(s)!="Локальная модель"||query==null)return
   val snapshot=if(contextQuery!=null)PersonalMemory.sessions.snapshot(memoryKey) else null
   work=scope.launch(Dispatchers.IO){
    val answer=try{Api.localReply(context,s,query,snapshot?.context.orEmpty())}catch(e:CancellationException){throw e}catch(_:Exception){s.log("Личный аккаунт: локальная модель не ответила");return@launch}
@@ -131,11 +134,11 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
   val request=PersonalSendPolicy.request(chat,mid,topic,text,tag)
   val now=System.currentTimeMillis()
   s.put(lastKey,now.toString());globalLast=now
-  pending[tag]=chat to mid
+  pending[tag]=chat to mid;pendingTime[tag]=now
   transmit(request)
   return true
  }
- @Synchronized fun stop(){PersonalMemory.sessions.clear();work?.cancel();work=null;enabledSince=0;connected=false;pending.clear();outgoing.clear();seen.clear()}
+ @Synchronized fun stop(){PersonalMemory.sessions.clear();work?.cancel();work=null;enabledSince=0;connected=false;pending.clear();pendingTime.clear();outgoing.clear();seen.clear()}
  private fun topic(m:JSONObject,forum:Boolean?):Long?{
   if(forum==null)return null
   val t=m.optJSONObject("topic_id")

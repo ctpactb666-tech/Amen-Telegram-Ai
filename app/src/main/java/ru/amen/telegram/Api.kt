@@ -21,7 +21,8 @@ object Api {
  }
  fun telegram(token:String,method:String,data:JSONObject=JSONObject()):JSONObject{
  require(token.matches(Regex("[0-9]+:[A-Za-z0-9_-]+"))){"Некорректный токен"}
- val r=request("https://api.telegram.org/bot"+token+"/"+method,data);check(r.optBoolean("ok")){"Telegram отклонил запрос"};return r
+ val timeout=if(method=="getUpdates")(data.optInt("timeout",0)+15).coerceIn(35,90)*1000 else 35000
+ val r=request("https://api.telegram.org/bot"+token+"/"+method,data,timeout=timeout);check(r.optBoolean("ok")){"Telegram отклонил запрос"};return r
  }
  fun endpoint(provider:String,s:Store)=when(provider){
  "OpenAI"->"https://api.openai.com/v1"
