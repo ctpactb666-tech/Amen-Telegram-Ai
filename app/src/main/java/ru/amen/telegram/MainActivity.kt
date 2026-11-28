@@ -275,6 +275,8 @@ class MainActivity:ComponentActivity(){
  }
  "Обучение"->{
  Flag("Использовать память","Подтверждённые владельцем знания",s,"learning",true)
+ Flag("Публичные примеры для автоответов","Только отдельно разрешённые примеры, только локальный ИИ",s,"public_examples")
+ Flag("Передавать память облачному ИИ","По умолчанию выключено; при включении знания, стиль и примеры идут провайдеру в ручных черновиках",s,"cloud_learning")
  Field("Мой стиль общения",s,"style","Дружелюбный",3)
  LinkTile("Манера общения","Настройка тона и границ"){nav("Манера общения")}
  var feedback by remember{mutableStateOf("")}
@@ -448,19 +450,39 @@ class MainActivity:ComponentActivity(){
  var correct by remember{mutableStateOf("")}
  var removeId by remember{mutableStateOf<String?>(null)}
  val items=remember(revision){runCatching{LearningStore(s).examples()}.getOrDefault(emptyList())}
- Text("Только подтверждённые владельцем примеры. При онлайн-генерации подходящие примеры отправляются выбранному провайдеру.")
+ Text("Только собственные примеры. Для автоответов отдельно разреши публичное использование. Онлайн-черновики получают память только при включённой настройке.")
+ var search by remember{mutableStateOf("")}
+ var preview by remember{mutableStateOf("")}
+ var edit by remember{mutableStateOf<Example?>(null)}
  OutlinedTextField(situation,{situation=it},label={Text("Ситуация")},modifier=Modifier.fillMaxWidth(),minLines=2)
  OutlinedTextField(correct,{correct=it},label={Text("Правильный ответ")},modifier=Modifier.fillMaxWidth(),minLines=3)
  Action("Добавить пример",!busy&&situation.isNotBlank()&&correct.isNotBlank()){
  val q=situation;val a=correct;work{LearningStore(s).add(q,a);s.log("Владелец добавил пример");"Пример сохранён"}
  }
- Text("Сохранено: "+items.size)
- items.forEach{e->Tile(e.prompt,e.answer);TextButton(onClick={removeId=e.id},enabled=!busy){Text("Удалить пример")}}
+ Text("Сохранено: "+items.size+" · активных "+items.count{it.enabled})
+ OutlinedTextField(preview,{preview=it},label={Text("Проверить подбор по ситуации")},modifier=Modifier.fillMaxWidth())
+ if(preview.isNotBlank()){val chosen=ExampleSearch.select(preview,items);Text("Подобрано: "+chosen.size);chosen.forEach{Tile(it.prompt,it.answer)}}
+ OutlinedTextField(search,{search=it},label={Text("Поиск примеров")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+ items.filter{it.prompt.contains(search,true)||it.answer.contains(search,true)}.forEach{e->
+ Tile(e.prompt,e.answer+"\n"+e.category.label+" · приоритет "+e.priority+if(e.publicUse)" · публичный" else " · личный")
+ ChatToggle("Использовать пример","Можно временно отключить",e.enabled){v->work{LearningStore(s).update(e.copy(enabled=v));"Настройка сохранена"}}
+ Row{TextButton(onClick={edit=e},enabled=!busy){Text("Редактировать")};TextButton(onClick={removeId=e.id},enabled=!busy){Text("Удалить")}}
+ }
+ edit?.let{original->
+ var item by remember(original.id){mutableStateOf(original)}
+ AlertDialog(onDismissRequest={edit=null},title={Text("Настроить пример")},text={Column(Modifier.heightIn(max=450.dp).verticalScroll(rememberScrollState())){
+ OutlinedTextField(item.prompt,{item=item.copy(prompt=it,publicUse=false)},label={Text("Ситуация")})
+ OutlinedTextField(item.answer,{item=item.copy(answer=it,publicUse=false)},label={Text("Ответ")})
+ Text("Категория");ExampleCategory.entries.forEach{cat->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(item.category==cat,onClick={item=item.copy(category=cat)});Text(cat.label)}}
+ Text("Приоритет: "+item.priority);Slider(item.priority.toFloat(),{item=item.copy(priority=it.toInt())},valueRange=0f..2f,steps=1)
+ Row(verticalAlignment=Alignment.CenterVertically){Checkbox(item.publicUse,{item=item.copy(publicUse=it)});Text("Разрешаю использовать в публичных автоответах; текст не содержит личных сведений")}
+ }},confirmButton={TextButton(enabled=item.prompt.isNotBlank()&&item.answer.isNotBlank(),onClick={val saved=item;edit=null;work{LearningStore(s).update(saved);s.log("Владелец обновил пример");"Пример обновлён"}}){Text("Сохранить")}},dismissButton={TextButton(onClick={edit=null}){Text("Отмена")}})
+ }
  removeId?.let{id->AlertDialog(onDismissRequest={removeId=null},title={Text("Удалить пример?")},confirmButton={TextButton(onClick={removeId=null;work{LearningStore(s).remove(id);"Пример удалён"}}){Text("Удалить")}},dismissButton={TextButton(onClick={removeId=null}){Text("Отмена")}})}
  }
  "База знаний"->{
  Field("Подтверждённые знания",s,"knowledge",minLines=12)
- Text("Хранится локально. При использовании онлайн-модели этот текст передаётся выбранному провайдеру вместе с запросом. Не добавляй чужую переписку и секреты.")
+ Text("Хранится локально. Передача онлайн-провайдеру только при включённом разрешении в обучении. Не добавляй чужую переписку и секреты.")
  Action("Экспортировать знания (TXT)"){exportMemory.launch("amen-knowledge.txt")}
  var confirmImport by remember{mutableStateOf(false)}
  Action("Импортировать знания"){confirmImport=true}
