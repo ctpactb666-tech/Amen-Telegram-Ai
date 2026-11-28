@@ -67,15 +67,28 @@ class AssistantService:Service(){
  if(System.currentTimeMillis()-m.optLong("date")*1000L>ReplyPolicy.MAX_AGE)return
  if(!s.chats().contains(id)){s.log("Пропущен личный чат ID "+id+" (вне списка)");return}
  if(!s.flag("private_enabled")||!s.flag("auto_send")){s.log("Обращение в разрешённом чате "+id+"; автоответ выключен");return}
- val text=s.get("template").trim();if(text.isBlank()||text.length>4096)return
+ val incoming=m.optString("text");val ai=s.flag("local_ai_reply")
+ val query=if(ai)LocalReplyProtocol.query(incoming) else null
+ val help=ai&&incoming.trim()==LocalReplyProtocol.HELP
+ if(ai&&!help&&query==null)return
+ val template=s.get("template").trim();if(!ai&&(template.isBlank()||template.length>4096))return
  val cid=m.optString("business_connection_id");if(cid.isBlank())return
  val c=Api.telegram(token,"getBusinessConnection",JSONObject().put("business_connection_id",cid)).getJSONObject("result")
  if(!c.optBoolean("is_enabled")||!(c.optJSONObject("rights")?.optBoolean("can_reply")?:c.optBoolean("can_reply")))return
- val k="last_reply_"+id;val now=System.currentTimeMillis()
+ val k="last_reply_"+id;val interval=if(ai)5000L else ReplyPolicy.MIN_INTERVAL
+ fun eligible(now:Long)=ReplyPolicy.eligible(now,m.optLong("date")*1000L,s.get(k).toLongOrNull()?:0L,s.get("last_owner_"+id).toLongOrNull()?:0L,s.chats().contains(id),s.flag("auto_send")&&s.flag("private_enabled"),running,interval)
+ val now=System.currentTimeMillis()
  currentCoroutineContext().ensureActive()
- if(s.secret("bot")!=token||!ReplyPolicy.eligible(now,m.optLong("date")*1000L,s.get(k).toLongOrNull()?:0L,s.get("last_owner_"+id).toLongOrNull()?:0L,s.chats().contains(id),s.flag("auto_send")&&s.flag("private_enabled"),running))return
- s.put(k,now.toString());Api.telegram(token,"sendMessage",JSONObject().put("business_connection_id",cid).put("chat_id",chat.getLong("id")).put("text",text).put("reply_parameters",JSONObject().put("message_id",m.getLong("message_id"))))
- s.log("Отправлен шаблон в личный чат "+id)
+ if(s.secret("bot")!=token||!eligible(now))return
+ val text=if(help)LocalReplyProtocol.NOTICE else if(query!=null){
+ if(!s.flag("local_ai_reply")||ModelPolicy.provider(s)!="Локальная модель")return
+ Api.localReply(applicationContext,s,query)
+ }else template
+ currentCoroutineContext().ensureActive()
+ val sendAt=System.currentTimeMillis()
+ if(s.secret("bot")!=token||s.flag("local_ai_reply")!=ai||!eligible(sendAt))return
+ s.put(k,sendAt.toString());Api.telegram(token,"sendMessage",JSONObject().put("business_connection_id",cid).put("chat_id",chat.getLong("id")).put("text",text).put("reply_parameters",JSONObject().put("message_id",m.getLong("message_id"))))
+ s.log((if(query!=null)"Отправлен локальный ИИ-ответ" else if(help)"Отправлено описание ИИ" else "Отправлен шаблон")+" в личный чат "+id)
  }
  override fun onDestroy(){running=false;scope.cancel();super.onDestroy()}
  companion object{@Volatile var running=false;private set}

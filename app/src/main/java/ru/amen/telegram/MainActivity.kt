@@ -135,7 +135,10 @@ class MainActivity:ComponentActivity(){
  }
  "Правила ответов"->{
  Flag("Личные сообщения","Разрешённые чаты Telegram Business",s,"private_enabled")
- Flag("Автоматическая отправка","Только заданный ниже шаблон",s,"auto_send")
+ Flag("Автоматическая отправка","Шаблон или локальный ИИ по запросу собеседника",s,"auto_send")
+ Flag("Локальный ИИ в Business","Вместо шаблона; только явно запрошенные ответы",s,"local_ai_reply")
+ Text("Команда /amen_ai объясняет условия. /amen_ai_local вопрос — запрос на обработку одного сообщения на телефоне. ИИ не получает личную базу знаний и не отправляет переписку в облако. Для работы выбери локальную модель.")
+ Field("Общедоступная справка для автоответов",s,"public_facts",minLines=3)
  Tile("Защита от повторов","Не чаще одного ответа в 2 минуты на чат. После ручного ответа — пауза 10 минут. Устаревшие сообщения не обрабатываются.")
  Field("Шаблон ответа",s,"template",minLines=3)
  Text("Настройки будущего группового режима (сейчас не действуют)",color=violet)
@@ -337,6 +340,10 @@ class MainActivity:ComponentActivity(){
  var checksum by remember{mutableStateOf("")}
  var deleteCandidate by remember{mutableStateOf<File?>(null)}
  Text("Формат .task (MediaPipe LLM Inference, ARM64). Не все модели совместимы.")
+ Flag("Быстрый режим","Компактный контекст и короткая инструкция",s,"fast_local",true)
+ Flag("Держать модель в ОЗУ","До 2 минут после запроса; снижает повторную задержку, но расходует память",s,"keep_model",true)
+ Action("Предзагрузить выбранную модель",!busy&&s.get("model_Локальная модель").isNotBlank()){val f=File(filesDir,"models/"+File(s.get("model_Локальная модель")).name);work{LocalEngine.warm(this@MainActivity,f);"Модель загружена на 2 минуты"}}
+ Action("Освободить оперативную память",!busy){work{LocalEngine.release();"Модель выгружена"}}
  Text("Каталог локальных моделей",fontWeight=FontWeight.Bold)
  Text("Модели Gemma требуют принятия лицензии Hugging Face. Открой страницу, войди, прими условия и при необходимости сохрани токен только для чтения. Можно скачать в браузере и импортировать файл.")
  SecretField("Hugging Face read token (необязательно)",s,"hf")
@@ -371,7 +378,7 @@ class MainActivity:ComponentActivity(){
  LinkTile(file.name,(if(s.get("model_"+p)==file.name)"Выбрана · " else "Выбрать · ")+(file.length()/1048576)+" МБ"){if(!busy){s.put("model_"+p,file.name);revision++}}
  TextButton(onClick={deleteCandidate=file},enabled=!busy){Text("Удалить "+file.name)}
  }
- deleteCandidate?.let{file->AlertDialog(onDismissRequest={deleteCandidate=null},title={Text("Удалить модель?")},text={Text(file.name)},confirmButton={TextButton(onClick={if(file.delete()){if(s.get("model_"+p)==file.name)s.put("model_"+p,"");revision++};deleteCandidate=null}){Text("Удалить")}},dismissButton={TextButton(onClick={deleteCandidate=null}){Text("Отмена")}})}
+ deleteCandidate?.let{file->AlertDialog(onDismissRequest={deleteCandidate=null},title={Text("Удалить модель?")},text={Text(file.name)},confirmButton={TextButton(onClick={scope.launch{val removed=withContext(Dispatchers.IO){LocalEngine.delete(file)};if(removed){if(s.get("model_"+p)==file.name)s.put("model_"+p,"");revision++}};deleteCandidate=null}){Text("Удалить")}},dismissButton={TextButton(onClick={deleteCandidate=null}){Text("Отмена")}})}
  
  }else{
  if(p=="Свой сервер")Field("HTTPS endpoint (OpenAI-compatible)",s,"endpoint")
@@ -400,7 +407,7 @@ class MainActivity:ComponentActivity(){
  }
  var prompt by remember{mutableStateOf("")}
  OutlinedTextField(prompt,{prompt=it},label={Text("Тестовый запрос (свой текст)")},modifier=Modifier.fillMaxWidth(),minLines=3)
- Text("Локальная модель обрабатывает запрос на телефоне. Онлайн-запрос передаётся выбранному API. Автоответы Telegram пока используют шаблон.")
+ Text("Локальная модель обрабатывает запрос на телефоне. Онлайн-запрос передаётся выбранному API. В Business доступен шаблон или локальный ИИ по команде собеседника.")
  Action("Проверить модель",!busy&&prompt.isNotBlank()){val query=prompt;work{Api.draft(this@MainActivity,s,query)}}
  }
  }
