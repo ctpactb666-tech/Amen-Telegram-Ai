@@ -24,6 +24,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,13 +43,13 @@ import javax.net.ssl.HttpsURLConnection
 import java.text.DateFormat
 import java.util.Date
 
-private val bg=Color(0xFF090D18)
-private val panel=Color(0xFF161E31)
-private val cyan=Color(0xFF36CBFF)
-private val violet=Color(0xFFAD76FF)
+private val bg=AmenBackground
+private val panel=AmenPanel
+private val cyan=AmenBlue
+private val violet=AmenViolet
 class MainActivity:ComponentActivity(){
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{
- MaterialTheme(colorScheme=darkColorScheme(primary=cyan,secondary=violet,background=bg,surface=panel,onSurface=Color(0xFFF0F4FF))){Amen()}
+ MaterialTheme(colorScheme=darkColorScheme(primary=cyan,onPrimary=Color(0xFF081221),secondary=violet,secondaryContainer=Color(0xFF302653),onSecondaryContainer=AmenWhite,background=bg,onBackground=AmenWhite,surface=panel,onSurface=AmenWhite,surfaceVariant=Color(0xFF1D2540),onSurfaceVariant=AmenMuted,outline=AmenBorder)){Amen()}
  }}
  @OptIn(ExperimentalLayoutApi::class)
  @Composable private fun Amen(){
@@ -117,8 +119,8 @@ class MainActivity:ComponentActivity(){
  if(width){
   Surface(color=panel,modifier=Modifier.width(plan.railDp.dp).fillMaxHeight()){
    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-    Text("◉  Amen AI",fontSize=22.sp,fontWeight=FontWeight.Bold,color=cyan)
-    Text(if(running)"Помощник активен" else "Помощник остановлен",color=if(running)Color(0xFF5CE3AA) else Color(0xFFB3BBD0),fontSize=12.sp)
+    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){AmenMark(Modifier.size(40.dp));Column{Text("AMEN",fontSize=19.sp,fontWeight=FontWeight.Bold,color=AmenWhite);Text("TELEGRAM AI",fontSize=10.sp,color=cyan)}}
+    AmenStatus(running)
     HorizontalDivider(Modifier.padding(vertical=8.dp))
     tabs.forEachIndexed{i,t->SideNav(t,listOf("⌂","▤","✧","▦")[i],LayoutPolicy.tab(page)==t){nav(t)}}
     HorizontalDivider(Modifier.padding(vertical=8.dp))
@@ -129,24 +131,25 @@ class MainActivity:ComponentActivity(){
  }
  Column(Modifier.weight(1f).fillMaxHeight()){
  Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
- if(page !in tabs && page!="Добро пожаловать")TextButton(onClick={nav(LayoutPolicy.parent(page))},modifier=Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp)){Text("‹",fontSize=24.sp)}
- Text(if(page=="Главная")"◉  Amen AI" else page,fontSize=if(maxWidth<360.dp)18.sp else 22.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
+ if(page !in tabs && page!="Добро пожаловать")IconButton(onClick={nav(LayoutPolicy.parent(page))}){Icon(Icons.Outlined.ArrowBack,contentDescription="Назад",tint=cyan)}
+ if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){AmenMark(Modifier.size(40.dp));Column{Text("AMEN",fontSize=20.sp,fontWeight=FontWeight.Bold);Text("TELEGRAM AI",fontSize=10.sp,color=cyan)}}}else Text(page,fontSize=if(maxWidth<360.dp)18.sp else 22.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
  if(running&&!width)Box(Modifier.padding(4.dp)){Text("●",color=Color(0xFF5CE3AA),fontSize=16.sp)}
- if(!width)TextButton(onClick={nav("Настройки")},modifier=Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp)){Text("⚙")}
+ if(!width)IconButton(onClick={nav("Настройки")}){Icon(Icons.Outlined.Settings,contentDescription="Настройки",tint=cyan)}
  }
  Box(Modifier.weight(1f).fillMaxWidth()){
  Column(Modifier.widthIn(max=760.dp).fillMaxWidth().align(Alignment.TopCenter).verticalScroll(pageScroll).padding(horizontal=if(maxWidth<360.dp)12.dp else 16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
  when(page){
  "Добро пожаловать"->{
- Spacer(Modifier.height(36.dp));Text("◉",fontSize=100.sp,color=cyan,modifier=Modifier.align(Alignment.CenterHorizontally))
- Text("Amen Telegram AI",fontSize=32.sp,fontWeight=FontWeight.Bold)
- Text("Персональный помощник для Telegram",color=violet)
+ Spacer(Modifier.height(12.dp));AmenMark(Modifier.size(210.dp).align(Alignment.CenterHorizontally))
+ Text("Amen Telegram AI",fontSize=30.sp,fontWeight=FontWeight.Bold,modifier=Modifier.align(Alignment.CenterHorizontally))
+ Text("Персональный помощник для Telegram",color=violet,modifier=Modifier.align(Alignment.CenterHorizontally))
  Tile("Ответы и управление","Telegram Business · локальные правила")
  Tile("Обучение ИИ","Собственные знания и исправления")
  Tile("Гибкие модели","Онлайн-провайдеры и локальные модели")
  Action("Начать настройку"){s.setFlag("onboard",true);nav("Подключение Telegram")}
  }
  "Подключение Telegram"->{
+ AmenSection("Подключение Telegram","Выбери способ авторизации")
  LinkTile("Личный аккаунт Telegram","API ID / API Hash · телефон / QR"){nav("Личный аккаунт")}
  LinkTile("От чьего имени отвечать","Личный аккаунт или обычный бот"){nav("Отправитель")}
  Text("Telegram Business",fontSize=20.sp,fontWeight=FontWeight.Bold)
@@ -198,30 +201,21 @@ class MainActivity:ComponentActivity(){
  Text("Вход сам по себе не включает автоматические ответы. Настрой разрешения, личный транспорт и запусти службу.")
  }
  "Главная"->{
- Tile("Твой персональный помощник","Режим: "+if(running)"фоновая служба запущена" else "остановлен")
- BoxWithConstraints(Modifier.fillMaxWidth()){
- if(maxWidth>=380.dp)Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Box(Modifier.weight(1f)){Tile("Чаты","Выбрать разрешения")};Box(Modifier.weight(1f)){Tile("Модель",s.get("provider","OpenAI"))}}
- else Column(verticalArrangement=Arrangement.spacedBy(8.dp)){Tile("Чаты","Выбрать разрешения");Tile("Модель",s.get("provider","OpenAI"))}
- }
- Box(Modifier.fillMaxWidth().height(170.dp).background(Brush.radialGradient(listOf(Color(0xFF34306A),bg)),RoundedCornerShape(28.dp)),contentAlignment=Alignment.Center){
- Button(onClick={
+ val account by PersonalAccount.state.collectAsState()
+ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Твой помощник",fontSize=20.sp,fontWeight=FontWeight.Bold);AmenStatus(running)}
+ AmenPower(running,onClick={
  if(running){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
  else if(SenderPolicy.mode(s)==SenderMode.PERSONAL&&!s.flag("personal_transport")){nav("Правила ответов")}
  else if(SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase!="ready"){nav("Личный аккаунт")}
  else if(SenderPolicy.mode(s)==SenderMode.BOT&&runCatching{s.secret("bot")}.getOrDefault("").isBlank()){nav("Подключение Telegram")}
  else{if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS);startForegroundService(Intent(this@MainActivity,AssistantService::class.java))}
- },modifier=Modifier.size(120.dp),shape=RoundedCornerShape(60.dp),colors=ButtonDefaults.buttonColors(containerColor=if(running)Color(0xFF125B58) else Color(0xFF433C8A))){Text(if(running)"Стоп" else "Запуск",color=Color.White,fontSize=18.sp)}
- }
- LinkTile("Поручения","Задания, сроки и черновики"){nav("Поручения")}
- LinkTile("Чаты и группы","Разрешения и списки"){nav("Чаты")}
- LinkTile("Правила ответов","Условия и шаблоны"){nav("Правила ответов")}
- LinkTile("Обучение ИИ","Стиль и обратная связь"){nav("Обучение")}
- LinkTile("Ресурсы устройства","ОЗУ, процессор, батарея"){nav("Ресурсы")}
- LinkTile("Статистика ИИ","Запросы, токены и стоимость"){nav("Статистика ИИ")}
- LinkTile("Черновики ответов","Подготовка ответа с помощью ИИ"){nav("Черновики")}
- LinkTile("База знаний","Память владельца"){nav("База знаний")}
+ })
+ LinkTile("Личный аккаунт",if(account.phase=="ready")account.account.ifBlank{"Подключён"} else "Не подключён · Настроить Telegram"){nav("Личный аккаунт")}
+ Text("Управление",fontSize=18.sp,fontWeight=FontWeight.Bold)
+ AmenShortcuts(listOf(AmenShortcut("Чаты и группы","Разрешения и топики","Чаты"),AmenShortcut("Правила ответов","Автоматизация","Правила ответов"),AmenShortcut("Обучение ИИ","Стиль и примеры","Обучение"),AmenShortcut("База знаний","Память владельца","База знаний"),AmenShortcut("Модели",ModelPolicy.provider(s),"Модели"),AmenShortcut("Поручения","Задания и сроки","Поручения"),AmenShortcut("Ресурсы","ОЗУ и батарея","Ресурсы"),AmenShortcut("История","Журнал событий","История"),AmenShortcut("Статистика ИИ","Задержка и токены","Статистика ИИ"),AmenShortcut("Черновики","Редактор ответов","Черновики")),nav)
  }
  "Чаты"->{
+ AmenSection("Чаты","Выбери, где разрешены ответы")
  LinkTile("Личный аккаунт Telegram","Контакты, группы, топики"){nav("Личные чаты Telegram")}
  Text("Отдельный список Business / обычного бота",color=violet)
  val token=runCatching{s.secret("bot")}.getOrDefault("")
@@ -301,6 +295,7 @@ class MainActivity:ComponentActivity(){
  }
  }
  "Правила ответов"->{
+ AmenSection("Правила ответов","Условия, тон и автоматизация")
  Flag("Личный аккаунт (TDLib)","Экспериментальный транспорт; останови службу перед переключением",s,"personal_transport")
  Flag("Приветствия от моего аккаунта","Только выбранные чаты и топики, с пометкой Amen AI",s,"personal_greetings",true)
  Flag("Локальный ИИ от моего аккаунта","Только явный запрос собеседника",s,"personal_local_ai")
@@ -325,6 +320,7 @@ class MainActivity:ComponentActivity(){
  Flag("Учитывать топик","MTProto",s,"topic",true)
  }
  "Обучение"->{
+ AmenSection("Обучение","Стиль общения и подтверждённые примеры")
  Flag("Использовать память","Подтверждённые владельцем знания",s,"learning",true)
  Flag("Публичные примеры для автоответов","Только отдельно разрешённые примеры, только локальный ИИ",s,"public_examples")
  Flag("Передавать память облачному ИИ","По умолчанию выключено; при включении знания, стиль и примеры идут провайдеру в ручных черновиках",s,"cloud_learning")
@@ -560,6 +556,7 @@ class MainActivity:ComponentActivity(){
  removeId?.let{id->AlertDialog(onDismissRequest={removeId=null},title={Text("Удалить пример?")},confirmButton={TextButton(onClick={removeId=null;work{LearningStore(s).remove(id);"Пример удалён"}}){Text("Удалить")}},dismissButton={TextButton(onClick={removeId=null}){Text("Отмена")}})}
  }
  "База знаний"->{
+ AmenSection("База знаний","Локальная память владельца")
  Field("Подтверждённые знания",s,"knowledge",minLines=12)
  Text("Хранится локально. Передача онлайн-провайдеру только при включённом разрешении в обучении. Не добавляй чужую переписку и секреты.")
  Action("Экспортировать знания (TXT)"){exportMemory.launch("amen-knowledge.txt")}
@@ -568,6 +565,7 @@ class MainActivity:ComponentActivity(){
  if(confirmImport)AlertDialog(onDismissRequest={confirmImport=false},title={Text("Заменить текущую базу?")},text={Text("Импорт заменит знания. Сначала можно экспортировать текущую базу. Токены и ключи не экспортируются.")},confirmButton={TextButton(onClick={confirmImport=false;importMemory.launch(arrayOf("text/plain"))}){Text("Заменить")}},dismissButton={TextButton(onClick={confirmImport=false}){Text("Отмена")}})
  }
  "История"->{
+ AmenSection("История","Журнал работы помощника")
  val entries=remember(revision){s.history()}
  if(entries.isEmpty())Text("Пока нет действий")
  entries.forEach{Tile(it.optString("event"),DateFormat.getDateTimeInstance().format(Date(it.optLong("time"))))}
@@ -585,6 +583,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("База знаний","Локальная память"){nav("База знаний")}
  }
  "Поручения"->{
+ AmenSection("Поручения","Задания, сроки и черновики")
  val tasks=remember{TaskStore(applicationContext)}
  var items by remember{mutableStateOf(emptyList<AmenTask>())}
  var refresh by remember{mutableIntStateOf(0)}
@@ -656,6 +655,7 @@ class MainActivity:ComponentActivity(){
  Text("Фоновая служба запускается вручную, показывает постоянное уведомление и имеет кнопку остановки. Android может завершить процесс. Автозапуска после перезагрузки пока нет.")
  }
  "Модели"->{
+ AmenSection("Модели","Локальные и облачные модели")
  val providers=listOf("OpenAI","Groq","Grok / xAI","DeepSeek","Gemini","Свой сервер","Локальная модель")
  var p by remember{mutableStateOf(ModelPolicy.provider(s))}
  var mode by remember{mutableStateOf(ModelPolicy.mode(s))}
@@ -751,7 +751,7 @@ class MainActivity:ComponentActivity(){
  }
  }
  if(page!="Добро пожаловать"&&!width)NavigationBar(containerColor=panel){
- tabs.forEachIndexed{i,t->NavigationBarItem(selected=LayoutPolicy.tab(page)==t,onClick={nav(t)},icon={Text(listOf("⌂","▤","✧","▦")[i],fontSize=24.sp)},label={Text(t,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)})}
+ tabs.forEachIndexed{i,t->NavigationBarItem(selected=LayoutPolicy.tab(page)==t,onClick={nav(t)},icon={Icon(amenIcon(t),contentDescription=null,modifier=Modifier.size(23.dp))},colors=NavigationBarItemDefaults.colors(selectedIconColor=cyan,selectedTextColor=cyan,indicatorColor=Color(0xFF25284B),unselectedIconColor=AmenMuted,unselectedTextColor=AmenMuted),label={Text(t,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)})}
  }
  }
  }
@@ -764,7 +764,7 @@ class MainActivity:ComponentActivity(){
  @Composable private fun SideNav(title:String,icon:String,selected:Boolean,onClick:()->Unit){
  Surface(onClick=onClick,color=if(selected)Color(0xFF303A60) else panel,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){
  Row(Modifier.padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
- Text(icon,color=if(selected)cyan else Color(0xFFB3BBD0),fontSize=22.sp)
+ Icon(amenIcon(title),contentDescription=null,tint=if(selected)cyan else AmenMuted,modifier=Modifier.size(23.dp))
  Text(title,color=if(selected)cyan else Color(0xFFEFF4FF),fontWeight=if(selected)FontWeight.Bold else FontWeight.Normal,modifier=Modifier.weight(1f))
  }
  }
@@ -780,18 +780,18 @@ class MainActivity:ComponentActivity(){
  if(bitmap!=null)Image(bitmap=bitmap.asImageBitmap(),contentDescription="QR для авторизации Telegram",modifier=Modifier.sizeIn(maxWidth=270.dp,maxHeight=270.dp).aspectRatio(1f))
  else Text("Не удалось сформировать QR-код")
  }
- @Composable private fun Tile(title:String,description:String){Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp)){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){Text(title,fontWeight=FontWeight.SemiBold,color=Color(0xFFEFF4FF));Text(description,color=Color(0xFFB3BBD0),fontSize=13.sp)}}}
- @Composable private fun LinkTile(title:String,description:String,action:()->Unit){Card(onClick=action,colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp)){Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.Bold);Text(description,fontSize=13.sp,color=Color(0xFFB3BBD0))};Text("›",color=cyan,fontSize=25.sp)}}}
- @Composable private fun Action(title:String,enabled:Boolean=true,onClick:()->Unit){Button(onClick=onClick,enabled=enabled,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(16.dp)){Text(title,fontWeight=FontWeight.SemiBold)}}
+ @Composable private fun Tile(title:String,description:String){Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,AmenBorder)){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){Text(title,fontWeight=FontWeight.SemiBold,color=Color(0xFFEFF4FF));Text(description,color=Color(0xFFB3BBD0),fontSize=13.sp)}}}
+ @Composable private fun LinkTile(title:String,description:String,action:()->Unit){Card(onClick=action,colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,AmenBorder)){Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){Box(Modifier.size(42.dp).background(Color(0xFF222744),RoundedCornerShape(13.dp)),contentAlignment=Alignment.Center){Icon(amenIcon(title),contentDescription=null,tint=cyan,modifier=Modifier.size(24.dp))};Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.SemiBold);Text(description,fontSize=13.sp,color=AmenMuted)};Icon(Icons.Outlined.ChevronRight,contentDescription=null,tint=cyan)}}}
+ @Composable private fun Action(title:String,enabled:Boolean=true,onClick:()->Unit){Button(onClick=onClick,enabled=enabled,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(16.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF7454C9),contentColor=Color.White)){Text(title,fontWeight=FontWeight.SemiBold)}}
  @Composable private fun Field(label:String,s:Store,k:String,d:String="",minLines:Int=1){var value by remember(k){mutableStateOf(s.get(k,d))};OutlinedTextField(value,{value=it;s.put(k,it)},label={Text(label)},minLines=minLines,modifier=Modifier.fillMaxWidth())}
  @Composable private fun SecretField(label:String,s:Store,k:String){var value by remember(k){mutableStateOf(runCatching{s.secret(k)}.getOrDefault(""))};var note by remember{mutableStateOf("")};OutlinedTextField(value,{value=it},label={Text(label)},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth());TextButton(onClick={note=runCatching{s.saveSecret(k,value.trim());"Сохранено в Android Keystore"}.getOrElse{"Не удалось сохранить ключ"}}){Text("Сохранить ключ")};if(note.isNotEmpty())Text(note)}
  @Composable private fun ChatToggle(title:String,desc:String,on:Boolean,change:(Boolean)->Unit){
- Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth()){
+ Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,AmenBorder)){
  Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically){
  Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.SemiBold);Text(desc,fontSize=12.sp,color=Color(0xFFB3BBD0))}
  Switch(on,change)
  }
  }
  }
- @Composable private fun Flag(title:String,desc:String,s:Store,k:String,d:Boolean=false){var on by remember(k){mutableStateOf(s.flag(k,d))};Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.SemiBold);Text(desc,fontSize=12.sp,color=Color(0xFFB3BBD0))};Switch(on,{on=it;s.setFlag(k,it)})}}}
+ @Composable private fun Flag(title:String,desc:String,s:Store,k:String,d:Boolean=false){var on by remember(k){mutableStateOf(s.flag(k,d))};Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,AmenBorder)){Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.SemiBold);Text(desc,fontSize=12.sp,color=Color(0xFFB3BBD0))};Switch(on,{on=it;s.setFlag(k,it)})}}}
 }
