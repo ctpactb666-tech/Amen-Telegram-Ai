@@ -229,14 +229,14 @@ class MainActivity:ComponentActivity(){
  else if(SenderPolicy.mode(s)==SenderMode.BOT&&runCatching{s.secret("bot")}.getOrDefault("").isBlank()){nav("Подключение Telegram")}
  else{if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS);startForegroundService(Intent(this@MainActivity,AssistantService::class.java))}
  })
- AmenShortcuts(listOf(AmenShortcut("Чаты и группы","Разрешения и топики","Чаты"),AmenShortcut("Правила ответов","Автоматизация","Правила ответов"),AmenShortcut("Обучение ИИ","Стиль и примеры","Обучение"),AmenShortcut("База знаний","Память владельца","База знаний")),compact=true,nav=nav)
+ AmenShortcuts(listOf(AmenShortcut("Чаты и группы","Разрешения и топики",if(SenderPolicy.mode(s)==SenderMode.PERSONAL)"Личные чаты Telegram" else "Чаты"),AmenShortcut("Правила ответов","Автоматизация","Правила ответов"),AmenShortcut("Обучение ИИ","Стиль и примеры","Обучение"),AmenShortcut("База знаний","Память владельца","База знаний")),compact=true,nav=nav)
  LinkTile("Личный аккаунт",if(account.phase=="ready")account.account.ifBlank{"Подключён"} else "Не подключён · Настроить Telegram"){nav("Личный аккаунт")}
  TextButton(onClick={showMore=!showMore},modifier=Modifier.fillMaxWidth()){Text(if(showMore)"Скрыть дополнительные инструменты" else "Все инструменты");Icon(if(showMore)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
  if(showMore)AmenShortcuts(listOf(AmenShortcut("Модели",ModelPolicy.provider(s),"Модели"),AmenShortcut("Поручения","Задания и сроки","Поручения"),AmenShortcut("Ресурсы","ОЗУ и батарея","Ресурсы"),AmenShortcut("История","Журнал событий","История"),AmenShortcut("Статистика ИИ","Задержка и токены","Статистика ИИ"),AmenShortcut("Черновики","Редактор ответов","Черновики")),nav=nav)
  }
  "Чаты"->{
- AmenSection("Чаты","Выбери, где разрешены ответы")
- LinkTile("Личный аккаунт Telegram","Контакты, группы, топики"){nav("Личные чаты Telegram")}
+ AmenSection("Группы и чаты","Выбери, где разрешены ответы")
+ LinkTile("Личный аккаунт Telegram","Контакты, группы, топики и фотографии"){nav("Личные чаты Telegram")}
  Text("Отдельный список Business / обычного бота",color=violet)
  val token=runCatching{s.secret("bot")}.getOrDefault("")
  if(token.isBlank())Tile("Telegram не подключён","Добавь токен бота в настройках.")
@@ -245,6 +245,8 @@ class MainActivity:ComponentActivity(){
  var query by remember{mutableStateOf("")}
  var selectedTab by remember{mutableIntStateOf(1)}
  var permissionFilter by remember{mutableIntStateOf(0)}
+ var botLimit by remember{mutableIntStateOf(30)}
+ LaunchedEffect(selectedTab,permissionFilter,query){botLimit=30}
  val entries=remember(revision,token){directory.all()}
  val current=entries.filter{it.topic==0L&&it.group==(selectedTab==1)}
  FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Все ("+current.size+")","Активные ("+current.count{directory.enabled(it)}+")","Выключены ("+current.count{!directory.enabled(it)}+")").forEachIndexed{i,label->AmenFilter(permissionFilter==i,onClick={permissionFilter=i},label={Text(label)})}}
@@ -259,14 +261,15 @@ class MainActivity:ComponentActivity(){
  Text("Здесь появляются собеседники из доступных боту Business-чатов. Полный список контактов Telegram пока недоступен.")
  val people=entries.filter{!it.group&&visible(it)&&(it.label.contains(query,true)||it.id.toString().contains(query))}
  if(people.isEmpty())Tile("Пока нет собеседников","Запусти службу, получи новое сообщение в подключённом Business-чате.")
- people.forEach{c->ChatToggle(c.label,"Ответы: "+if(directory.enabled(c))"вкл." else "выкл.",directory.enabled(c),avatar=true){directory.set(c,it);revision++}}
+ people.take(botLimit).forEach{c->ChatToggle(c.label,"Ответы: "+if(directory.enabled(c))"вкл." else "выкл.",directory.enabled(c),avatar=true){directory.set(c,it);revision++}}
+ if(people.size>botLimit)Action("Показать ещё ("+(people.size-botLimit)+")"){botLimit+=30}
  if(s.chats().isNotEmpty())Tile("Старые разрешения","После обновления выбери собеседников заново. Старые ID не включают ответы автоматически.")
  }else{
  Text("Добавь бота в группу. Он появится здесь после события участия или сообщения. Для обычных сообщений может потребоваться отключить privacy mode бота через BotFather.")
  Text(if(SenderPolicy.permitsBotGroup(SenderPolicy.mode(s)))"Приветствия отправляются от имени обычного бота." else "Личный режим: обычный бот не отправляет сообщения в группах. Список личного аккаунта находится в отдельном разделе.")
  val groups=entries.filter{it.group&&it.topic==0L&&visible(it)&&(it.label.contains(query,true)||it.id.toString().contains(query))}
  if(groups.isEmpty())Tile("Пока нет групп","Добавь бота в нужную группу и запусти службу.")
- groups.forEach{g->
+ groups.take(botLimit).forEach{g->
  ChatToggle(g.label,"Ответы: "+if(directory.enabled(g))"вкл." else "выкл.",directory.enabled(g),avatar=true,group=true){directory.set(g,it);revision++}
  if(g.forum){
  Text("Топики (требуется отдельное разрешение)",color=violet)
@@ -275,6 +278,7 @@ class MainActivity:ComponentActivity(){
  topics.forEach{t->ChatToggle(t.topicLabel.ifBlank{"Топик #"+t.topic},"ID "+t.topic+if(directory.enabled(g))"" else " · группа отключена",directory.enabled(t)){directory.set(t,it);revision++}}
  }
  }
+ if(groups.size>botLimit)Action("Показать ещё ("+(groups.size-botLimit)+")"){botLimit+=30}
  }
  }
  Action("+ Подключить чат или группу"){nav("Подключение Telegram")}
@@ -287,6 +291,8 @@ class MainActivity:ComponentActivity(){
  var permissionFilter by remember{mutableIntStateOf(0)}
  var query by remember{mutableStateOf("")}
  var expanded by remember{mutableStateOf<Long?>(null)}
+ var showLimit by remember{mutableIntStateOf(30)}
+ LaunchedEffect(tab,permissionFilter,query){showLimit=30;expanded=null}
  if(account.phase!="ready"||lists.owner<=0){
  Tile("Личный аккаунт не подключён","Выполни авторизацию через TDLib.")
  LinkTile("Авторизация","API ID / API Hash"){nav("Личный аккаунт")}
@@ -305,10 +311,10 @@ class MainActivity:ComponentActivity(){
  val peers=basePeers.filter{(permissionFilter==0||permissionFilter==1&&allowed(it)||permissionFilter==2&&!allowed(it))&&(it.label.contains(query,true)||it.id.toString().contains(query))}
  Text("Найдено: "+peers.size+" · новые разрешения выключены по умолчанию")
  if(peers.isEmpty())Tile("Нет результатов","Обнови список или измени поиск.")
- peers.forEach{p->
+ peers.take(showLimit).forEach{p->
  if(p.kind=="group"&&p.forum==null)Tile(p.label,"Ожидание сведений о группе; разрешение пока недоступно")
  else{
- ChatToggle(p.label,(if(allowed(p))"Ответы: вкл." else "Ответы: выкл.")+(if(p.forum==true)" · форум" else ""),allowed(p),avatar=true,group=p.kind=="group"){PersonalPermissions.set(s,lists.owner,p.kind,p.id,value=it);revision++}
+ ChatToggle(p.label,(if(allowed(p))"Ответы: вкл." else "Ответы: выкл.")+(if(p.forum==true)" · форум" else ""),allowed(p),avatar=true,group=p.kind=="group",photoOwner=lists.owner,photoId=p.photoId){PersonalPermissions.set(s,lists.owner,p.kind,p.id,value=it);revision++}
  if(p.forum==true){
  TextButton(onClick={expanded=if(expanded==p.id)null else p.id;if(expanded==p.id)PersonalAccount.loadTopics(p.id,true)}){Text(if(expanded==p.id)"Скрыть топики" else "Показать топики")}
  if(expanded==p.id){
@@ -320,6 +326,7 @@ class MainActivity:ComponentActivity(){
  }
  }
  }
+ if(peers.size>showLimit)Action("Показать ещё ("+(peers.size-showLimit)+")"){showLimit+=30}
  Text("Для форума разреши группу и конкретный открытый топик. Автоответы начнутся только после включения личного режима и запуска службы.")
  }
  }
@@ -860,10 +867,10 @@ class MainActivity:ComponentActivity(){
  @Composable private fun Action(title:String,enabled:Boolean=true,onClick:()->Unit){AmenGradientButton(title,enabled,onClick)}
  @Composable private fun Field(label:String,s:Store,k:String,d:String="",minLines:Int=1){var value by remember(k){mutableStateOf(s.get(k,d))};OutlinedTextField(value,{value=it;s.put(k,it)},label={Text(label)},minLines=minLines,modifier=Modifier.fillMaxWidth())}
  @Composable private fun SecretField(label:String,s:Store,k:String){var value by remember(k){mutableStateOf(runCatching{s.secret(k)}.getOrDefault(""))};var note by remember{mutableStateOf("")};OutlinedTextField(value,{value=it},label={Text(label)},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth());TextButton(onClick={note=runCatching{s.saveSecret(k,value.trim());"Сохранено в Android Keystore"}.getOrElse{"Не удалось сохранить ключ"}}){Text("Сохранить ключ")};if(note.isNotEmpty())Text(note)}
- @Composable private fun ChatToggle(title:String,desc:String,on:Boolean,avatar:Boolean=false,group:Boolean=false,enabled:Boolean=true,change:(Boolean)->Unit){
+ @Composable private fun ChatToggle(title:String,desc:String,on:Boolean,avatar:Boolean=false,group:Boolean=false,enabled:Boolean=true,photoOwner:Long=0,photoId:Int=0,change:(Boolean)->Unit){
  Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,AmenBorder)){
  Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
- if(avatar)AmenAvatar(title,group) else Icon(amenIcon(title),contentDescription=null,tint=violet,modifier=Modifier.size(26.dp))
+ if(avatar)AmenAvatar(title,group,photoOwner,photoId) else Icon(amenIcon(title),contentDescription=null,tint=violet,modifier=Modifier.size(26.dp))
  Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.SemiBold);Text(desc,fontSize=12.sp,color=AmenMuted)}
  Switch(on,change,enabled=enabled,colors=SwitchDefaults.colors(checkedTrackColor=Color(0xFF08AEE8),checkedThumbColor=Color.White))
  }

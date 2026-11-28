@@ -43,7 +43,7 @@ object PersonalAccount {
    val app=context.applicationContext
    val root=File(app.noBackupFilesDir,"tdlib").apply{mkdirs()}
    val id=TdNative.create();if(id<=0){stateMutable.value=AccountState("idle","Не удалось создать клиент.");return}
-   PersonalDirectory.reset();client=id;stateMutable.value=AccountState("starting","Подключение")
+   PersonalDirectory.reset();PersonalAvatars.begin(File(root,"files"));client=id;stateMutable.value=AccountState("starting","Подключение")
    receiver=scope.launch{
     val replies=PersonalReplies(app,s,this,{client==id&&stateMutable.value.phase=="ready"},{q->if(client==id&&stateMutable.value.phase=="ready")send(id,q)})
     try{
@@ -53,6 +53,7 @@ object PersonalAccount {
       val event=JSONObject(String(raw,Charsets.UTF_8))
       if(event.optInt("@client_id")!=id)continue
       val type=event.optString("@type")
+      if(type=="updateFile"||event.optString("@extra").startsWith("avatar:")){runCatching{PersonalAvatars.event(event)};continue}
       runCatching{replies.event(event)}.onFailure{s.log("Личный аккаунт: событие автоответа пропущено") }
       if(event.optString("@extra").startsWith("personal-send:"))continue
       if(event.optString("@extra").startsWith("directory:")){PersonalDirectory.event(event){send(id,it)};continue}
@@ -74,7 +75,7 @@ object PersonalAccount {
           .put("use_chat_info_database",true).put("use_message_database",false).put("use_secret_chats",false)
           .put("api_id",apiId).put("api_hash",hash).put("system_language_code","ru")
           .put("device_model",Build.MODEL.ifBlank{"Android"}).put("system_version",Build.VERSION.RELEASE)
-          .put("application_version","0.19.0"))
+          .put("application_version","0.24.0"))
         }
         "authorizationStateWaitPhoneNumber"->stateMutable.value=AccountState("phone","Введи номер или выбери QR")
         "authorizationStateWaitCode"->stateMutable.value=AccountState("code","Введи код Telegram")
@@ -94,7 +95,7 @@ object PersonalAccount {
      }
     }catch(e:CancellationException){throw e}
     catch(_:Exception){stateMutable.value=AccountState("idle","Ошибка клиента TDLib; перезапусти приложение.")}
-    finally{replies.stop();synchronized(lock){if(client==id){client=0;PersonalDirectory.reset()}}}
+    finally{replies.stop();synchronized(lock){if(client==id){client=0;PersonalDirectory.reset();PersonalAvatars.reset()}}}
    }
   }
  }
@@ -111,6 +112,7 @@ object PersonalAccount {
  fun password(value:String){if(value.isNotBlank())submit(setOf("password"),"checkAuthenticationPassword","password",value)}
  fun qr(){synchronized(lock){if(client!=0&&stateMutable.value.phase=="phone")send(client,request("requestQrCodeAuthentication").put("other_user_ids",JSONArray()))}}
  fun close(){synchronized(lock){if(client!=0){stateMutable.value=AccountState("closing","Закрытие клиента");send(client,request("close"))}}}
+ fun requestAvatar(owner:Long,photoId:Int){synchronized(lock){val id=client;if(id!=0&&stateMutable.value.phase=="ready"&&PersonalDirectory.state.value.owner==owner)PersonalAvatars.request(photoId){send(id,it)}}}
  fun refreshLists(){synchronized(lock){val id=client;if(id!=0&&stateMutable.value.phase=="ready")PersonalDirectory.refresh{send(id,it)}}}
  fun loadTopics(chat:Long,restart:Boolean){synchronized(lock){val id=client;if(id!=0&&stateMutable.value.phase=="ready")PersonalDirectory.topics(chat,restart){send(id,it)}}}
  fun logout(){synchronized(lock){if(client!=0&&stateMutable.value.phase=="ready"){stateMutable.value=AccountState("closing","Завершение сессии");PersonalMemory.sessions.clear();send(client,request("logOut"))}}}

@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 import org.json.JSONArray
 
-data class PersonalPeer(val id:Long,val label:String,val kind:String,val forum:Boolean?=null,val userId:Long=0)
+data class PersonalPeer(val id:Long,val label:String,val kind:String,val forum:Boolean?=null,val userId:Long=0,val photoId:Int=0)
 data class PersonalTopic(val chat:Long,val id:Long,val label:String,val closed:Boolean,val hidden:Boolean)
 data class PersonalLists(val owner:Long=0,val contacts:List<PersonalPeer> = emptyList(),val chats:List<PersonalPeer> = emptyList(),
  val topics:List<PersonalTopic> = emptyList(),val note:String="",val mainDone:Boolean=false,val archiveDone:Boolean=false)
@@ -76,25 +76,27 @@ object PersonalDirectory{
   val id=u.optLong("id");if(id<=0)return
   if(u.optJSONObject("type")?.optString("@type")!="userTypeRegular"){users.remove(id);return}
   val name=listOf(u.optString("first_name"),u.optString("last_name")).filter{it.isNotBlank()}.joinToString(" ")
-  users[id]=PersonalPeer(id,name.ifBlank{id.toString()},"contact",userId=id)
+  users[id]=PersonalPeer(id,name.ifBlank{id.toString()},"contact",userId=id,photoId=photoId(u.optJSONObject("profile_photo")))
  }
  @Synchronized fun isRegularUser(id:Long)=users.containsKey(id)
  @Synchronized fun ownerIsSender(chat:Long,owner:Long)=senders[chat]?.let{it==0L||it==owner}==true
  private fun updateSender(id:Long,info:JSONObject?){senders[id]=if(info==null)0L else if(info.optString("@type")=="messageSenderUser")info.optLong("user_id",-1L) else -1L}
+ private fun photoId(photo:JSONObject?)=photo?.optJSONObject("small")?.optInt("id")?.coerceAtLeast(0)?:0
  private fun addChat(c:JSONObject,send:(JSONObject)->Unit){
   val id=c.optLong("id");if(id==0L)return
  updateSender(id,c.optJSONObject("message_sender_id"))
   val t=c.optJSONObject("type")?:return
   val label=c.optString("title").ifBlank{id.toString()}
+  val photo=photoId(c.optJSONObject("photo"))
   when(t.optString("@type")){
-   "chatTypePrivate"->{val uid=t.optLong("user_id");if(uid>0)chats[id]=PersonalPeer(id,label,"private",false,userId=uid)}
-   "chatTypeBasicGroup"->chats[id]=PersonalPeer(id,label,"group",false)
+   "chatTypePrivate"->{val uid=t.optLong("user_id");if(uid>0)chats[id]=PersonalPeer(id,label,"private",false,userId=uid,photoId=photo)}
+   "chatTypeBasicGroup"->chats[id]=PersonalPeer(id,label,"group",false,photoId=photo)
    "chatTypeSupergroup"->{
     if(t.optBoolean("is_channel"))return
     val sid=t.optLong("supergroup_id");if(sid<=0)return
     chatSuper[id]=sid
     if(!supergroups.containsKey(sid)){supergroups[sid]=null;send(req("getSupergroup","super:"+sid).put("supergroup_id",sid))}
-    chats[id]=PersonalPeer(id,label,"group",supergroups[sid])
+    chats[id]=PersonalPeer(id,label,"group",supergroups[sid],photoId=photo)
    }
   }
  }
@@ -113,6 +115,7 @@ object PersonalDirectory{
   when(type){
    "updateNewChat"->e.optJSONObject("chat")?.let{addChat(it,send)}
    "updateChatMessageSender"->updateSender(e.optLong("chat_id"),e.optJSONObject("message_sender_id"))
+   "updateChatPhoto"->{val id=e.optLong("chat_id");chats[id]?.let{chats[id]=it.copy(photoId=photoId(e.optJSONObject("photo")))}}
    "updateChatTitle"->{val id=e.optLong("chat_id");chats[id]?.let{chats[id]=it.copy(label=e.optString("title"))}}
    "updateSupergroup"->e.optJSONObject("supergroup")?.let{addSuper(it)}
    "updateUser"->e.optJSONObject("user")?.let{addUser(it)}

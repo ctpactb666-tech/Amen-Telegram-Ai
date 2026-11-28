@@ -16,6 +16,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -172,10 +178,24 @@ internal data class AmenShortcut(val title:String,val detail:String,val target:S
  }
  }
 }
-@Composable internal fun AmenAvatar(title:String,group:Boolean){
+@Composable internal fun AmenAvatar(title:String,group:Boolean,owner:Long=0,photoId:Int=0){
+ val paths by PersonalAvatars.paths.collectAsState()
+ val path=if(owner>0&&photoId>0)paths[photoId] else null
+ LaunchedEffect(owner,photoId,path){if(owner>0&&photoId>0&&path==null){repeat(4){PersonalAccount.requestAvatar(owner,photoId);delay(8000)}}}
+ val bitmap by produceState<android.graphics.Bitmap?>(null,owner,photoId,path){
+  value=null
+  if(path!=null&&owner>0)value=withContext(Dispatchers.IO){runCatching{
+   val options=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+   android.graphics.BitmapFactory.decodeFile(path,options)
+   if(options.outWidth !in 1..1024||options.outHeight !in 1..1024)return@runCatching null
+   options.inJustDecodeBounds=false;options.inSampleSize=if(maxOf(options.outWidth,options.outHeight)>320)2 else 1
+   android.graphics.BitmapFactory.decodeFile(path,options)
+  }.getOrNull()}
+ }
  val hue=listOf(AmenBlue,AmenViolet,Color(0xFF65D6AB),Color(0xFFF3BE72))[(title.hashCode() and Int.MAX_VALUE)%4]
  Box(Modifier.size(40.dp).background(hue.copy(alpha=.13f),CircleShape).border(1.dp,hue.copy(alpha=.35f),CircleShape),contentAlignment=Alignment.Center){
- if(group)Icon(Icons.Outlined.Groups,contentDescription=null,tint=hue,modifier=Modifier.size(22.dp))
+ if(bitmap!=null)Image(bitmap=bitmap!!.asImageBitmap(),contentDescription=null,modifier=Modifier.fillMaxSize().clip(CircleShape),contentScale=ContentScale.Crop)
+ else if(group)Icon(Icons.Outlined.Groups,contentDescription=null,tint=hue,modifier=Modifier.size(22.dp))
  else Text(title.trim().take(2).uppercase(),fontWeight=FontWeight.Bold,color=hue,fontSize=14.sp)
  }
 }
