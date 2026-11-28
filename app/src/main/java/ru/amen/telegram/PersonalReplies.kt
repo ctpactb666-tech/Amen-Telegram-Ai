@@ -15,6 +15,7 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
  private val outgoing=mutableSetOf<Pair<Long,Long>>()
  private var work:Job?=null
  private var enabledSince=0L
+ private var serviceEpoch=-1L
  private var globalLast=0L
  private var connected=false
  private fun enabled()=ready()&&connected&&AssistantService.personalRunning&&s.flag("personal_transport")&&s.flag("auto_send")&&SenderPolicy.mode(s)==SenderMode.PERSONAL
@@ -22,7 +23,7 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
   val type=e.optString("@type")
   if(type=="updateConnectionState"){
    connected=e.optJSONObject("state")?.optString("@type")=="connectionStateReady"
-   if(!connected)enabledSince=0
+   if(!connected){enabledSince=0;work?.cancel()}
    return
   }
   val tag=e.optString("@extra")
@@ -55,8 +56,10 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
     }
    }
   }
-  if(!enabled()){enabledSince=0;return}
-  if(enabledSince==0L){enabledSince=AssistantService.personalStartedAt.coerceAtLeast(System.currentTimeMillis()-5000L)}
+  if(!enabled()){enabledSince=0;work?.cancel();return}
+  val epoch=AssistantService.runEpoch
+  if(serviceEpoch!=epoch){serviceEpoch=epoch;enabledSince=0;work?.cancel()}
+  if(enabledSince==0L){enabledSince=AssistantService.personalStartedAt.coerceAtLeast(System.currentTimeMillis()-1000L)}
   if(type!="updateNewMessage")return
   val m=e.optJSONObject("message")?:return
   val chat=m.optLong("chat_id");val mid=m.optLong("id")
@@ -94,7 +97,7 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
   val lastKey="personal_last_"+owner+"_"+chat+"_"+topic
   fun stillAllowed():Boolean{
    val t=System.currentTimeMillis()
-   return enabled()&&PersonalDirectory.state.value.owner==owner&&permitted(owner,peer,topic,uid)&&
+   return enabled()&&AssistantService.runEpoch==epoch&&PersonalDirectory.state.value.owner==owner&&permitted(owner,peer,topic,uid)&&
     t-stamp<=30000L&&t>=stamp-1000L&&t-globalLast>=2000L&&
     ReplyPolicy.eligible(t,stamp,s.get(lastKey).toLongOrNull()?:0,s.get(pauseKey).toLongOrNull()?:0,true,true,true,interval)&&
     (if(hello!=null)s.flag("personal_greetings",true) else s.flag("personal_local_ai"))&&
@@ -111,6 +114,7 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
   work=scope.launch(Dispatchers.IO){
    val answer=try{Api.localReply(context,s,query,snapshot?.context.orEmpty())}catch(e:CancellationException){throw e}catch(_:Exception){s.log("Личный аккаунт: локальная модель не ответила");return@launch}
    synchronized(this@PersonalReplies){
+    if(!isActive)return@launch
     val sent=dispatch(owner,chat,mid,topic,answer,lastKey){stillAllowed()&&ModelPolicy.provider(s)=="Локальная модель"&&(snapshot==null||PersonalMemory.sessions.current(snapshot))}
     if(sent&&snapshot!=null&&s.flag("personal_context",false))PersonalMemory.sessions.remember(memoryKey,snapshot,query,answer)
    }
@@ -133,7 +137,7 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
   val tag="personal-send:"+UUID.randomUUID()
   val request=PersonalSendPolicy.request(chat,mid,topic,text,tag)
   val now=System.currentTimeMillis()
-  s.put(lastKey,now.toString());globalLast=now
+  s.putDurable(lastKey,now.toString());globalLast=now
   pending[tag]=chat to mid;pendingTime[tag]=now
   transmit(request)
   return true

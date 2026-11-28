@@ -157,8 +157,8 @@ class MainActivity:ComponentActivity(){
  }
  "Отправитель"->{
  var sender by remember{mutableStateOf(SenderPolicy.mode(s))}
- Text("По умолчанию обычный бот не отправляет сообщения в группах.")
- SenderMode.entries.forEach{item->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){RadioButton(sender==item,onClick={sender=item;s.put("sender_mode",item.name)});Text(item.title)}}
+ Text("Личный режим никогда не переключается на Bot API автоматически. Для Business или обычного бота явно выбери второй режим. Останови службу перед изменением.")
+ SenderMode.entries.forEach{item->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){RadioButton(sender==item,onClick={sender=item;s.put("sender_mode",item.name)},enabled=!running);Text(item.title)}}
  Tile("Личные сообщения","Telegram Business может отвечать от имени аккаунта в разрешённых личных чатах.")
  Tile("Группы","Личный транспорт экспериментальный; обычный бот не заменяет личный режим.")
  LinkTile("Личный аккаунт","Настроить API ID / API Hash"){nav("Личный аккаунт")}
@@ -206,8 +206,9 @@ class MainActivity:ComponentActivity(){
  Box(Modifier.fillMaxWidth().height(170.dp).background(Brush.radialGradient(listOf(Color(0xFF34306A),bg)),RoundedCornerShape(28.dp)),contentAlignment=Alignment.Center){
  Button(onClick={
  if(running){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
- else if(s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase!="ready"){nav("Личный аккаунт")}
- else if(!(s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL)&&s.secret("bot").isBlank()){nav("Подключение Telegram")}
+ else if(SenderPolicy.mode(s)==SenderMode.PERSONAL&&!s.flag("personal_transport")){nav("Правила ответов")}
+ else if(SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase!="ready"){nav("Личный аккаунт")}
+ else if(SenderPolicy.mode(s)==SenderMode.BOT&&runCatching{s.secret("bot")}.getOrDefault("").isBlank()){nav("Подключение Telegram")}
  else{if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS);startForegroundService(Intent(this@MainActivity,AssistantService::class.java))}
  },modifier=Modifier.size(120.dp),shape=RoundedCornerShape(60.dp),colors=ButtonDefaults.buttonColors(containerColor=if(running)Color(0xFF125B58) else Color(0xFF433C8A))){Text(if(running)"Стоп" else "Запуск",color=Color.White,fontSize=18.sp)}
  }
@@ -244,7 +245,7 @@ class MainActivity:ComponentActivity(){
  if(s.chats().isNotEmpty())Tile("Старые разрешения","После обновления выбери собеседников заново. Старые ID не включают ответы автоматически.")
  }else{
  Text("Добавь бота в группу. Он появится здесь после события участия или сообщения. Для обычных сообщений может потребоваться отключить privacy mode бота через BotFather.")
- Text(if(SenderPolicy.permitsBotGroup(SenderPolicy.mode(s)))"Приветствия отправляются от имени обычного бота." else "Личный режим: обычный бот не отправляет сообщения в группах. Синхронизация групп личного аккаунта пока не подключена.")
+ Text(if(SenderPolicy.permitsBotGroup(SenderPolicy.mode(s)))"Приветствия отправляются от имени обычного бота." else "Личный режим: обычный бот не отправляет сообщения в группах. Список личного аккаунта находится в отдельном разделе.")
  val groups=entries.filter{it.group&&it.topic==0L&&(it.label.contains(query,true)||it.id.toString().contains(query))}
  if(groups.isEmpty())Tile("Пока нет групп","Добавь бота в нужную группу и запусти службу.")
  groups.forEach{g->

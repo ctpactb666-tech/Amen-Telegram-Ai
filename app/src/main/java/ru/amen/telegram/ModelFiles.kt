@@ -12,7 +12,7 @@ object ModelFiles {
     fun supported(name:String)=name.endsWith(".task",true)||name.endsWith(".gguf",true)
     fun validate(file:File,name:String){
         require(supported(name)&&file.length()>0){"Неверный формат модели"}
-        if(name.endsWith(".gguf",true))require(file.inputStream().use{it.readNBytes(4).contentEquals(byteArrayOf(71,71,85,70))}){"Файл не содержит заголовок GGUF"}
+        if(name.endsWith(".gguf",true))require(file.inputStream().use{input-> val header=ByteArray(4);var n=0;while(n<4){val read=input.read(header,n,4-n);if(read<=0)break;n+=read};n==4&&header.contentEquals(byteArrayOf(71,71,85,70))}){"Файл не содержит заголовок GGUF"}
     }
     fun list(context: Context)=directory(context).listFiles()?.filter{it.isFile&&supported(it.name)}?.sortedBy{it.name}?:emptyList()
     suspend fun download(context:Context,source:String,sha256:String,hfToken:String="",progress:(Long,Long)->Unit):File{

@@ -65,6 +65,6 @@ class TaskStore(context:Context){
   old.copy(status=value,notified=if(value==TaskStatus.OPEN)false else old.notified)
  }
  fun delete(t:AmenTask)=synchronized(lock){val old=read();check(old.any{it.id==t.id&&it.revision==t.revision}){"Поручение изменилось"};write(old.filterNot{it.id==t.id})}
- fun notified(ids:Set<String>)=synchronized(lock){write(read().map{if(it.id in ids&&TaskPolicy.active(it))it.copy(notified=true) else it})}
+ fun notified(snapshot:List<AmenTask>)=synchronized(lock){val revisions=snapshot.associate{it.id to it.revision};write(read().map{if(revisions[it.id]==it.revision&&TaskPolicy.due(it,System.currentTimeMillis()))it.copy(notified=true) else it})}
  companion object{private val lock=Any()}
 }

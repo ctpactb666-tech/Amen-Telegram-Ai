@@ -13,13 +13,14 @@ class AssistantService:Service(){
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onCreate(){super.onCreate();s=Store(this);getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("assistant","Amen Telegram AI",NotificationManager.IMPORTANCE_LOW))}
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
- if(intent?.action=="STOP"){running=false;personalRunning=false;job?.cancel();stopSelf();return START_NOT_STICKY}
+ if(intent?.action=="STOP"){running=false;personalRunning=false;runEpoch++;job?.cancel();stopSelf();return START_NOT_STICKY}
  val stop=PendingIntent.getService(this,2,Intent(this,AssistantService::class.java).setAction("STOP"),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
  val open=PendingIntent.getActivity(this,1,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
  val usePersonal=s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL
- if(usePersonal&&PersonalAccount.state.value.phase!="ready"){stopSelf();return START_NOT_STICKY}
- val n=Notification.Builder(this,"assistant").setSmallIcon(R.drawable.ic_amen).setContentTitle("Amen Telegram AI").setContentText(if(usePersonal)"Личный аккаунт: автоматизация" else "Telegram Business: фоновый режим").setOngoing(true).setContentIntent(open).addAction(Notification.Action.Builder(null,"Остановить",stop).build()).build()
- startForeground(10,n);if(job?.isActive!=true){running=true;personalRunning=usePersonal;personalStartedAt=System.currentTimeMillis();job=scope.launch{if(usePersonal){while(isActive&&running&&s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase=="ready")delay(2000);personalRunning=false;running=false;stopSelf()}else poll()}}
+  val n=Notification.Builder(this,"assistant").setSmallIcon(R.drawable.ic_amen).setContentTitle("Amen Telegram AI").setContentText(if(usePersonal)"Личный аккаунт: автоматизация" else "Telegram Business: фоновый режим").setOngoing(true).setContentIntent(open).addAction(Notification.Action.Builder(null,"Остановить",stop).build()).build()
+ startForeground(10,n)
+ if((usePersonal&&PersonalAccount.state.value.phase!="ready")||(!usePersonal&&SenderPolicy.mode(s)==SenderMode.PERSONAL)){stopSelf();return START_NOT_STICKY}
+ if(job?.isActive!=true){runEpoch++;running=true;personalRunning=usePersonal;personalStartedAt=System.currentTimeMillis();job=scope.launch{if(usePersonal){while(isActive&&running&&s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase=="ready")delay(2000);personalRunning=false;running=false;stopSelf()}else poll()}}
  if(metricsJob?.isActive!=true)metricsJob=scope.launch{
  val monitor=ResourceMonitor(applicationContext)
  while(isActive&&running){
@@ -32,8 +33,9 @@ class AssistantService:Service(){
  }
  private suspend fun poll(){
  var backoff=1000L;var lastErrorLog=0L;var identity="";var activeToken="";var bot=""
- while(currentCoroutineContext().isActive){
+ while(currentCoroutineContext().isActive&&running){
  try{
+ if(SenderPolicy.mode(s)!=SenderMode.BOT){running=false;stopSelf();return}
  val token=s.secret("bot");if(token.isBlank()){s.log("Нет Bot Token");stopSelf();return}
  if(activeToken!=token){
  bot=Api.telegram(token,"getMe").getJSONObject("result").getLong("id").toString()
@@ -45,12 +47,12 @@ class AssistantService:Service(){
  val allowed=JSONArray().put("business_connection").put("business_message").put("message").put("my_chat_member")
  if(identity!=bot&&offset==0L){
  val a=Api.telegram(token,"getUpdates",JSONObject().put("offset",-1).put("limit",1).put("timeout",0).put("allowed_updates",allowed)).getJSONArray("result")
- if(a.length()>0){offset=a.getJSONObject(0).getLong("update_id")+1;s.put(k,offset.toString())}
+ if(a.length()>0){offset=a.getJSONObject(0).getLong("update_id")+1;s.putDurable(k,offset.toString())}
  };identity=bot
  val a=Api.telegram(token,"getUpdates",JSONObject().put("offset",offset).put("timeout",45).put("allowed_updates",allowed)).getJSONArray("result")
  for(i in 0 until a.length()){
- currentCoroutineContext().ensureActive();if(!running||s.secret("bot")!=token)break
- val u=a.getJSONObject(i);s.put(k,(u.getLong("update_id")+1).toString())
+ currentCoroutineContext().ensureActive();if(!running||SenderPolicy.mode(s)!=SenderMode.BOT||s.secret("bot")!=token)break
+ val u=a.getJSONObject(i);s.putDurable(k,(u.getLong("update_id")+1).toString())
  try{handle(token,u)}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Событие пропущено: ошибка обработки; повторная отправка отключена")}
  }
  backoff=1000
@@ -88,7 +90,7 @@ class AssistantService:Service(){
  val c=Api.telegram(token,"getBusinessConnection",JSONObject().put("business_connection_id",cid)).getJSONObject("result")
  if(!c.optBoolean("is_enabled")||!(c.optJSONObject("rights")?.optBoolean("can_reply")?:c.optBoolean("can_reply")))return
  val k="last_reply_"+id;val interval=if(ai)5000L else ReplyPolicy.MIN_INTERVAL
- fun eligible(now:Long)=ReplyPolicy.eligible(now,m.optLong("date")*1000L,s.get(k).toLongOrNull()?:0L,s.get("last_owner_"+id).toLongOrNull()?:0L,permitted(),s.flag("auto_send")&&s.flag("private_enabled"),running,interval)
+ fun eligible(now:Long)=ReplyPolicy.eligible(now,m.optLong("date")*1000L,s.get(k).toLongOrNull()?:0L,s.get("last_owner_"+id).toLongOrNull()?:0L,permitted(),s.flag("auto_send")&&s.flag("private_enabled"),running&&SenderPolicy.mode(s)==SenderMode.BOT,interval)
  val now=System.currentTimeMillis()
  currentCoroutineContext().ensureActive()
  if(s.secret("bot")!=token||!eligible(now))return
@@ -98,7 +100,7 @@ class AssistantService:Service(){
  }else template
  currentCoroutineContext().ensureActive()
  val sendAt=System.currentTimeMillis()
- if(s.secret("bot")!=token||s.flag("local_ai_reply")!=ai||!eligible(sendAt)||(greeting!=null&&!s.flag("private_greetings")))return
+ if(s.secret("bot")!=token||s.flag("local_ai_reply")!=ai||(query!=null&&ModelPolicy.provider(s)!="Локальная модель")||!eligible(sendAt)||(greeting!=null&&!s.flag("private_greetings")))return
  s.put(k,sendAt.toString());Api.telegram(token,"sendMessage",JSONObject().put("business_connection_id",cid).put("chat_id",chat.getLong("id")).put("text",text).put("reply_parameters",JSONObject().put("message_id",m.getLong("message_id"))))
  s.log((if(greeting!=null)"Отправлено приветствие" else if(query!=null)"Отправлен локальный ИИ-ответ" else if(help)"Отправлено описание ИИ" else "Отправлен шаблон")+" в личный чат "+id)
  }
@@ -128,8 +130,9 @@ class AssistantService:Service(){
  s.put(k,now.toString());Api.telegram(token,"sendMessage",data)
  s.log("Приветствие обычного бота: группа "+id+", топик "+topic)
  }
- override fun onDestroy(){running=false;personalRunning=false;PersonalMemory.sessions.clear();scope.cancel();super.onDestroy()}
+ override fun onDestroy(){running=false;personalRunning=false;runEpoch++;PersonalMemory.sessions.clear();scope.cancel();super.onDestroy()}
  companion object{@Volatile var running=false;private set
  @Volatile var personalRunning=false;private set
- @Volatile var personalStartedAt=0L;private set}
+ @Volatile var personalStartedAt=0L;private set
+ @Volatile var runEpoch=0L;private set}
 }

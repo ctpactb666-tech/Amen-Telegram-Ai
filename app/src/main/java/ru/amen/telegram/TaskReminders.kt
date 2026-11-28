@@ -31,7 +31,7 @@ object TaskReminders{
     .setContentText("Наступил срок: "+due.size+" поручений. Открой приложение.").setVisibility(Notification.VISIBILITY_SECRET)
     .setAutoCancel(true).setContentIntent(open).build()
    c.getSystemService(NotificationManager::class.java).notify(155,n)
-   store.notified(due.map{it.id}.toSet())
+   store.notified(due)
   }
   schedule(c)
  }

@@ -14,6 +14,7 @@ class Store(context: Context) {
  private val prefs=context.applicationContext.getSharedPreferences("amen",Context.MODE_PRIVATE)
  fun get(k:String,d:String="")=prefs.getString(k,d)?:d
  fun put(k:String,v:String){prefs.edit().putString(k,v).apply()}
+ fun putDurable(k:String,v:String){check(prefs.edit().putString(k,v).commit()){"Не удалось сохранить состояние"}}
  fun flag(k:String,d:Boolean=false)=prefs.getBoolean(k,d)
  fun setFlag(k:String,v:Boolean){prefs.edit().putBoolean(k,v).apply()}
  private fun key():SecretKey=synchronized(lock){

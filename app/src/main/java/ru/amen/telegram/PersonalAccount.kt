@@ -53,7 +53,7 @@ object PersonalAccount {
       val event=JSONObject(String(raw,Charsets.UTF_8))
       if(event.optInt("@client_id")!=id)continue
       val type=event.optString("@type")
-      replies.event(event)
+      runCatching{replies.event(event)}.onFailure{s.log("Личный аккаунт: событие автоответа пропущено") }
       if(event.optString("@extra").startsWith("personal-send:"))continue
       if(event.optString("@extra").startsWith("directory:")){PersonalDirectory.event(event){send(id,it)};continue}
       if(type=="error"){
@@ -74,22 +74,23 @@ object PersonalAccount {
           .put("use_chat_info_database",true).put("use_message_database",false).put("use_secret_chats",false)
           .put("api_id",apiId).put("api_hash",hash).put("system_language_code","ru")
           .put("device_model",Build.MODEL.ifBlank{"Android"}).put("system_version",Build.VERSION.RELEASE)
-          .put("application_version","0.12.0"))
+          .put("application_version","0.19.0"))
         }
         "authorizationStateWaitPhoneNumber"->stateMutable.value=AccountState("phone","Введи номер или выбери QR")
         "authorizationStateWaitCode"->stateMutable.value=AccountState("code","Введи код Telegram")
         "authorizationStateWaitPassword"->stateMutable.value=AccountState("password","Введите пароль двухэтапной проверки")
         "authorizationStateWaitOtherDeviceConfirmation"->stateMutable.value=AccountState("qr","Отсканируй на другом авторизованном устройстве",auth.optString("link"))
-        "authorizationStateReady"->{stateMutable.value=AccountState("ready","Авторизация выполнена");send(id,request("getMe").put("@extra","owner"))}
+        "authorizationStateReady"->{if(stateMutable.value.phase!="ready"&&stateMutable.value.phase!="identifying"){stateMutable.value=AccountState("identifying","Проверка личности аккаунта");send(id,request("getMe").put("@extra","owner"))}}
         "authorizationStateClosed"->{stateMutable.value=AccountState("idle","Клиент закрыт");break}
         "authorizationStateClosing","authorizationStateLoggingOut"->stateMutable.value=AccountState("closing","Отключение")
         else->stateMutable.value=AccountState("unsupported","Дополнительная проверка Telegram: "+phase+". Пока не поддерживается.")
        }
       }else if(type=="user"&&event.optString("@extra")=="owner"){
        val name=listOf(event.optString("first_name"),event.optString("last_name")).filter{it.isNotBlank()}.joinToString(" ")
-       stateMutable.value=AccountState("ready","Авторизация выполнена; личный режим доступен экспериментально.",account=name+" · ID "+event.optLong("id"))
-       PersonalDirectory.bind(event.optLong("id"));PersonalDirectory.refresh{send(id,it)}
-      }else if(stateMutable.value.phase=="ready")PersonalDirectory.event(event){send(id,it)}
+       val owner=event.optLong("id");check(owner>0){"Не удалось подтвердить аккаунт"}
+       PersonalDirectory.bind(owner);stateMutable.value=AccountState("ready","Авторизация выполнена; личный режим доступен экспериментально.",account=name+" · ID "+owner)
+       PersonalDirectory.refresh{send(id,it)}
+      }else if(stateMutable.value.phase in setOf("ready","identifying","parameters","starting"))PersonalDirectory.event(event){send(id,it)}
      }
     }catch(e:CancellationException){throw e}
     catch(_:Exception){stateMutable.value=AccountState("idle","Ошибка клиента TDLib; перезапусти приложение.")}
@@ -112,5 +113,5 @@ object PersonalAccount {
  fun close(){synchronized(lock){if(client!=0){stateMutable.value=AccountState("closing","Закрытие клиента");send(client,request("close"))}}}
  fun refreshLists(){synchronized(lock){val id=client;if(id!=0&&stateMutable.value.phase=="ready")PersonalDirectory.refresh{send(id,it)}}}
  fun loadTopics(chat:Long,restart:Boolean){synchronized(lock){val id=client;if(id!=0&&stateMutable.value.phase=="ready")PersonalDirectory.topics(chat,restart){send(id,it)}}}
- fun logout(){submit(setOf("ready"),"logOut")}
+ fun logout(){synchronized(lock){if(client!=0&&stateMutable.value.phase=="ready"){stateMutable.value=AccountState("closing","Завершение сессии");PersonalMemory.sessions.clear();send(client,request("logOut"))}}}
 }
