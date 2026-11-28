@@ -24,6 +24,9 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
@@ -56,6 +59,9 @@ class MainActivity:ComponentActivity(){
  val s=remember{Store(this)}
  val scope=rememberCoroutineScope()
  var page by rememberSaveable{mutableStateOf(if(s.flag("onboard"))"Главная" else "Добро пожаловать")}
+ val motion=s.flag("ui_motion",true)
+ val transition=remember{Animatable(1f)}
+ LaunchedEffect(page,motion){if(motion){transition.snapTo(.65f);transition.animateTo(1f,tween(160))}else transition.snapTo(1f)}
  var loginPreference by rememberSaveable{mutableStateOf("phone")}
  var knowledgeFolder by rememberSaveable{mutableStateOf(KnowledgeFolder.GENERAL.name)}
  var running by remember{mutableStateOf(AssistantService.running)}
@@ -132,18 +138,18 @@ class MainActivity:ComponentActivity(){
   if(plan.gapDp>0)Spacer(Modifier.width(plan.gapDp.dp))
  }
  Column(Modifier.weight(1f).fillMaxHeight()){
- Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+ if(page!="Добро пожаловать")Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
  if(page !in tabs && page!="Добро пожаловать")IconButton(onClick={nav(LayoutPolicy.parent(page))}){Icon(Icons.Outlined.ArrowBack,contentDescription="Назад",tint=cyan)}
  if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(40.dp));Column{Text("AMEN",fontSize=20.sp,fontWeight=FontWeight.Bold);Text("TELEGRAM AI",fontSize=10.sp,color=cyan)}}}else Text(page,fontSize=if(maxWidth<360.dp)18.sp else 22.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
  if(running&&!width)Box(Modifier.padding(4.dp)){Text("●",color=Color(0xFF5CE3AA),fontSize=16.sp)}
  if(!width)IconButton(onClick={nav("Настройки")}){Icon(Icons.Outlined.Settings,contentDescription="Настройки",tint=cyan)}
  }
  Box(Modifier.weight(1f).fillMaxWidth()){
- Column(Modifier.widthIn(max=760.dp).fillMaxWidth().align(Alignment.TopCenter).verticalScroll(pageScroll).padding(horizontal=if(maxWidth<360.dp)12.dp else 16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+ Column(Modifier.widthIn(max=760.dp).fillMaxWidth().align(Alignment.TopCenter).graphicsLayer{alpha=transition.value}.verticalScroll(pageScroll).padding(horizontal=if(maxWidth<360.dp)12.dp else 16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
  when(page){
  "Добро пожаловать"->{
- Spacer(Modifier.height(12.dp));AmenMark(Modifier.size(210.dp).align(Alignment.CenterHorizontally))
- Text("Amen Telegram AI",fontSize=30.sp,fontWeight=FontWeight.Bold,modifier=Modifier.align(Alignment.CenterHorizontally))
+ Spacer(Modifier.height(8.dp));AmenMark(Modifier.fillMaxWidth().widthIn(max=320.dp).aspectRatio(1f).align(Alignment.CenterHorizontally))
+ Text("Amen\nTelegram AI",fontSize=34.sp,fontWeight=FontWeight.Bold,lineHeight=36.sp,textAlign=androidx.compose.ui.text.style.TextAlign.Center,modifier=Modifier.align(Alignment.CenterHorizontally))
  Text("Твой умный помощник в Telegram",color=AmenWhite,modifier=Modifier.align(Alignment.CenterHorizontally))
  listOf("Отвечает от твоего имени","Работает в группах и личке","Адаптируется на твоих примерах","Помогает управлять сообществами").forEach{label->Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){Icon(amenIcon(label),contentDescription=null,tint=violet);Text(label,fontSize=14.sp)}}
  Action("Начать настройку"){s.setFlag("onboard",true);nav("Подключение Telegram")}
@@ -215,7 +221,7 @@ class MainActivity:ComponentActivity(){
  val knowledgeCount=remember(revision){KnowledgeFolders.count(s)+runCatching{LearningStore(s).examples().count{it.enabled}}.getOrDefault(0)}
  AmenHero(running)
  AmenMetrics(s.repliesToday(),allowedGroups,knowledgeCount)
- AmenPower(running,onClick={
+ AmenPower(running,animate=motion,onClick={
  if(running){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
  else if(SenderPolicy.mode(s)==SenderMode.PERSONAL&&!s.flag("personal_transport")){nav("Правила ответов")}
  else if(SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase!="ready"){nav("Личный аккаунт")}
@@ -239,11 +245,11 @@ class MainActivity:ComponentActivity(){
  var permissionFilter by remember{mutableIntStateOf(0)}
  val entries=remember(revision,token){directory.all()}
  val current=entries.filter{it.topic==0L&&it.group==(selectedTab==1)}
- FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Все ("+current.size+")","Активные ("+current.count{directory.enabled(it)}+")","Выключены ("+current.count{!directory.enabled(it)}+")").forEachIndexed{i,label->FilterChip(permissionFilter==i,onClick={permissionFilter=i},label={Text(label)})}}
+ FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Все ("+current.size+")","Активные ("+current.count{directory.enabled(it)}+")","Выключены ("+current.count{!directory.enabled(it)}+")").forEachIndexed{i,label->AmenFilter(permissionFilter==i,onClick={permissionFilter=i},label={Text(label)})}}
  fun visible(c:KnownChat)=permissionFilter==0||(permissionFilter==1&&directory.enabled(c))||(permissionFilter==2&&!directory.enabled(c))
  FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
- FilterChip(selected=selectedTab==0,onClick={selectedTab=0},label={Text("Личные")})
- FilterChip(selected=selectedTab==1,onClick={selectedTab=1},label={Text("Группы")})
+ AmenFilter(selected=selectedTab==0,onClick={selectedTab=0},label={Text("Личные")})
+ AmenFilter(selected=selectedTab==1,onClick={selectedTab=1},label={Text("Группы")})
  }
  OutlinedTextField(query,{query=it},label={Text("Имя, группа или ID")},modifier=Modifier.fillMaxWidth(),singleLine=true)
  Text("Никому не отвечаем без явного разрешения.",color=violet)
@@ -288,12 +294,12 @@ class MainActivity:ComponentActivity(){
  if(lists.note.isNotBlank())Text(lists.note)
  Text("Основной список: "+(if(lists.mainDone)"загружен" else "загрузка")+" · архив: "+(if(lists.archiveDone)"загружен" else "загрузка"))
  FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){
- listOf("Контакты","Личные","Группы").forEachIndexed{i,label->FilterChip(selected=tab==i,onClick={tab=i},label={Text(label)})}
+ listOf("Контакты","Личные","Группы").forEachIndexed{i,label->AmenFilter(selected=tab==i,onClick={tab=i},label={Text(label)})}
  }
  OutlinedTextField(query,{query=it},label={Text("Поиск по названию или ID")},modifier=Modifier.fillMaxWidth(),singleLine=true)
  val basePeers=if(tab==0)lists.contacts else lists.chats.filter{it.kind==if(tab==1)"private" else "group"}
  fun allowed(p:PersonalPeer)=PersonalPermissions.enabled(s,lists.owner,p.kind,p.id)
- FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Все ("+basePeers.size+")","Активные ("+basePeers.count{allowed(it)}+")","Выключены ("+basePeers.count{!allowed(it)}+")").forEachIndexed{i,label->FilterChip(permissionFilter==i,onClick={permissionFilter=i},label={Text(label)})}}
+ FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Все ("+basePeers.size+")","Активные ("+basePeers.count{allowed(it)}+")","Выключены ("+basePeers.count{!allowed(it)}+")").forEachIndexed{i,label->AmenFilter(permissionFilter==i,onClick={permissionFilter=i},label={Text(label)})}}
  val peers=basePeers.filter{(permissionFilter==0||permissionFilter==1&&allowed(it)||permissionFilter==2&&!allowed(it))&&(it.label.contains(query,true)||it.id.toString().contains(query))}
  Text("Найдено: "+peers.size+" · новые разрешения выключены по умолчанию")
  if(peers.isEmpty())Tile("Нет результатов","Обнови список или измени поиск.")
@@ -354,7 +360,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Манера общения","Настройка тона и границ"){nav("Манера общения")}
  var feedback by remember{mutableStateOf("")}
  OutlinedTextField(feedback,{feedback=it},label={Text("Исправление / новое правило")},modifier=Modifier.fillMaxWidth(),minLines=3)
- Action("Сохранить в память",feedback.isNotBlank()){s.put("knowledge",(s.get("knowledge")+"\n"+feedback.trim()).trim());s.log("Владелец добавил знание");feedback="";revision++}
+ Action("Сохранить в память",feedback.isNotBlank()&&feedback.length<=4000){runCatching{KnowledgeFolders.append(s,KnowledgeFolder.GENERAL,feedback)}.onSuccess{feedback="";revision++}.onFailure{status=it.message?:"Ошибка сохранения"}}
  val examples=remember(revision){runCatching{LearningStore(s).examples()}.getOrDefault(emptyList())}
  Tile("Прогресс обучения",KnowledgeFolders.count(s).toString()+" записей · "+examples.count{it.enabled}+" активных примеров. Процент адаптации не измеряется.")
  Action("Посмотреть, что я уже знаю"){nav("База знаний")}
@@ -433,7 +439,7 @@ class MainActivity:ComponentActivity(){
  total=data.first;rows=data.second}
  Flag("Собирать статистику ИИ","Только метаданные запросов, без текста и ключей",s,"usage_metrics",true)
  FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
- listOf(1,7,30).forEach{d->FilterChip(selected=days==d,onClick={days=d},label={Text("$d дн.")})}
+ listOf(1,7,30).forEach{d->AmenFilter(selected=days==d,onClick={days=d},label={Text("$d дн.")})}
  }
  total?.let{v->
  Tile("Запросы",v.calls.toString()+" · ошибок "+v.errors)
@@ -589,7 +595,7 @@ class MainActivity:ComponentActivity(){
  var folder by remember{mutableStateOf(KnowledgeFolder.GENERAL)}
  var body by remember{mutableStateOf("")}
  var confirmImport by remember{mutableStateOf(false)}
- FlowRow(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("Мои знания","Документы","Правила").forEachIndexed{i,t->FilterChip(tab==i,onClick={tab=i},label={Text(t)})}}
+ FlowRow(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("Мои знания","Документы","Правила").forEachIndexed{i,t->AmenFilter(tab==i,onClick={tab=i},label={Text(t)})}}
  if(tab==0){
  KnowledgeFolder.entries.forEach{f->LinkTile(f.label,KnowledgeFolders.count(s,f).toString()+" записей"){knowledgeFolder=f.name;nav("Папка знаний")}}
  Action("+ Добавить знания"){add=true}
@@ -621,7 +627,7 @@ class MainActivity:ComponentActivity(){
  var lesson by remember{mutableStateOf("")}
  var clear by remember{mutableStateOf(false)}
  val entries=remember(revision){s.history()}
- FlowRow(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("Диалоги","Обучение","Действия").forEachIndexed{i,t->FilterChip(tab==i,onClick={tab=i},label={Text(t)})}}
+ FlowRow(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("Диалоги","Обучение","Действия").forEachIndexed{i,t->AmenFilter(tab==i,onClick={tab=i},label={Text(t)})}}
  val selected=entries.filter{HistoryCategory.type(it.optString("event"))==tab}
  if(selected.isEmpty())Tile("Пока нет событий","Здесь появятся записи по выбранной категории.")
  if(tab==0)Text("Только события ответов, без текста чужой переписки.",color=AmenMuted,fontSize=12.sp)
@@ -667,7 +673,7 @@ class MainActivity:ComponentActivity(){
  }
  Action("Обновить напоминания",!busy){change{}}
  Action("Новое поручение",!busy){create=true}
- FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Активные","Все","Завершённые").forEach{f->FilterChip(filter==f,onClick={filter=f},label={Text(f)})}}
+ FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Активные","Все","Завершённые").forEach{f->AmenFilter(filter==f,onClick={filter=f},label={Text(f)})}}
  items.filter{when(filter){"Активные"->TaskPolicy.active(it);"Завершённые"->!TaskPolicy.active(it);else->true}}.forEach{t->
  val deadline=if(t.due>0)TaskPolicy.formatDue(t.due) else "Без срока"
  Tile(t.title,t.priority.label+" · "+t.status.label+" · "+deadline+"\n"+t.details)
@@ -709,6 +715,8 @@ class MainActivity:ComponentActivity(){
  deleting?.let{t->AlertDialog(onDismissRequest={deleting=null},title={Text("Удалить поручение?")},text={Text(t.title)},confirmButton={TextButton(onClick={deleting=null;change{tasks.delete(t)}}){Text("Удалить")}},dismissButton={TextButton(onClick={deleting=null}){Text("Отмена")}})}
  }
  "Настройки"->{
+ AmenSection("Настройки","Внешний вид и работа помощника")
+ Flag("Анимации интерфейса","Свечение кольца и мягкие переходы",s,"ui_motion",true)
  LinkTile("Модели ИИ","OpenAI, Groq, Grok, DeepSeek, Gemini"){nav("Модели")}
  LinkTile("Ресурсы устройства","Мониторинг нагрузки"){nav("Ресурсы")}
  LinkTile("Статистика ИИ","Токены и тарифы"){nav("Статистика ИИ")}
@@ -810,11 +818,11 @@ class MainActivity:ComponentActivity(){
  Action("Проверить модель",!busy&&prompt.isNotBlank()){val query=prompt;work{Api.draft(this@MainActivity,s,query)}}
  }
  }
- if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
- if(status.isNotBlank())Tile("Результат",status)
+ if(status.isNotBlank())Tile("Результат операции",status)
  Spacer(Modifier.height(12.dp))
  }
  }
+ if(busy||status.isNotBlank())Box(Modifier.padding(horizontal=12.dp,vertical=4.dp)){AmenResult(status,busy){status=""}}
  if(page!="Добро пожаловать"&&!width)NavigationBar(containerColor=panel){
  tabs.forEachIndexed{i,t->NavigationBarItem(selected=LayoutPolicy.tab(page)==t,onClick={nav(t)},icon={Icon(amenIcon(t),contentDescription=null,modifier=Modifier.size(23.dp))},colors=NavigationBarItemDefaults.colors(selectedIconColor=cyan,selectedTextColor=cyan,indicatorColor=Color(0xFF25284B),unselectedIconColor=AmenMuted,unselectedTextColor=AmenMuted),label={Text(t,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)})}
  }

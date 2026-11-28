@@ -71,9 +71,9 @@ internal fun amenIcon(title:String):ImageVector=when{
  Box(Modifier.size(7.dp).background(tone,CircleShape));Text(if(active)activeText else inactiveText,fontSize=11.sp,color=tone)
  }
 }
-@Composable internal fun AmenPower(running:Boolean,onClick:()->Unit){
+@Composable internal fun AmenPower(running:Boolean,animate:Boolean=true,onClick:()->Unit){
  val tone=if(running)AmenBlue else AmenViolet
- val pulse=if(running){
+ val pulse=if(running&&animate){
   val transition=rememberInfiniteTransition(label="power")
   val value by transition.animateFloat(.35f,.85f,infiniteRepeatable(tween(1900),RepeatMode.Reverse),label="glow")
   value
@@ -87,7 +87,10 @@ internal fun amenIcon(title:String):ImageVector=when{
   drawCircle(tone.copy(alpha=.16f),radius*.94f,style=Stroke(1.dp.toPx()))
   drawCircle(tone.copy(alpha=.32f*pulse),radius*.83f,style=Stroke(2.dp.toPx()))
   val ring=if(running) listOf(AmenBlue,AmenViolet,Color(0xFF3CF6B0),AmenBlue) else listOf(AmenBlue,AmenViolet,AmenBlue)
-  drawCircle(brush=Brush.sweepGradient(ring,center=c),radius=radius*.76f,style=Stroke(4.dp.toPx()))
+  val gradient=Brush.sweepGradient(ring,center=c)
+  drawCircle(brush=gradient,radius=radius*.76f,alpha=.12f*pulse,style=Stroke(18.dp.toPx()))
+  drawCircle(brush=gradient,radius=radius*.76f,alpha=.24f*pulse,style=Stroke(10.dp.toPx()))
+  drawCircle(brush=gradient,radius=radius*.76f,style=Stroke(4.dp.toPx()))
   drawArc(tone.copy(alpha=.75f),-74f,104f,false,topLeft=Offset(c.x-radius*.9f,c.y-radius*.9f),size=androidx.compose.ui.geometry.Size(radius*1.8f,radius*1.8f),style=Stroke(2.dp.toPx()))
  }
  Surface(onClick=onClick,shape=CircleShape,color=Color(0xFF212341),border=BorderStroke(2.dp,tone),modifier=Modifier.size(128.dp)){
@@ -181,6 +184,29 @@ internal data class AmenShortcut(val title:String,val detail:String,val target:S
  Row(Modifier.padding(12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.Top){
  Box(Modifier.size(36.dp).background(hue.copy(alpha=.12f),CircleShape),contentAlignment=Alignment.Center){Icon(if(type==1)Icons.Outlined.School else if(type==0)Icons.Outlined.Forum else Icons.Outlined.History,contentDescription=null,tint=hue,modifier=Modifier.size(21.dp))}
  Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){Text(event,fontWeight=FontWeight.SemiBold,fontSize=13.sp);Text(date,fontSize=11.sp,color=AmenMuted)}
+ }
+ }
+}
+
+@Composable internal fun AmenResult(message:String,busy:Boolean,onDismiss:()->Unit){
+ val isError=message.startsWith("Ошибка")||message.startsWith("Не удалось")
+ val accent=if(isError)Color(0xFFFF9B9B) else if(busy)AmenBlue else AmenGreen
+ Surface(color=Color(0xFF151E32),shape=RoundedCornerShape(14.dp),border=BorderStroke(1.dp,accent.copy(alpha=.45f)),modifier=Modifier.fillMaxWidth()){
+ Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+ Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+ Icon(if(isError)Icons.Outlined.ErrorOutline else if(busy)Icons.Outlined.HourglassEmpty else Icons.Outlined.Info,contentDescription=null,tint=accent,modifier=Modifier.size(21.dp))
+ Text(if(busy)"Выполняется операция…" else message,modifier=Modifier.weight(1f),fontSize=12.sp,maxLines=3,overflow=TextOverflow.Ellipsis,color=AmenWhite)
+ if(!busy)IconButton(onClick=onDismiss,modifier=Modifier.size(42.dp)){Icon(Icons.Outlined.Close,contentDescription="Закрыть результат",tint=AmenMuted)}
+ }
+ if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+ }
+ }
+}
+@Composable internal fun AmenFilter(selected:Boolean,onClick:()->Unit,label:@Composable ()->Unit){
+ val shape=RoundedCornerShape(22.dp)
+ Surface(onClick=onClick,shape=shape,color=Color.Transparent,modifier=Modifier.heightIn(min=36.dp)){
+ Box(Modifier.background(if(selected)Brush.horizontalGradient(listOf(Color(0xFF0DAFEA),Color(0xFF7D4CE6))) else Brush.horizontalGradient(listOf(AmenPanel,AmenPanel)),shape).border(1.dp,if(selected)AmenBlue.copy(alpha=.6f) else AmenBorder,shape).padding(horizontal=12.dp,vertical=8.dp),contentAlignment=Alignment.Center){
+ CompositionLocalProvider(LocalContentColor provides if(selected)Color.White else AmenMuted){ProvideTextStyle(MaterialTheme.typography.labelMedium){label()}}
  }
  }
 }
