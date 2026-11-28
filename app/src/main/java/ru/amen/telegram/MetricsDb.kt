@@ -34,7 +34,7 @@ class MetricsDb private constructor(context:Context):SQLiteOpenHelper(context,"a
     fun record(provider:String,model:String,success:Boolean,ms:Long,tokens:TokenCounts=TokenCounts(null,null),usd:Double?=null){
         val now=System.currentTimeMillis()
         val row=ContentValues().apply{
-            put("time",now);put("provider",provider);put("model",model);put("success",if(success)1 else 0);put("ms",ms)
+            put("time",now);put("provider",provider);put("model",model);put("success",(if(success)1 else 0).toInt());put("ms",ms)
             put("input_tokens",tokens.input);put("output_tokens",tokens.output);put("usd",usd)
         }
         writableDatabase.insertOrThrow("usage",null,row)
