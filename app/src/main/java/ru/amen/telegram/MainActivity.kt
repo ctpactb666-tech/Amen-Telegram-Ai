@@ -8,6 +8,16 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
+import kotlinx.coroutines.flow.collect
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
@@ -39,10 +49,11 @@ class MainActivity:ComponentActivity(){
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{
  MaterialTheme(colorScheme=darkColorScheme(primary=cyan,secondary=violet,background=bg,surface=panel,onSurface=Color(0xFFF0F4FF))){Amen()}
  }}
+ @OptIn(ExperimentalLayoutApi::class)
  @Composable private fun Amen(){
  val s=remember{Store(this)}
  val scope=rememberCoroutineScope()
- var page by remember{mutableStateOf(if(s.flag("onboard"))"Главная" else "Добро пожаловать")}
+ var page by rememberSaveable{mutableStateOf(if(s.flag("onboard"))"Главная" else "Добро пожаловать")}
  var running by remember{mutableStateOf(AssistantService.running)}
  var busy by remember{mutableStateOf(false)}
  var status by remember{mutableStateOf("")}
@@ -79,18 +90,52 @@ class MainActivity:ComponentActivity(){
  }}
  LaunchedEffect(Unit){while(true){running=AssistantService.running;revision++;delay(2000)}}
  val tabs=listOf("Главная","Чаты","Обучение","Инструменты")
- val nav: (String)->Unit={page=it;status=""}
- Surface(color=bg,modifier=Modifier.fillMaxSize()){
- Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()){
- Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){
- if(page !in tabs && page!="Добро пожаловать")TextButton(onClick={nav("Главная")}){Text("‹")}
- Text(if(page=="Главная")"◉  Amen AI" else page,fontSize=22.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
- if(running)Text("Активен",color=Color(0xFF5CE3AA),fontSize=12.sp)
- TextButton(onClick={nav("Настройки")}){Text("⚙")}
+ val nav: (String)->Unit={if(page!=it){page=it;status=""}}
+ BackHandler(enabled=page!="Главная"&&page!="Добро пожаловать"){nav(LayoutPolicy.parent(page))}
+ val fold by produceState<FoldingFeature?>(null){
+  WindowInfoTracker.getOrCreate(this@MainActivity).windowLayoutInfo(this@MainActivity).collect{info->
+   value=info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull{it.isSeparating}
+  }
  }
- BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
- val wide=maxWidth>650.dp
- Column(Modifier.fillMaxWidth(if(wide)0.82f else 1f).align(Alignment.TopCenter).verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+ var origin by remember{mutableStateOf(Offset.Zero)}
+ val density=LocalDensity.current
+ val pageScroll=rememberSaveable(page,saver=ScrollState.Saver){ScrollState(0)}
+ Surface(color=bg,modifier=Modifier.fillMaxSize()){
+ BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().onGloballyPositioned{origin=it.positionInWindow()}){
+ val vertical=fold?.takeIf{it.orientation==FoldingFeature.Orientation.VERTICAL}
+ val horizontal=fold?.takeIf{it.orientation==FoldingFeature.Orientation.HORIZONTAL}
+ val left=vertical?.let{with(density){(it.bounds.left-origin.x).toDp().value.toInt()}}
+ val right=vertical?.let{with(density){(it.bounds.right-origin.x).toDp().value.toInt()}}
+ val plan=LayoutPolicy.plan(maxWidth.value.toInt(),left,right,page=="Добро пожаловать")
+ val width=plan.wide
+ val splitTop=horizontal?.let{with(density){(it.bounds.top-origin.y).toDp()}}?.coerceIn(0.dp,maxHeight)
+ val splitBottom=horizontal?.let{with(density){(it.bounds.bottom-origin.y).toDp()}}?.coerceIn(0.dp,maxHeight)
+ val upperOnly=splitTop!=null&&splitBottom!=null&&splitTop>=maxHeight-splitBottom
+ val topInset=if(splitBottom!=null&&!upperOnly)splitBottom else 0.dp
+ val bottomInset=if(splitTop!=null&&upperOnly)maxHeight-splitTop else 0.dp
+ Row(Modifier.fillMaxSize().padding(start=plan.leftInsetDp.dp,end=plan.rightInsetDp.dp,top=topInset,bottom=bottomInset)){
+ if(width){
+  Surface(color=panel,modifier=Modifier.width(plan.railDp.dp).fillMaxHeight()){
+   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+    Text("◉  Amen AI",fontSize=22.sp,fontWeight=FontWeight.Bold,color=cyan)
+    Text(if(running)"Помощник активен" else "Помощник остановлен",color=if(running)Color(0xFF5CE3AA) else Color(0xFFB3BBD0),fontSize=12.sp)
+    HorizontalDivider(Modifier.padding(vertical=8.dp))
+    tabs.forEachIndexed{i,t->SideNav(t,listOf("⌂","▤","✧","▦")[i],LayoutPolicy.tab(page)==t){nav(t)}}
+    HorizontalDivider(Modifier.padding(vertical=8.dp))
+    listOf("Поручения","Модели","Ресурсы","Настройки").forEach{t->SideNav(t,"›",page==t){nav(t)}}
+   }
+  }
+  if(plan.gapDp>0)Spacer(Modifier.width(plan.gapDp.dp))
+ }
+ Column(Modifier.weight(1f).fillMaxHeight()){
+ Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+ if(page !in tabs && page!="Добро пожаловать")TextButton(onClick={nav(LayoutPolicy.parent(page))},modifier=Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp)){Text("‹",fontSize=24.sp)}
+ Text(if(page=="Главная")"◉  Amen AI" else page,fontSize=if(maxWidth<360.dp)18.sp else 22.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
+ if(running&&!width)Box(Modifier.padding(4.dp)){Text("●",color=Color(0xFF5CE3AA),fontSize=16.sp)}
+ if(!width)TextButton(onClick={nav("Настройки")},modifier=Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp)){Text("⚙")}
+ }
+ Box(Modifier.weight(1f).fillMaxWidth()){
+ Column(Modifier.widthIn(max=760.dp).fillMaxWidth().align(Alignment.TopCenter).verticalScroll(pageScroll).padding(horizontal=if(maxWidth<360.dp)12.dp else 16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
  when(page){
  "Добро пожаловать"->{
  Spacer(Modifier.height(36.dp));Text("◉",fontSize=100.sp,color=cyan,modifier=Modifier.align(Alignment.CenterHorizontally))
@@ -154,7 +199,10 @@ class MainActivity:ComponentActivity(){
  }
  "Главная"->{
  Tile("Твой персональный помощник","Режим: "+if(running)"фоновая служба запущена" else "остановлен")
- Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Box(Modifier.weight(1f)){Tile("Чаты","Выбрать разрешения")};Box(Modifier.weight(1f)){Tile("Модель",s.get("provider","OpenAI"))}}
+ BoxWithConstraints(Modifier.fillMaxWidth()){
+ if(maxWidth>=380.dp)Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Box(Modifier.weight(1f)){Tile("Чаты","Выбрать разрешения")};Box(Modifier.weight(1f)){Tile("Модель",s.get("provider","OpenAI"))}}
+ else Column(verticalArrangement=Arrangement.spacedBy(8.dp)){Tile("Чаты","Выбрать разрешения");Tile("Модель",s.get("provider","OpenAI"))}
+ }
  Box(Modifier.fillMaxWidth().height(170.dp).background(Brush.radialGradient(listOf(Color(0xFF34306A),bg)),RoundedCornerShape(28.dp)),contentAlignment=Alignment.Center){
  Button(onClick={
  if(running){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
@@ -182,7 +230,7 @@ class MainActivity:ComponentActivity(){
  var query by remember{mutableStateOf("")}
  var selectedTab by remember{mutableIntStateOf(0)}
  val entries=remember(revision,token){directory.all()}
- Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+ FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
  FilterChip(selected=selectedTab==0,onClick={selectedTab=0},label={Text("Личные")})
  FilterChip(selected=selectedTab==1,onClick={selectedTab=1},label={Text("Группы")})
  }
@@ -226,7 +274,7 @@ class MainActivity:ComponentActivity(){
  Action("Обновить контакты и чаты"){PersonalAccount.refreshLists()}
  if(lists.note.isNotBlank())Text(lists.note)
  Text("Основной список: "+(if(lists.mainDone)"загружен" else "загрузка")+" · архив: "+(if(lists.archiveDone)"загружен" else "загрузка"))
- Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+ FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){
  listOf("Контакты","Личные","Группы").forEachIndexed{i,label->FilterChip(selected=tab==i,onClick={tab=i},label={Text(label)})}
  }
  OutlinedTextField(query,{query=it},label={Text("Поиск по названию или ID")},modifier=Modifier.fillMaxWidth(),singleLine=true)
@@ -359,7 +407,7 @@ class MainActivity:ComponentActivity(){
  val data=withContext(Dispatchers.IO){val db=MetricsDb.get(applicationContext);db.totals(from) to db.recent(from)}
  total=data.first;rows=data.second}
  Flag("Собирать статистику ИИ","Только метаданные запросов, без текста и ключей",s,"usage_metrics",true)
- Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+ FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
  listOf(1,7,30).forEach{d->FilterChip(selected=days==d,onClick={days=d},label={Text("$d дн.")})}
  }
  total?.let{v->
@@ -496,7 +544,7 @@ class MainActivity:ComponentActivity(){
  items.filter{it.prompt.contains(search,true)||it.answer.contains(search,true)}.forEach{e->
  Tile(e.prompt,e.answer+"\n"+e.category.label+" · приоритет "+e.priority+if(e.publicUse)" · публичный" else " · личный")
  ChatToggle("Использовать пример","Можно временно отключить",e.enabled){v->work{LearningStore(s).update(e.copy(enabled=v));"Настройка сохранена"}}
- Row{TextButton(onClick={edit=e},enabled=!busy){Text("Редактировать")};TextButton(onClick={removeId=e.id},enabled=!busy){Text("Удалить")}}
+ FlowRow{TextButton(onClick={edit=e},enabled=!busy){Text("Редактировать")};TextButton(onClick={removeId=e.id},enabled=!busy){Text("Удалить")}}
  }
  edit?.let{original->
  var item by remember(original.id){mutableStateOf(original)}
@@ -554,7 +602,7 @@ class MainActivity:ComponentActivity(){
  }
  Action("Обновить напоминания",!busy){change{}}
  Action("Новое поручение",!busy){create=true}
- Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Активные","Все","Завершённые").forEach{f->FilterChip(filter==f,onClick={filter=f},label={Text(f)})}}
+ FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Активные","Все","Завершённые").forEach{f->FilterChip(filter==f,onClick={filter=f},label={Text(f)})}}
  items.filter{when(filter){"Активные"->TaskPolicy.active(it);"Завершённые"->!TaskPolicy.active(it);else->true}}.forEach{t->
  val deadline=if(t.due>0)TaskPolicy.formatDue(t.due) else "Без срока"
  Tile(t.title,t.priority.label+" · "+t.status.label+" · "+deadline+"\n"+t.details)
@@ -563,7 +611,7 @@ class MainActivity:ComponentActivity(){
  Action("Подготовить черновик локальным ИИ",!busy){
  work{val result=Api.draft(this@MainActivity,s,"Подготовь проект решения поручения. Не утверждай, что выполнил действия. "+t.title+"\n"+t.details,localOnly=true);tasks.draft(t,result);withContext(Dispatchers.Main){refresh++};"Черновик сохранён, проверь его"}
  }
- Row{TextButton(enabled=!busy,onClick={change{tasks.status(t,TaskStatus.DONE)}}){Text("Выполнено")};TextButton(enabled=!busy,onClick={change{tasks.status(t,TaskStatus.CANCELLED)}}){Text("Отменить")}}
+ FlowRow{TextButton(enabled=!busy,onClick={change{tasks.status(t,TaskStatus.DONE)}}){Text("Выполнено")};TextButton(enabled=!busy,onClick={change{tasks.status(t,TaskStatus.CANCELLED)}}){Text("Отменить")}}
  }else TextButton(enabled=!busy,onClick={change{tasks.status(t,TaskStatus.OPEN)}}){Text("Возобновить")}
  if(t.draft.isNotBlank()){
  Tile("Черновик (не отправлен)",t.draft)
@@ -634,7 +682,7 @@ class MainActivity:ComponentActivity(){
  SecretField("Hugging Face read token (необязательно)",s,"hf")
  ModelCatalog.entries.forEach{entry->
  Tile(entry.title,entry.size+" · "+entry.notes+(if(entry.file.endsWith(".gguf")&&!GgufEngine.available)" · движок отсутствует" else ""))
- Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+ FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
  TextButton(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(entry.page)))}){Text("Лицензия / файл")}
  TextButton(enabled=!busy,onClick={url=entry.download;checksum="";status="Модель выбрана для скачивания ниже"}){Text("Выбрать для загрузки")}
  }
@@ -701,8 +749,10 @@ class MainActivity:ComponentActivity(){
  Spacer(Modifier.height(12.dp))
  }
  }
- if(page!="Добро пожаловать")NavigationBar(containerColor=panel){
- tabs.forEachIndexed{i,t->NavigationBarItem(selected=page==t,onClick={nav(t)},icon={Text(listOf("⌂","▤","✧","▦")[i],fontSize=24.sp)},label={Text(t,fontSize=10.sp)})}
+ if(page!="Добро пожаловать"&&!width)NavigationBar(containerColor=panel){
+ tabs.forEachIndexed{i,t->NavigationBarItem(selected=LayoutPolicy.tab(page)==t,onClick={nav(t)},icon={Text(listOf("⌂","▤","✧","▦")[i],fontSize=24.sp)},label={Text(t,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)})}
+ }
+ }
  }
  }
  }
@@ -710,6 +760,14 @@ class MainActivity:ComponentActivity(){
  private fun formatUsd(value:Double)=String.format(java.util.Locale.US,"$%.6f",value)
  private fun formatMb(bytes:Long)=String.format(java.util.Locale.getDefault(),"%.1f МБ",bytes/1048576.0)
  private fun formatNumber(n:Double)=String.format(java.util.Locale.getDefault(),"%.1f",n)
+ @Composable private fun SideNav(title:String,icon:String,selected:Boolean,onClick:()->Unit){
+ Surface(onClick=onClick,color=if(selected)Color(0xFF303A60) else panel,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){
+ Row(Modifier.padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+ Text(icon,color=if(selected)cyan else Color(0xFFB3BBD0),fontSize=22.sp)
+ Text(title,color=if(selected)cyan else Color(0xFFEFF4FF),fontWeight=if(selected)FontWeight.Bold else FontWeight.Normal,modifier=Modifier.weight(1f))
+ }
+ }
+ }
  @Composable private fun QrImage(value:String){
  val bitmap=remember(value){runCatching{
  val matrix=com.google.zxing.MultiFormatWriter().encode(value,com.google.zxing.BarcodeFormat.QR_CODE,420,420)
@@ -718,7 +776,7 @@ class MainActivity:ComponentActivity(){
  setPixels(pixels,0,420,0,0,420,420)
  }
  }.getOrNull()}
- if(bitmap!=null)Image(bitmap=bitmap.asImageBitmap(),contentDescription="QR для авторизации Telegram",modifier=Modifier.fillMaxWidth().height(270.dp))
+ if(bitmap!=null)Image(bitmap=bitmap.asImageBitmap(),contentDescription="QR для авторизации Telegram",modifier=Modifier.sizeIn(maxWidth=270.dp,maxHeight=270.dp).aspectRatio(1f))
  else Text("Не удалось сформировать QR-код")
  }
  @Composable private fun Tile(title:String,description:String){Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp)){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){Text(title,fontWeight=FontWeight.SemiBold,color=Color(0xFFEFF4FF));Text(description,color=Color(0xFFB3BBD0),fontSize=13.sp)}}}

@@ -1,0 +1,29 @@
+package ru.amen.telegram
+
+data class LayoutPlan(val railDp:Int,val gapDp:Int=0,val leftInsetDp:Int=0,val rightInsetDp:Int=0){
+ val wide get()=railDp>0
+}
+object LayoutPolicy{
+ fun plan(width:Int,hingeStart:Int?=null,hingeEnd:Int?=null,onboarding:Boolean=false):LayoutPlan{
+  if(hingeStart!=null&&hingeEnd!=null&&hingeStart in 1 until width&&hingeEnd in hingeStart until width){
+   val left=hingeStart;val right=width-hingeEnd
+   if(!onboarding&&left>=180&&right>=260)return LayoutPlan(left,hingeEnd-hingeStart)
+   return if(left>=right)LayoutPlan(0,rightInsetDp=width-left) else LayoutPlan(0,leftInsetDp=hingeEnd)
+  }
+  if(onboarding||width<600)return LayoutPlan(0)
+  return LayoutPlan(if(width>=840)240 else 192)
+ }
+ fun parent(page:String):String=when(page){
+  "Личные чаты Telegram"->"Чаты"
+  "Личный аккаунт","Отправитель"->"Подключение Telegram"
+  "Манера общения","Примеры ответов","База знаний","Контекстная память"->"Обучение"
+  "Производительность","История нагрузки"->"Ресурсы"
+  "Модели","Ресурсы","Статистика ИИ","Черновики","История","Подключение Telegram","Правила ответов","Поручения","Настройки"->"Инструменты"
+  else->"Главная"
+ }
+ fun tab(page:String):String{
+  var current=page
+  repeat(5){if(current in listOf("Главная","Чаты","Обучение","Инструменты"))return current;current=parent(current)}
+  return "Главная"
+ }
+}
