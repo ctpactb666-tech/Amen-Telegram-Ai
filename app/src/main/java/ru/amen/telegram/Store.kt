@@ -34,7 +34,9 @@ class Store(context: Context) {
  val c=Cipher.getInstance("AES/GCM/NoPadding").apply{init(Cipher.ENCRYPT_MODE,key());updateAAD(k.toByteArray())}
  put("secret_"+k,Base64.encodeToString(c.iv,Base64.NO_WRAP)+":"+Base64.encodeToString(c.doFinal(v.toByteArray()),Base64.NO_WRAP))
  }
+ fun repliesToday():Long=synchronized(lock){val day=java.time.LocalDate.now().toString();if(get("reply_day")==day)get("reply_count").toLongOrNull()?:0L else 0L}
  fun log(v:String)=synchronized(lock){
+ if(HistoryCategory.confirmed(v)){val day=java.time.LocalDate.now().toString();val count=if(get("reply_day")==day)get("reply_count").toLongOrNull()?:0L else 0L;prefs.edit().putString("reply_day",day).putString("reply_count",(count+1).toString()).apply()}
  val old=JSONArray(get("history","[]"));val a=JSONArray().put(JSONObject().put("time",System.currentTimeMillis()).put("event",v))
  for(i in 0 until minOf(old.length(),199))a.put(old.getJSONObject(i));put("history",a.toString())
  }

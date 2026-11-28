@@ -56,6 +56,8 @@ class MainActivity:ComponentActivity(){
  val s=remember{Store(this)}
  val scope=rememberCoroutineScope()
  var page by rememberSaveable{mutableStateOf(if(s.flag("onboard"))"Главная" else "Добро пожаловать")}
+ var loginPreference by rememberSaveable{mutableStateOf("phone")}
+ var knowledgeFolder by rememberSaveable{mutableStateOf(KnowledgeFolder.GENERAL.name)}
  var running by remember{mutableStateOf(AssistantService.running)}
  var busy by remember{mutableStateOf(false)}
  var status by remember{mutableStateOf("")}
@@ -119,7 +121,7 @@ class MainActivity:ComponentActivity(){
  if(width){
   Surface(color=panel,modifier=Modifier.width(plan.railDp.dp).fillMaxHeight()){
    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){AmenMark(Modifier.size(40.dp));Column{Text("AMEN",fontSize=19.sp,fontWeight=FontWeight.Bold,color=AmenWhite);Text("TELEGRAM AI",fontSize=10.sp,color=cyan)}}
+    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(40.dp));Column{Text("AMEN",fontSize=19.sp,fontWeight=FontWeight.Bold,color=AmenWhite);Text("TELEGRAM AI",fontSize=10.sp,color=cyan)}}
     AmenStatus(running)
     HorizontalDivider(Modifier.padding(vertical=8.dp))
     tabs.forEachIndexed{i,t->SideNav(t,listOf("⌂","▤","✧","▦")[i],LayoutPolicy.tab(page)==t){nav(t)}}
@@ -132,7 +134,7 @@ class MainActivity:ComponentActivity(){
  Column(Modifier.weight(1f).fillMaxHeight()){
  Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
  if(page !in tabs && page!="Добро пожаловать")IconButton(onClick={nav(LayoutPolicy.parent(page))}){Icon(Icons.Outlined.ArrowBack,contentDescription="Назад",tint=cyan)}
- if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){AmenMark(Modifier.size(40.dp));Column{Text("AMEN",fontSize=20.sp,fontWeight=FontWeight.Bold);Text("TELEGRAM AI",fontSize=10.sp,color=cyan)}}}else Text(page,fontSize=if(maxWidth<360.dp)18.sp else 22.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
+ if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(40.dp));Column{Text("AMEN",fontSize=20.sp,fontWeight=FontWeight.Bold);Text("TELEGRAM AI",fontSize=10.sp,color=cyan)}}}else Text(page,fontSize=if(maxWidth<360.dp)18.sp else 22.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
  if(running&&!width)Box(Modifier.padding(4.dp)){Text("●",color=Color(0xFF5CE3AA),fontSize=16.sp)}
  if(!width)IconButton(onClick={nav("Настройки")}){Icon(Icons.Outlined.Settings,contentDescription="Настройки",tint=cyan)}
  }
@@ -142,17 +144,21 @@ class MainActivity:ComponentActivity(){
  "Добро пожаловать"->{
  Spacer(Modifier.height(12.dp));AmenMark(Modifier.size(210.dp).align(Alignment.CenterHorizontally))
  Text("Amen Telegram AI",fontSize=30.sp,fontWeight=FontWeight.Bold,modifier=Modifier.align(Alignment.CenterHorizontally))
- Text("Персональный помощник для Telegram",color=violet,modifier=Modifier.align(Alignment.CenterHorizontally))
- Tile("Ответы и управление","Telegram Business · локальные правила")
- Tile("Обучение ИИ","Собственные знания и исправления")
- Tile("Гибкие модели","Онлайн-провайдеры и локальные модели")
+ Text("Твой умный помощник в Telegram",color=AmenWhite,modifier=Modifier.align(Alignment.CenterHorizontally))
+ listOf("Отвечает от твоего имени","Работает в группах и личке","Адаптируется на твоих примерах","Помогает управлять сообществами").forEach{label->Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){Icon(amenIcon(label),contentDescription=null,tint=violet);Text(label,fontSize=14.sp)}}
  Action("Начать настройку"){s.setFlag("onboard",true);nav("Подключение Telegram")}
  }
  "Подключение Telegram"->{
- AmenSection("Подключение Telegram","Выбери способ авторизации")
- LinkTile("Личный аккаунт Telegram","API ID / API Hash · телефон / QR"){nav("Личный аккаунт")}
+ TelegramMark(Modifier.size(86.dp).align(Alignment.CenterHorizontally))
+ Text("Выбери способ подключения своего аккаунта",fontSize=17.sp,modifier=Modifier.align(Alignment.CenterHorizontally),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+ LinkTile("Войти по номеру телефона","Код из Telegram и пароль 2FA"){loginPreference="phone";nav("Личный аккаунт")}
+ LinkTile("Войти через QR-код","Подтверждение с другого устройства"){loginPreference="qr";nav("Личный аккаунт")}
+ LinkTile("Подключить бота (Telegram Business)","Через токен от BotFather"){nav("Telegram Business")}
  LinkTile("От чьего имени отвечать","Личный аккаунт или обычный бот"){nav("Отправитель")}
- Text("Telegram Business",fontSize=20.sp,fontWeight=FontWeight.Bold)
+ Tile("Безопасность","API-ключи зашифрованы Android Keystore. Личная сессия сохраняется на устройстве. Для входа нужны собственные API ID и API Hash.")
+ }
+ "Telegram Business"->{
+ AmenSection("Telegram Business","Подключение одного бота")
  SecretField("Bot Token",s,"bot")
  Action("Проверить бота",!busy){work{val bot=Api.telegram(s.secret("bot"),"getMe").getJSONObject("result");"Бот: @"+bot.optString("username")}}
  Text("В Telegram: Настройки → Telegram Business → Чат-боты. Подключи бота и разреши нужные личные чаты. Не подключай токен одновременно к другому getUpdates/webhook.")
@@ -168,6 +174,7 @@ class MainActivity:ComponentActivity(){
  }
  "Личный аккаунт"->{
  val account by PersonalAccount.state.collectAsState()
+ AmenSection("Личный аккаунт",if(loginPreference=="qr")"Вход через QR-код" else "Вход по номеру телефона")
  var apiId by remember{mutableStateOf(s.get("td_api_id"))}
  var hash by remember{mutableStateOf("")}
  var phone by remember{mutableStateOf("")}
@@ -186,9 +193,10 @@ class MainActivity:ComponentActivity(){
  Action("Подключить личный аккаунт",editable&&PersonalAccount.available){PersonalAccount.start(this@MainActivity,s)}
  when(account.phase){
  "phone"->{
+ if(loginPreference=="qr")Action("Запросить QR-код"){PersonalAccount.qr()}
  OutlinedTextField(phone,{phone=it},label={Text("Номер телефона +7…")},modifier=Modifier.fillMaxWidth(),singleLine=true)
  Action("Получить код",phone.matches(Regex("[+]?[0-9]{7,16}"))){PersonalAccount.phone(phone);phone=""}
- Action("Запросить QR-код"){PersonalAccount.qr()}
+ if(loginPreference!="qr")Action("Запросить QR-код"){PersonalAccount.qr()}
  }
  "code"->{OutlinedTextField(code,{code=it},label={Text("Код Telegram")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth());Action("Подтвердить код",code.isNotBlank()){PersonalAccount.code(code);code=""}}
  "password"->{OutlinedTextField(password,{password=it},label={Text("Пароль 2FA")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth());Action("Подтвердить пароль",password.isNotBlank()){PersonalAccount.password(password);password=""}}
@@ -202,7 +210,11 @@ class MainActivity:ComponentActivity(){
  }
  "Главная"->{
  val account by PersonalAccount.state.collectAsState()
- Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Твой помощник",fontSize=20.sp,fontWeight=FontWeight.Bold);AmenStatus(running)}
+ val personalLists by PersonalDirectory.state.collectAsState()
+ val allowedGroups=if(SenderPolicy.mode(s)==SenderMode.PERSONAL)personalLists.chats.count{it.kind=="group"&&PersonalPermissions.enabled(s,personalLists.owner,"group",it.id)} else remember(revision){runCatching{val token=s.secret("bot");if(token.isBlank())0 else ChatDirectory(s,token).let{d->d.all().count{it.group&&it.topic==0L&&d.enabled(it)}}}.getOrDefault(0)}
+ val knowledgeCount=remember(revision){KnowledgeFolders.count(s)+runCatching{LearningStore(s).examples().count{it.enabled}}.getOrDefault(0)}
+ AmenHero(running)
+ AmenMetrics(s.repliesToday(),allowedGroups,knowledgeCount)
  AmenPower(running,onClick={
  if(running){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
  else if(SenderPolicy.mode(s)==SenderMode.PERSONAL&&!s.flag("personal_transport")){nav("Правила ответов")}
@@ -223,8 +235,12 @@ class MainActivity:ComponentActivity(){
  else{
  val directory=remember(token){ChatDirectory(s,token)}
  var query by remember{mutableStateOf("")}
- var selectedTab by remember{mutableIntStateOf(0)}
+ var selectedTab by remember{mutableIntStateOf(1)}
+ var permissionFilter by remember{mutableIntStateOf(0)}
  val entries=remember(revision,token){directory.all()}
+ val current=entries.filter{it.topic==0L&&it.group==(selectedTab==1)}
+ FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Все ("+current.size+")","Активные ("+current.count{directory.enabled(it)}+")","Выключены ("+current.count{!directory.enabled(it)}+")").forEachIndexed{i,label->FilterChip(permissionFilter==i,onClick={permissionFilter=i},label={Text(label)})}}
+ fun visible(c:KnownChat)=permissionFilter==0||(permissionFilter==1&&directory.enabled(c))||(permissionFilter==2&&!directory.enabled(c))
  FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
  FilterChip(selected=selectedTab==0,onClick={selectedTab=0},label={Text("Личные")})
  FilterChip(selected=selectedTab==1,onClick={selectedTab=1},label={Text("Группы")})
@@ -233,17 +249,17 @@ class MainActivity:ComponentActivity(){
  Text("Никому не отвечаем без явного разрешения.",color=violet)
  if(selectedTab==0){
  Text("Здесь появляются собеседники из доступных боту Business-чатов. Полный список контактов Telegram пока недоступен.")
- val people=entries.filter{!it.group&&(it.label.contains(query,true)||it.id.toString().contains(query))}
+ val people=entries.filter{!it.group&&visible(it)&&(it.label.contains(query,true)||it.id.toString().contains(query))}
  if(people.isEmpty())Tile("Пока нет собеседников","Запусти службу, получи новое сообщение в подключённом Business-чате.")
- people.forEach{c->ChatToggle(c.label,c.id.toString(),directory.enabled(c)){directory.set(c,it);revision++}}
+ people.forEach{c->ChatToggle(c.label,"Ответы: "+if(directory.enabled(c))"вкл." else "выкл.",directory.enabled(c),avatar=true){directory.set(c,it);revision++}}
  if(s.chats().isNotEmpty())Tile("Старые разрешения","После обновления выбери собеседников заново. Старые ID не включают ответы автоматически.")
  }else{
  Text("Добавь бота в группу. Он появится здесь после события участия или сообщения. Для обычных сообщений может потребоваться отключить privacy mode бота через BotFather.")
  Text(if(SenderPolicy.permitsBotGroup(SenderPolicy.mode(s)))"Приветствия отправляются от имени обычного бота." else "Личный режим: обычный бот не отправляет сообщения в группах. Список личного аккаунта находится в отдельном разделе.")
- val groups=entries.filter{it.group&&it.topic==0L&&(it.label.contains(query,true)||it.id.toString().contains(query))}
+ val groups=entries.filter{it.group&&it.topic==0L&&visible(it)&&(it.label.contains(query,true)||it.id.toString().contains(query))}
  if(groups.isEmpty())Tile("Пока нет групп","Добавь бота в нужную группу и запусти службу.")
  groups.forEach{g->
- ChatToggle(g.label,g.id.toString(),directory.enabled(g)){directory.set(g,it);revision++}
+ ChatToggle(g.label,"Ответы: "+if(directory.enabled(g))"вкл." else "выкл.",directory.enabled(g),avatar=true,group=true){directory.set(g,it);revision++}
  if(g.forum){
  Text("Топики (требуется отдельное разрешение)",color=violet)
  val topics=entries.filter{it.group&&it.id==g.id&&it.topic>0}.sortedBy{it.topic}
@@ -253,12 +269,14 @@ class MainActivity:ComponentActivity(){
  }
  }
  }
+ Action("+ Подключить чат или группу"){nav("Подключение Telegram")}
  LinkTile("Журнал действий","Полученные события"){nav("История")}
  }
  "Личные чаты Telegram"->{
  val account by PersonalAccount.state.collectAsState()
  val lists by PersonalDirectory.state.collectAsState()
- var tab by remember{mutableIntStateOf(0)}
+ var tab by remember{mutableIntStateOf(2)}
+ var permissionFilter by remember{mutableIntStateOf(0)}
  var query by remember{mutableStateOf("")}
  var expanded by remember{mutableStateOf<Long?>(null)}
  if(account.phase!="ready"||lists.owner<=0){
@@ -273,13 +291,16 @@ class MainActivity:ComponentActivity(){
  listOf("Контакты","Личные","Группы").forEachIndexed{i,label->FilterChip(selected=tab==i,onClick={tab=i},label={Text(label)})}
  }
  OutlinedTextField(query,{query=it},label={Text("Поиск по названию или ID")},modifier=Modifier.fillMaxWidth(),singleLine=true)
- val peers=(if(tab==0)lists.contacts else lists.chats.filter{it.kind==if(tab==1)"private" else "group"}).filter{it.label.contains(query,true)||it.id.toString().contains(query)}
+ val basePeers=if(tab==0)lists.contacts else lists.chats.filter{it.kind==if(tab==1)"private" else "group"}
+ fun allowed(p:PersonalPeer)=PersonalPermissions.enabled(s,lists.owner,p.kind,p.id)
+ FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Все ("+basePeers.size+")","Активные ("+basePeers.count{allowed(it)}+")","Выключены ("+basePeers.count{!allowed(it)}+")").forEachIndexed{i,label->FilterChip(permissionFilter==i,onClick={permissionFilter=i},label={Text(label)})}}
+ val peers=basePeers.filter{(permissionFilter==0||permissionFilter==1&&allowed(it)||permissionFilter==2&&!allowed(it))&&(it.label.contains(query,true)||it.id.toString().contains(query))}
  Text("Найдено: "+peers.size+" · новые разрешения выключены по умолчанию")
  if(peers.isEmpty())Tile("Нет результатов","Обнови список или измени поиск.")
  peers.forEach{p->
  if(p.kind=="group"&&p.forum==null)Tile(p.label,"Ожидание сведений о группе; разрешение пока недоступно")
  else{
- ChatToggle(p.label,"ID "+p.id+(if(p.forum==true)" · форум" else ""),PersonalPermissions.enabled(s,lists.owner,p.kind,p.id)){PersonalPermissions.set(s,lists.owner,p.kind,p.id,value=it);revision++}
+ ChatToggle(p.label,(if(allowed(p))"Ответы: вкл." else "Ответы: выкл.")+(if(p.forum==true)" · форум" else ""),allowed(p),avatar=true,group=p.kind=="group"){PersonalPermissions.set(s,lists.owner,p.kind,p.id,value=it);revision++}
  if(p.forum==true){
  TextButton(onClick={expanded=if(expanded==p.id)null else p.id;if(expanded==p.id)PersonalAccount.loadTopics(p.id,true)}){Text(if(expanded==p.id)"Скрыть топики" else "Показать топики")}
  if(expanded==p.id){
@@ -296,6 +317,11 @@ class MainActivity:ComponentActivity(){
  }
  "Правила ответов"->{
  AmenSection("Правила ответов","Условия, тон и автоматизация")
+ Text("Расширенные триггеры · пока недоступны",color=violet,fontWeight=FontWeight.SemiBold)
+ listOf("При упоминании (@username)","При ответе на моё сообщение","При обращении по имени","На вопросы, адресованные мне").forEach{t->ChatToggle(t,"Требуется реализация расширенного режима",false,enabled=false){}}
+ LinkTile("В выбранных группах","Работать только в указанных чатах"){nav(if(SenderPolicy.mode(s)==SenderMode.PERSONAL)"Личные чаты Telegram" else "Чаты")}
+ LinkTile("Режим активности",if(running)"Служба работает" else "Служба остановлена"){nav("Главная")}
+ LinkTile("Стиль общения",TonePolicy.selected(s).label){nav("Манера общения")}
  Flag("Личный аккаунт (TDLib)","Экспериментальный транспорт; останови службу перед переключением",s,"personal_transport")
  Flag("Приветствия от моего аккаунта","Только выбранные чаты и топики, с пометкой Amen AI",s,"personal_greetings",true)
  Flag("Локальный ИИ от моего аккаунта","Только явный запрос собеседника",s,"personal_local_ai")
@@ -312,16 +338,16 @@ class MainActivity:ComponentActivity(){
  LinkTile("Манера общения","Адаптивный тон, конфликтные и серьёзные ситуации"){nav("Манера общения")}
  Tile("Защита от повторов","Групповые приветствия — не чаще одного в минуту на топик. В личке: шаблон 2 минуты, локальный ИИ 5 секунд. После ручного ответа — пауза 10 минут.")
  Field("Шаблон ответа",s,"template",minLines=3)
- Text("Будущие триггеры расширенного ИИ (сейчас не действуют)",color=violet)
- Flag("При @упоминании","MTProto",s,"mention",true)
- Flag("При ответе на моё сообщение","MTProto",s,"reply",true)
- Flag("При обращении по имени","MTProto",s,"name",true)
- Field("Имя и прозвища",s,"aliases")
- Flag("Учитывать топик","MTProto",s,"topic",true)
+ Field("Имя и прозвища (для будущих триггеров)",s,"aliases")
+ Tile("Топики","Разрешение конкретного топика обязательно для форума.")
  }
  "Обучение"->{
  AmenSection("Обучение","Стиль общения и подтверждённые примеры")
- Flag("Использовать память","Подтверждённые владельцем знания",s,"learning",true)
+ Flag("Самообучение","Подбор подтверждённых знаний и примеров",s,"learning",true)
+ Flag("Изучать мои исправления","Использовать одобренные примеры ответов",s,"learn_examples",true)
+ LinkTile("Запоминать предпочтения","Личные предпочтения и стиль"){knowledgeFolder=KnowledgeFolder.PREFERENCES.name;nav("Папка знаний")}
+ LinkTile("Адаптация по группам","Разрешения и общая манера общения"){nav("Личные чаты Telegram")}
+ Tile("Спрашивать при сомнении","Модель получает инструкцию не выдумывать факты и уточнять неизвестное.")
  Flag("Публичные примеры для автоответов","Только отдельно разрешённые примеры, только локальный ИИ",s,"public_examples")
  Flag("Передавать память облачному ИИ","По умолчанию выключено; при включении знания, стиль и примеры идут провайдеру в ручных черновиках",s,"cloud_learning")
  Field("Мой стиль общения",s,"style","Дружелюбный",3)
@@ -329,7 +355,9 @@ class MainActivity:ComponentActivity(){
  var feedback by remember{mutableStateOf("")}
  OutlinedTextField(feedback,{feedback=it},label={Text("Исправление / новое правило")},modifier=Modifier.fillMaxWidth(),minLines=3)
  Action("Сохранить в память",feedback.isNotBlank()){s.put("knowledge",(s.get("knowledge")+"\n"+feedback.trim()).trim());s.log("Владелец добавил знание");feedback="";revision++}
- LinkTile("База знаний","Редактирование и удаление"){nav("База знаний")}
+ val examples=remember(revision){runCatching{LearningStore(s).examples()}.getOrDefault(emptyList())}
+ Tile("Прогресс обучения",KnowledgeFolders.count(s).toString()+" записей · "+examples.count{it.enabled}+" активных примеров. Процент адаптации не измеряется.")
+ Action("Посмотреть, что я уже знаю"){nav("База знаний")}
  LinkTile("История обучения","Журнал изменений"){nav("История")}
  LinkTile("Примеры ответов","Обучение на твоих примерах"){nav("Примеры ответов")}
  LinkTile("Черновики ответов","Сгенерировать и исправить"){nav("Черновики")}
@@ -556,20 +584,57 @@ class MainActivity:ComponentActivity(){
  removeId?.let{id->AlertDialog(onDismissRequest={removeId=null},title={Text("Удалить пример?")},confirmButton={TextButton(onClick={removeId=null;work{LearningStore(s).remove(id);"Пример удалён"}}){Text("Удалить")}},dismissButton={TextButton(onClick={removeId=null}){Text("Отмена")}})}
  }
  "База знаний"->{
- AmenSection("База знаний","Локальная память владельца")
- Field("Подтверждённые знания",s,"knowledge",minLines=12)
- Text("Хранится локально. Передача онлайн-провайдеру только при включённом разрешении в обучении. Не добавляй чужую переписку и секреты.")
- Action("Экспортировать знания (TXT)"){exportMemory.launch("amen-knowledge.txt")}
+ var tab by rememberSaveable{mutableIntStateOf(0)}
+ var add by remember{mutableStateOf(false)}
+ var folder by remember{mutableStateOf(KnowledgeFolder.GENERAL)}
+ var body by remember{mutableStateOf("")}
  var confirmImport by remember{mutableStateOf(false)}
- Action("Импортировать знания"){confirmImport=true}
- if(confirmImport)AlertDialog(onDismissRequest={confirmImport=false},title={Text("Заменить текущую базу?")},text={Text("Импорт заменит знания. Сначала можно экспортировать текущую базу. Токены и ключи не экспортируются.")},confirmButton={TextButton(onClick={confirmImport=false;importMemory.launch(arrayOf("text/plain"))}){Text("Заменить")}},dismissButton={TextButton(onClick={confirmImport=false}){Text("Отмена")}})
+ FlowRow(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("Мои знания","Документы","Правила").forEachIndexed{i,t->FilterChip(tab==i,onClick={tab=i},label={Text(t)})}}
+ if(tab==0){
+ KnowledgeFolder.entries.forEach{f->LinkTile(f.label,KnowledgeFolders.count(s,f).toString()+" записей"){knowledgeFolder=f.name;nav("Папка знаний")}}
+ Action("+ Добавить знания"){add=true}
+ }else if(tab==1){
+ Tile("Документы","Поддерживается импорт и экспорт TXT общей папки. PDF и DOCX пока не разбираются автоматически.")
+ Action("Экспортировать общую папку (TXT)"){exportMemory.launch("amen-knowledge.txt")}
+ Action("Импортировать TXT в общую папку"){confirmImport=true}
+ }else{
+ LinkTile("Правила ответов","Условия автоматизации"){nav("Правила ответов")}
+ LinkTile("Стиль общения","Тон и границы"){nav("Манера общения")}
+ LinkTile("Примеры ответов","Подтверждённые примеры"){nav("Примеры ответов")}
+ }
+ if(add)AlertDialog(onDismissRequest={add=false},title={Text("Добавить знания")},text={Column(Modifier.heightIn(max=450.dp).verticalScroll(rememberScrollState())){
+ KnowledgeFolder.entries.forEach{f->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(folder==f,onClick={folder=f});Text(f.label)}}
+ OutlinedTextField(body,{body=it},label={Text("Подтверждённая информация")},minLines=3)
+ }},confirmButton={TextButton(enabled=body.isNotBlank()&&body.length<=4000,onClick={runCatching{KnowledgeFolders.append(s,folder,body)}.onSuccess{body="";add=false;revision++}.onFailure{status=it.message?:"Ошибка сохранения"}}){Text("Сохранить")}},dismissButton={TextButton(onClick={add=false}){Text("Отмена")}})
+ if(confirmImport)AlertDialog(onDismissRequest={confirmImport=false},title={Text("Заменить общую папку?")},text={Text("Другие папки не изменятся. Ключи и токены не импортируются.")},confirmButton={TextButton(onClick={confirmImport=false;importMemory.launch(arrayOf("text/plain"))}){Text("Заменить")}},dismissButton={TextButton(onClick={confirmImport=false}){Text("Отмена")}})
+ }
+ "Папка знаний"->{
+ val folder=runCatching{KnowledgeFolder.valueOf(knowledgeFolder)}.getOrDefault(KnowledgeFolder.GENERAL)
+ var body by remember(folder){mutableStateOf(s.get(folder.key))}
+ AmenSection(folder.label,"Подтверждённая информация владельца")
+ OutlinedTextField(body,{body=it},label={Text("Записи")},modifier=Modifier.fillMaxWidth(),minLines=10)
+ Action("Сохранить",body.length<=100000){s.put(folder.key,body);s.log("Владелец обновил знания");revision++;status="Папка сохранена"}
+ Text("Используется в ручных черновиках при включённой памяти. Для облака требуется отдельное разрешение; автоответы не получают эти знания.")
  }
  "История"->{
- AmenSection("История","Журнал работы помощника")
+ var tab by rememberSaveable{mutableIntStateOf(1)}
+ var lesson by remember{mutableStateOf("")}
+ var clear by remember{mutableStateOf(false)}
  val entries=remember(revision){s.history()}
- if(entries.isEmpty())Text("Пока нет действий")
- entries.forEach{Tile(it.optString("event"),DateFormat.getDateTimeInstance().format(Date(it.optLong("time"))))}
- Action("Очистить журнал"){s.put("history","[]");revision++}
+ FlowRow(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("Диалоги","Обучение","Действия").forEachIndexed{i,t->FilterChip(tab==i,onClick={tab=i},label={Text(t)})}}
+ val selected=entries.filter{HistoryCategory.type(it.optString("event"))==tab}
+ if(selected.isEmpty())Tile("Пока нет событий","Здесь появятся записи по выбранной категории.")
+ if(tab==0)Text("Только события ответов, без текста чужой переписки.",color=AmenMuted,fontSize=12.sp)
+ selected.groupBy{java.text.SimpleDateFormat("dd.MM.yyyy",java.util.Locale.getDefault()).format(Date(it.optLong("time")))}.forEach{(day,events)->
+ Text(day,color=AmenMuted,fontSize=12.sp,modifier=Modifier.align(Alignment.CenterHorizontally))
+ events.forEach{AmenHistoryItem(it.optString("event"),DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.optLong("time"))))}
+ }
+ if(tab==1){
+ OutlinedTextField(lesson,{lesson=it},label={Text("Научить чему-то новому…")},modifier=Modifier.fillMaxWidth(),minLines=2)
+ Action("Сохранить знание",lesson.isNotBlank()&&lesson.length<=4000){runCatching{KnowledgeFolders.append(s,KnowledgeFolder.GENERAL,lesson)}.onSuccess{lesson="";revision++}.onFailure{status=it.message?:"Ошибка сохранения"}}
+ }
+ TextButton(onClick={clear=true}){Text("Очистить журнал")}
+ if(clear)AlertDialog(onDismissRequest={clear=false},title={Text("Очистить журнал?")},text={Text("Знания, примеры и статистика ответов останутся.")},confirmButton={TextButton(onClick={s.put("history","[]");clear=false;revision++}){Text("Очистить")}},dismissButton={TextButton(onClick={clear=false}){Text("Отмена")}})
  }
  "Инструменты"->{
  LinkTile("Поручения","Задания, сроки и черновики"){nav("Поручения")}
@@ -782,16 +847,17 @@ class MainActivity:ComponentActivity(){
  }
  @Composable private fun Tile(title:String,description:String){Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,AmenBorder)){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){Text(title,fontWeight=FontWeight.SemiBold,color=Color(0xFFEFF4FF));Text(description,color=Color(0xFFB3BBD0),fontSize=13.sp)}}}
  @Composable private fun LinkTile(title:String,description:String,action:()->Unit){Card(onClick=action,colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,AmenBorder)){Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){Box(Modifier.size(42.dp).background(Color(0xFF222744),RoundedCornerShape(13.dp)),contentAlignment=Alignment.Center){Icon(amenIcon(title),contentDescription=null,tint=cyan,modifier=Modifier.size(24.dp))};Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.SemiBold);Text(description,fontSize=13.sp,color=AmenMuted)};Icon(Icons.Outlined.ChevronRight,contentDescription=null,tint=cyan)}}}
- @Composable private fun Action(title:String,enabled:Boolean=true,onClick:()->Unit){Button(onClick=onClick,enabled=enabled,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(16.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF7454C9),contentColor=Color.White)){Text(title,fontWeight=FontWeight.SemiBold)}}
+ @Composable private fun Action(title:String,enabled:Boolean=true,onClick:()->Unit){AmenGradientButton(title,enabled,onClick)}
  @Composable private fun Field(label:String,s:Store,k:String,d:String="",minLines:Int=1){var value by remember(k){mutableStateOf(s.get(k,d))};OutlinedTextField(value,{value=it;s.put(k,it)},label={Text(label)},minLines=minLines,modifier=Modifier.fillMaxWidth())}
  @Composable private fun SecretField(label:String,s:Store,k:String){var value by remember(k){mutableStateOf(runCatching{s.secret(k)}.getOrDefault(""))};var note by remember{mutableStateOf("")};OutlinedTextField(value,{value=it},label={Text(label)},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth());TextButton(onClick={note=runCatching{s.saveSecret(k,value.trim());"Сохранено в Android Keystore"}.getOrElse{"Не удалось сохранить ключ"}}){Text("Сохранить ключ")};if(note.isNotEmpty())Text(note)}
- @Composable private fun ChatToggle(title:String,desc:String,on:Boolean,change:(Boolean)->Unit){
+ @Composable private fun ChatToggle(title:String,desc:String,on:Boolean,avatar:Boolean=false,group:Boolean=false,enabled:Boolean=true,change:(Boolean)->Unit){
  Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,AmenBorder)){
- Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically){
- Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.SemiBold);Text(desc,fontSize=12.sp,color=Color(0xFFB3BBD0))}
- Switch(on,change)
+ Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+ if(avatar)AmenAvatar(title,group) else Icon(amenIcon(title),contentDescription=null,tint=violet,modifier=Modifier.size(26.dp))
+ Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.SemiBold);Text(desc,fontSize=12.sp,color=AmenMuted)}
+ Switch(on,change,enabled=enabled,colors=SwitchDefaults.colors(checkedTrackColor=Color(0xFF08AEE8),checkedThumbColor=Color.White))
  }
  }
  }
- @Composable private fun Flag(title:String,desc:String,s:Store,k:String,d:Boolean=false){var on by remember(k){mutableStateOf(s.flag(k,d))};Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,AmenBorder)){Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.SemiBold);Text(desc,fontSize=12.sp,color=Color(0xFFB3BBD0))};Switch(on,{on=it;s.setFlag(k,it)})}}}
+ @Composable private fun Flag(title:String,desc:String,s:Store,k:String,d:Boolean=false){var on by remember(k){mutableStateOf(s.flag(k,d))};ChatToggle(title,desc,on){on=it;s.setFlag(k,it)}}
 }

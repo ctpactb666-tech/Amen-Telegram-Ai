@@ -32,7 +32,7 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
    val p=pending.remove(tag)?:return
    if(type=="message"){
     val id=e.optLong("id")
-    if(id!=0L){outgoing.add(p.first to id);if(outgoing.size>256)outgoing.remove(outgoing.first())}
+    if(id!=0L&&!e.isNull("sending_state")){outgoing.add(p.first to id);if(outgoing.size>256)outgoing.remove(outgoing.first())}
     if(e.isNull("sending_state"))s.log("Личный аккаунт: сообщение принято Telegram")
     else s.log("Личный аккаунт: сообщение поставлено на отправку")
    }else if(type=="error")s.log("Личный аккаунт: отправка отклонена, код "+e.optInt("code"))

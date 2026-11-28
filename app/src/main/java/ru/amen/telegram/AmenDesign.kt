@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -34,6 +35,16 @@ internal val AmenGreen=Color(0xFF62E5B5)
 internal val AmenWhite=Color(0xFFF2F5FF)
 internal fun amenIcon(title:String):ImageVector=when{
  title=="Главная"->Icons.Outlined.Home
+ title.contains("QR",true)->Icons.Outlined.QrCode
+ title.contains("номеру",true)->Icons.Outlined.PhoneAndroid
+ title.contains("бота",true)->Icons.Outlined.SmartToy
+ title.contains("упоминан",true)->Icons.Outlined.AlternateEmail
+ title.contains("ответе",true)->Icons.Outlined.Reply
+ title.contains("обращении",true)->Icons.Outlined.PersonOutline
+ title.contains("вопрос",true)->Icons.Outlined.HelpOutline
+ title.contains("активности",true)->Icons.Outlined.Schedule
+ title.contains("предпочт",true)->Icons.Outlined.FavoriteBorder
+ title.contains("знани",true)->Icons.Outlined.FolderOpen
  title.contains("Правила",true)||title.contains("Манера",true)->Icons.Outlined.Tune
  title.contains("Поручения",true)->Icons.Outlined.Assignment
  title.contains("Модел",true)||title.contains("Ресурс",true)->Icons.Outlined.Memory
@@ -75,12 +86,15 @@ internal fun amenIcon(title:String):ImageVector=when{
   drawCircle(brush=Brush.radialGradient(listOf(tone.copy(alpha=.25f*pulse),Color.Transparent),center=c,radius=radius),radius=radius)
   drawCircle(tone.copy(alpha=.16f),radius*.94f,style=Stroke(1.dp.toPx()))
   drawCircle(tone.copy(alpha=.32f*pulse),radius*.83f,style=Stroke(2.dp.toPx()))
+  val ring=if(running) listOf(AmenBlue,AmenViolet,Color(0xFF3CF6B0),AmenBlue) else listOf(AmenBlue,AmenViolet,AmenBlue)
+  drawCircle(brush=Brush.sweepGradient(ring,center=c),radius=radius*.76f,style=Stroke(4.dp.toPx()))
   drawArc(tone.copy(alpha=.75f),-74f,104f,false,topLeft=Offset(c.x-radius*.9f,c.y-radius*.9f),size=androidx.compose.ui.geometry.Size(radius*1.8f,radius*1.8f),style=Stroke(2.dp.toPx()))
  }
  Surface(onClick=onClick,shape=CircleShape,color=Color(0xFF212341),border=BorderStroke(2.dp,tone),modifier=Modifier.size(128.dp)){
  Column(Modifier.fillMaxSize(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
  Icon(Icons.Outlined.PowerSettingsNew,contentDescription=null,tint=tone,modifier=Modifier.size(40.dp))
- Text(if(running)"Стоп" else "Запуск",color=AmenWhite,fontWeight=FontWeight.Bold,fontSize=16.sp)
+ Text(if(running)"Автоответ" else "Запуск",color=AmenWhite,fontWeight=FontWeight.Bold,fontSize=14.sp)
+ Text(if(running)"включён" else "помощника",color=tone,fontSize=12.sp)
  }
  }
  }
@@ -115,5 +129,58 @@ internal data class AmenShortcut(val title:String,val detail:String,val target:S
  Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
  Box(Modifier.size(48.dp).background(Brush.linearGradient(listOf(AmenViolet.copy(alpha=.23f),AmenBlue.copy(alpha=.09f))),RoundedCornerShape(15.dp)).border(1.dp,AmenBorder,RoundedCornerShape(15.dp)),contentAlignment=Alignment.Center){Icon(amenIcon(title),contentDescription=null,tint=AmenBlue,modifier=Modifier.size(26.dp))}
  Column(Modifier.weight(1f)){Text(title,fontSize=19.sp,fontWeight=FontWeight.Bold,color=AmenWhite);Text(subtitle,fontSize=12.sp,color=AmenMuted)}
+ }
+}
+
+@Composable internal fun TelegramMark(modifier:Modifier=Modifier){
+ Image(painterResource(R.drawable.ic_amen),contentDescription=null,modifier=modifier)
+}
+@Composable internal fun AmenGradientButton(title:String,enabled:Boolean=true,onClick:()->Unit){
+ val colors=if(enabled)listOf(Color(0xFF00B8EC),Color(0xFF5354F5),Color(0xFFC44BE8)) else listOf(Color(0xFF30374C),Color(0xFF30374C))
+ Surface(onClick=onClick,enabled=enabled,shape=RoundedCornerShape(24.dp),color=Color.Transparent,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){
+ Box(Modifier.background(Brush.horizontalGradient(colors),RoundedCornerShape(24.dp)).border(1.dp,if(enabled)AmenBlue.copy(alpha=.55f) else AmenBorder,RoundedCornerShape(24.dp)).padding(horizontal=16.dp,vertical=13.dp),contentAlignment=Alignment.Center){
+ Text(title,color=if(enabled)Color.White else AmenMuted,fontWeight=FontWeight.Bold,textAlign=TextAlign.Center)
+ }
+ }
+}
+@Composable internal fun AmenHero(running:Boolean){
+ Surface(color=AmenPanel,shape=RoundedCornerShape(18.dp),border=BorderStroke(1.dp,AmenBorder),modifier=Modifier.fillMaxWidth()){
+ Row(Modifier.background(Brush.horizontalGradient(listOf(AmenPanel,Color(0xFF28204E)))).padding(14.dp),verticalAlignment=Alignment.CenterVertically){
+ Column(Modifier.weight(1f)){Text("Привет, Amen! 👋",fontSize=19.sp,fontWeight=FontWeight.Bold);Text(if(running)"Я на связи и готов помогать в Telegram" else "Готов к настройке и запуску",fontSize=12.sp,color=AmenMuted)}
+ Icon(Icons.Outlined.Psychology,contentDescription=null,tint=AmenViolet,modifier=Modifier.size(54.dp))
+ }
+ }
+}
+@Composable internal fun AmenMetrics(replies:Long,groups:Int,knowledge:Int){
+ val entries=listOf(Triple("ответов сегодня",replies.toString(),Icons.Outlined.Forum),Triple("разрешено групп",groups.toString(),Icons.Outlined.Groups),Triple("записей в памяти",knowledge.toString(),Icons.Outlined.MenuBook))
+ BoxWithConstraints(Modifier.fillMaxWidth()){
+ val count=if(maxWidth>=260.dp)3 else 1
+ Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+ entries.chunked(count).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+ row.forEachIndexed{i,item->Surface(color=AmenPanel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,AmenBorder),modifier=Modifier.weight(1f).heightIn(min=92.dp)){
+ Column(Modifier.padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
+ Icon(item.third,contentDescription=null,tint=if(i==1)AmenViolet else AmenBlue,modifier=Modifier.size(23.dp))
+ Text(item.second,fontSize=21.sp,fontWeight=FontWeight.Bold)
+ Text(item.first,fontSize=11.sp,color=AmenMuted,textAlign=TextAlign.Center)
+ }
+ }}
+ }}
+ }
+ }
+}
+@Composable internal fun AmenAvatar(title:String,group:Boolean){
+ val hue=listOf(AmenBlue,AmenViolet,Color(0xFF65D6AB),Color(0xFFF3BE72))[(title.hashCode() and Int.MAX_VALUE)%4]
+ Box(Modifier.size(40.dp).background(hue.copy(alpha=.13f),CircleShape).border(1.dp,hue.copy(alpha=.35f),CircleShape),contentAlignment=Alignment.Center){
+ if(group)Icon(Icons.Outlined.Groups,contentDescription=null,tint=hue,modifier=Modifier.size(22.dp))
+ else Text(title.trim().take(2).uppercase(),fontWeight=FontWeight.Bold,color=hue,fontSize=14.sp)
+ }
+}
+@Composable internal fun AmenHistoryItem(event:String,date:String){
+ val type=HistoryCategory.type(event);val hue=if(type==1)AmenGreen else if(type==0)AmenBlue else AmenViolet
+ Surface(color=if(type==1)Color(0xFF102B29) else AmenPanel,shape=RoundedCornerShape(15.dp),border=BorderStroke(1.dp,hue.copy(alpha=.22f)),modifier=Modifier.fillMaxWidth()){
+ Row(Modifier.padding(12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.Top){
+ Box(Modifier.size(36.dp).background(hue.copy(alpha=.12f),CircleShape),contentAlignment=Alignment.Center){Icon(if(type==1)Icons.Outlined.School else if(type==0)Icons.Outlined.Forum else Icons.Outlined.History,contentDescription=null,tint=hue,modifier=Modifier.size(21.dp))}
+ Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){Text(event,fontWeight=FontWeight.SemiBold,fontSize=13.sp);Text(date,fontSize=11.sp,color=AmenMuted)}
+ }
  }
 }
