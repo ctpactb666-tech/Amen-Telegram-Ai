@@ -60,16 +60,17 @@ object PersonalAccount {
       val auth=if(type=="updateAuthorizationState")event.optJSONObject("authorization_state") else if(type.startsWith("authorizationState"))event else null
       if(auth!=null){
        val phase=auth.optString("@type")
+       if(phase=="authorizationStateWaitTdlibParameters"&&stateMutable.value.phase=="parameters")continue
        when(phase){
         "authorizationStateWaitTdlibParameters"->{
          stateMutable.value=AccountState("parameters","Инициализация TDLib")
          send(id,request("setTdlibParameters").put("use_test_dc",false)
           .put("database_directory",File(root,"db").absolutePath).put("files_directory",File(root,"files").absolutePath)
-          .put("database_encryption_key",dbKey).put("use_file_database",false)
+          .put("database_encryption_key",dbKey).put("use_file_database",true)
           .put("use_chat_info_database",true).put("use_message_database",false).put("use_secret_chats",false)
           .put("api_id",apiId).put("api_hash",hash).put("system_language_code","ru")
           .put("device_model",Build.MODEL.ifBlank{"Android"}).put("system_version",Build.VERSION.RELEASE)
-          .put("application_version","0.9.0"))
+          .put("application_version","0.10.0"))
         }
         "authorizationStateWaitPhoneNumber"->stateMutable.value=AccountState("phone","Введи номер или выбери QR")
         "authorizationStateWaitCode"->stateMutable.value=AccountState("code","Введи код Telegram")

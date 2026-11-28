@@ -20,7 +20,7 @@ void init(){
  execute_fn=reinterpret_cast<const char*(*)(const char*)>(dlsym(lib,"td_execute"));
  if(execute_fn)execute_fn("{\"@type\":\"setLogVerbosityLevel\",\"new_verbosity_level\":0}");
 }
-bool ready(){std::call_once(once,init);return create_fn&&send_fn&&receive_fn;}
+bool ready(){std::call_once(once,init);return create_fn&&send_fn&&receive_fn&&execute_fn;}
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_ru_amen_telegram_TdNative_nativeAvailable(JNIEnv*,jobject){return ready()?JNI_TRUE:JNI_FALSE;}
 extern "C" JNIEXPORT jint JNICALL Java_ru_amen_telegram_TdNative_create(JNIEnv*,jobject){return ready()?create_fn():0;}
