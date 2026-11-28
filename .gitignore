@@ -9,3 +9,5 @@ local.properties
 app/src/main/jniLibs/arm64-v8a/libtdjson.so*
 app/src/main/jniLibs/arm64-v8a/tdlib-build-info.txt
 **/.cxx/
+
+app/src/main/cpp/llama.cpp/

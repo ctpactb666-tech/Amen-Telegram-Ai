@@ -69,11 +69,11 @@ class MainActivity:ComponentActivity(){
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
  if(uri!=null)work{
  val name=contentResolver.query(uri,null,null,null,null)?.use{if(it.moveToFirst())it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))else null}?: "model.task"
- require(name.endsWith(".task",false)){"Поддерживаются совместимые модели MediaPipe .task"}
+ require(ModelFiles.supported(name)){"Поддерживаются .task и .gguf"}
  val safe=File(name).name; val dir=ModelFiles.directory(this@MainActivity)
  require(!File(dir,safe).exists()){"Модель с таким именем уже существует"}
  val temp=File.createTempFile("import-",".part",dir)
- try{contentResolver.openInputStream(uri)?.use{input->temp.outputStream().use{input.copyTo(it)}}?:error("Файл недоступен");check(temp.length()>0){"Пустой файл"};check(temp.renameTo(File(dir,safe))){"Не удалось сохранить модель"}}
+ try{contentResolver.openInputStream(uri)?.use{input->temp.outputStream().use{input.copyTo(it)}}?:error("Файл недоступен");ModelFiles.validate(temp,safe);check(temp.renameTo(File(dir,safe))){"Не удалось сохранить модель"}}
  finally{temp.delete()}
  s.put("model_Локальная модель",safe);s.put("provider","Локальная модель");"Модель импортирована: "+safe
  }}
@@ -594,7 +594,8 @@ class MainActivity:ComponentActivity(){
  var url by remember{mutableStateOf("")}
  var checksum by remember{mutableStateOf("")}
  var deleteCandidate by remember{mutableStateOf<File?>(null)}
- Text("Формат .task (MediaPipe LLM Inference, ARM64). Не все модели совместимы.")
+ Text("Форматы .task (MediaPipe) и .gguf (llama.cpp, ARM64).")
+ Tile("Движок GGUF",if(GgufEngine.available)"Нативная библиотека обнаружена; требуется тест модели" else "Не включён в эту сборку. GGUF можно импортировать, но генерация недоступна.")
  Flag("Быстрый режим","Компактный контекст и короткая инструкция",s,"fast_local",true)
  Flag("Держать модель в ОЗУ","До 2 минут после запроса; снижает повторную задержку, но расходует память",s,"keep_model",true)
  Action("Предзагрузить выбранную модель",!busy&&s.get("model_Локальная модель").isNotBlank()){val f=File(filesDir,"models/"+File(s.get("model_Локальная модель")).name);work{LocalEngine.warm(this@MainActivity,f);"Модель загружена на 2 минуты"}}
@@ -603,7 +604,7 @@ class MainActivity:ComponentActivity(){
  Text("Модели Gemma требуют принятия лицензии Hugging Face. Открой страницу, войди, прими условия и при необходимости сохрани токен только для чтения. Можно скачать в браузере и импортировать файл.")
  SecretField("Hugging Face read token (необязательно)",s,"hf")
  ModelCatalog.entries.forEach{entry->
- Tile(entry.title,entry.size+" · "+entry.notes)
+ Tile(entry.title,entry.size+" · "+entry.notes+(if(entry.file.endsWith(".gguf")&&!GgufEngine.available)" · движок отсутствует" else ""))
  Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
  TextButton(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(entry.page)))}){Text("Лицензия / файл")}
  TextButton(enabled=!busy,onClick={url=entry.download;checksum="";status="Модель выбрана для скачивания ниже"}){Text("Выбрать для загрузки")}
@@ -611,7 +612,7 @@ class MainActivity:ComponentActivity(){
  }
  Text("Установленные модели и ручная загрузка",fontWeight=FontWeight.Bold)
  Action("Импортировать модель с телефона",!busy){picker.launch(arrayOf("*/*"))}
- OutlinedTextField(url,{url=it},label={Text("Прямая HTTPS-ссылка на .task")},modifier=Modifier.fillMaxWidth())
+ OutlinedTextField(url,{url=it},label={Text("Прямая HTTPS-ссылка на .task / .gguf")},modifier=Modifier.fillMaxWidth())
  OutlinedTextField(checksum,{checksum=it},label={Text("SHA-256 (необязательно)")},modifier=Modifier.fillMaxWidth())
  Action("Скачать модель",!busy&&url.isNotBlank()){
  val source=url.trim();val hash=checksum.trim();busy=true;status="";transfer="Подключение..."

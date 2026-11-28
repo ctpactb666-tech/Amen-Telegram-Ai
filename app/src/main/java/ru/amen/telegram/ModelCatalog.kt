@@ -5,6 +5,8 @@ data class CatalogEntry(val title:String,val repo:String,val file:String,val siz
 }
 object ModelCatalog{
  val entries=listOf(
+ CatalogEntry("Qwen 2.5 0.5B · GGUF Q4_K_M","Qwen/Qwen2.5-0.5B-Instruct-GGUF","qwen2.5-0.5b-instruct-q4_k_m.gguf","около 400 МБ","Лёгкая модель; экспериментальный GGUF-движок"),
+ CatalogEntry("Llama 3.2 1B · GGUF Q4_K_M","bartowski/Llama-3.2-1B-Instruct-GGUF","Llama-3.2-1B-Instruct-Q4_K_M.gguf","около 810 МБ","Проверь лицензию Meta; экспериментальный GGUF"),
  CatalogEntry("Qwen 2.5 0.5B · INT8","litert-community/Qwen2.5-0.5B-Instruct","Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task","547 МБ","Быстрые ответы, кандидат для русского языка"),
  CatalogEntry("SmolLM 135M · INT8","litert-community/SmolLM-135M-Instruct","SmolLM-135M-Instruct_multi-prefill-seq_q8_ekv1280.task","167 МБ","Экспериментальная лёгкая модель; русский язык ограничен"),
  CatalogEntry("Qwen 2.5 1.5B · INT8","litert-community/Qwen2.5-1.5B-Instruct","Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task","1,6 ГБ","Более сложные диалоги"),

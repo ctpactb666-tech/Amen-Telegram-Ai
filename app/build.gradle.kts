@@ -2,10 +2,14 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 android {
  namespace = "ru.amen.telegram"
  compileSdk = 35
- defaultConfig { applicationId = "ru.amen.telegram"; minSdk = 28; targetSdk = 35; versionCode = 15; versionName = "0.15.0"; ndk { abiFilters += "arm64-v8a" } }
- if (providers.gradleProperty("amenTdlib").orNull == "true") {
+ defaultConfig { applicationId = "ru.amen.telegram"; minSdk = 28; targetSdk = 35; versionCode = 16; versionName = "0.16.0"; ndk { abiFilters += "arm64-v8a" } }
+ val tdEnabled = providers.gradleProperty("amenTdlib").orNull == "true"
+ val ggufEnabled = providers.gradleProperty("amenGguf").orNull == "true"
+ if(tdEnabled || ggufEnabled){
   ndkVersion = "28.2.13676358"
-  check(file("src/main/jniLibs/arm64-v8a/libtdjson.so").isFile) { "TDLib missing: see docs/TDLIB.md and scripts/build-tdlib.sh" }
+  if(tdEnabled)check(file("src/main/jniLibs/arm64-v8a/libtdjson.so").isFile) { "TDLib missing: see docs/TDLIB.md" }
+  if(ggufEnabled)check(file("src/main/cpp/llama.cpp/CMakeLists.txt").isFile) { "llama.cpp missing: see docs/GGUF.md" }
+  defaultConfig { externalNativeBuild { cmake { arguments += listOf("-DAMEN_TD="+(if(tdEnabled)"ON" else "OFF"), "-DAMEN_GGUF="+(if(ggufEnabled)"ON" else "OFF")) } } }
   externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
  }
  buildFeatures { compose = true }

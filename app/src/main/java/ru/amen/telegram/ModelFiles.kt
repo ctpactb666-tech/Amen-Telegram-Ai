@@ -9,12 +9,17 @@ import javax.net.ssl.HttpsURLConnection
 
 object ModelFiles {
     fun directory(context: Context)=File(context.filesDir,"models").apply{mkdirs()}
-    fun list(context: Context)=directory(context).listFiles()?.filter{it.isFile&&it.name.endsWith(".task",true)}?.sortedBy{it.name}?:emptyList()
+    fun supported(name:String)=name.endsWith(".task",true)||name.endsWith(".gguf",true)
+    fun validate(file:File,name:String){
+        require(supported(name)&&file.length()>0){"Неверный формат модели"}
+        if(name.endsWith(".gguf",true))require(file.inputStream().use{it.readNBytes(4).contentEquals(byteArrayOf(71,71,85,70))}){"Файл не содержит заголовок GGUF"}
+    }
+    fun list(context: Context)=directory(context).listFiles()?.filter{it.isFile&&supported(it.name)}?.sortedBy{it.name}?:emptyList()
     suspend fun download(context:Context,source:String,sha256:String,hfToken:String="",progress:(Long,Long)->Unit):File{
         val u=URL(source)
         require(u.protocol=="https"&&u.userInfo==null){"Нужна HTTPS-ссылка"}
         val name=File(u.path).name
-        require(name.endsWith(".task",true)&&name.length<=180){"Ссылка должна вести на .task"}
+        require(supported(name)&&name.length<=180){"Ссылка должна вести на .task или .gguf"}
         require(sha256.isBlank()||sha256.matches(Regex("[a-fA-F0-9]{64}"))){"SHA-256 должен содержать 64 шестнадцатеричных символа"}
         val dir=directory(context); val target=File(dir,name)
         require(!target.exists()){"Файл уже существует. Удали его или выбери существующую модель."}
@@ -58,6 +63,7 @@ object ModelFiles {
             check(bytes>0&&(total<0||bytes==total)){"Неполная загрузка"}
             val hash=digest.digest().joinToString(""){ "%02x".format(it.toInt() and 255) }
             check(sha256.isBlank()||hash.equals(sha256,true)){"SHA-256 не совпадает"}
+            validate(temp,name)
             check(!target.exists()&&temp.renameTo(target)){"Не удалось сохранить модель"}
             return target
         }finally{connection?.disconnect();temp.delete()}
