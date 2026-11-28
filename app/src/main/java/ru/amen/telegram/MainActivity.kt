@@ -1,0 +1,229 @@
+package ru.amen.telegram
+
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.*
+import java.io.File
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+import java.text.DateFormat
+import java.util.Date
+
+private val bg=Color(0xFF090D18)
+private val panel=Color(0xFF161E31)
+private val cyan=Color(0xFF36CBFF)
+private val violet=Color(0xFFAD76FF)
+class MainActivity:ComponentActivity(){
+ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{
+ MaterialTheme(colorScheme=darkColorScheme(primary=cyan,secondary=violet,background=bg,surface=panel,onSurface=Color(0xFFF0F4FF))){Amen()}
+ }}
+ @Composable private fun Amen(){
+ val s=remember{Store(this)}
+ val scope=rememberCoroutineScope()
+ var page by remember{mutableStateOf(if(s.flag("onboard"))"Главная" else "Добро пожаловать")}
+ var running by remember{mutableStateOf(AssistantService.running)}
+ var busy by remember{mutableStateOf(false)}
+ var status by remember{mutableStateOf("")}
+ var revision by remember{mutableIntStateOf(0)}
+ val notify=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){}
+ fun work(action:suspend ()->String){
+ if(busy)return;busy=true;status=""
+ scope.launch{
+ try{status=withContext(Dispatchers.IO){action()};revision++}
+ catch(e:CancellationException){throw e}
+ catch(e:Exception){status="Ошибка: "+(if(e is IllegalStateException||e is IllegalArgumentException)e.message else "проверь подключение и настройки")}
+ finally{busy=false}
+ }}
+ val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+ if(uri!=null)work{
+ val name=contentResolver.query(uri,null,null,null,null)?.use{if(it.moveToFirst())it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))else null}?: "model.task"
+ require(name.endsWith(".task",true)){"Поддерживаются совместимые модели MediaPipe .task"}
+ val safe=File(name).name; val dir=File(filesDir,"models").apply{mkdirs()}
+ val temp=File.createTempFile("import-",".part",dir)
+ try{contentResolver.openInputStream(uri)?.use{input->temp.outputStream().use{input.copyTo(it)}}?:error("Файл недоступен");check(temp.length()>0){"Пустой файл"};check(temp.renameTo(File(dir,safe))){"Не удалось сохранить модель"}}
+ finally{temp.delete()}
+ s.put("model_Локальная модель",safe);s.put("provider","Локальная модель");"Модель импортирована: "+safe
+ }}
+ LaunchedEffect(Unit){while(true){running=AssistantService.running;revision++;delay(2000)}}
+ val tabs=listOf("Главная","Чаты","Обучение","Инструменты")
+ val nav: (String)->Unit={page=it;status=""}
+ Surface(color=bg,modifier=Modifier.fillMaxSize()){
+ Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()){
+ Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){
+ if(page !in tabs && page!="Добро пожаловать")TextButton(onClick={nav("Главная")}){Text("‹")}
+ Text(if(page=="Главная")"◉  Amen AI" else page,fontSize=22.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+ if(running)Text("Активен",color=Color(0xFF5CE3AA),fontSize=12.sp)
+ TextButton(onClick={nav("Настройки")}){Text("⚙")}
+ }
+ BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
+ val wide=maxWidth>650.dp
+ Column(Modifier.fillMaxWidth(if(wide)0.82f else 1f).align(Alignment.TopCenter).verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+ when(page){
+ "Добро пожаловать"->{
+ Spacer(Modifier.height(36.dp));Text("◉",fontSize=100.sp,color=cyan,modifier=Modifier.align(Alignment.CenterHorizontally))
+ Text("Amen Telegram AI",fontSize=32.sp,fontWeight=FontWeight.Bold)
+ Text("Персональный помощник для Telegram",color=violet)
+ Tile("Ответы и управление","Telegram Business · локальные правила")
+ Tile("Обучение ИИ","Собственные знания и исправления")
+ Tile("Гибкие модели","Онлайн-провайдеры и локальные модели")
+ Action("Начать настройку"){s.setFlag("onboard",true);nav("Подключение Telegram")}
+ }
+ "Подключение Telegram"->{
+ Tile("Войти по номеру телефона","MTProto: модуль ещё не подключён")
+ Tile("Войти через QR-код","MTProto: требуется API ID и API Hash")
+ Text("Telegram Business",fontSize=20.sp,fontWeight=FontWeight.Bold)
+ SecretField("Bot Token",s,"bot")
+ Action("Проверить бота",!busy){work{val bot=Api.telegram(s.secret("bot"),"getMe").getJSONObject("result");"Бот: @"+bot.optString("username")}}
+ Text("В Telegram: Настройки → Telegram Business → Чат-боты. Подключи бота и разреши нужные личные чаты. Не подключай токен одновременно к другому getUpdates/webhook.")
+ Action("Перейти на главную"){nav("Главная")}
+ }
+ "Главная"->{
+ Tile("Твой персональный помощник","Режим: "+if(running)"фоновая служба запущена" else "остановлен")
+ Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Box(Modifier.weight(1f)){Tile("Чаты",s.chats().size.toString()+" разрешено")};Box(Modifier.weight(1f)){Tile("Модель",s.get("provider","OpenAI"))}}
+ Box(Modifier.fillMaxWidth().height(170.dp).background(Brush.radialGradient(listOf(Color(0xFF34306A),bg)),RoundedCornerShape(28.dp)),contentAlignment=Alignment.Center){
+ Button(onClick={
+ if(running){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
+ else if(s.secret("bot").isBlank()){nav("Подключение Telegram")}
+ else{if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS);startForegroundService(Intent(this@MainActivity,AssistantService::class.java))}
+ },modifier=Modifier.size(120.dp),shape=RoundedCornerShape(60.dp),colors=ButtonDefaults.buttonColors(containerColor=if(running)Color(0xFF125B58) else Color(0xFF433C8A))){Text(if(running)"Стоп" else "Запуск",color=Color.White,fontSize=18.sp)}
+ }
+ LinkTile("Чаты и группы","Разрешения и списки"){nav("Чаты")}
+ LinkTile("Правила ответов","Условия и шаблоны"){nav("Правила ответов")}
+ LinkTile("Обучение ИИ","Стиль и обратная связь"){nav("Обучение")}
+ LinkTile("База знаний","Память владельца"){nav("База знаний")}
+ }
+ "Чаты"->{
+ Text("Разрешённые личные чаты",fontSize=18.sp,fontWeight=FontWeight.Bold)
+ Text("По одному числовому ID в строке. ID входящих личных чатов отображаются в журнале. По умолчанию никому не отвечаем.")
+ Field("ID чатов",s,"chats",minLines=4)
+ Tile("Группы и топики","Будут доступны после подключения MTProto. Business API не даёт отправлять от личного аккаунта в группах.")
+ LinkTile("Журнал действий","Полученные события"){nav("История")}
+ }
+ "Правила ответов"->{
+ Flag("Личные сообщения","Разрешённые чаты Telegram Business",s,"private_enabled")
+ Flag("Автоматическая отправка","Только заданный ниже шаблон",s,"auto_send")
+ Field("Шаблон ответа",s,"template",minLines=3)
+ Text("Настройки будущего группового режима (сейчас не действуют)",color=violet)
+ Flag("При @упоминании","MTProto",s,"mention",true)
+ Flag("При ответе на моё сообщение","MTProto",s,"reply",true)
+ Flag("При обращении по имени","MTProto",s,"name",true)
+ Field("Имя и прозвища",s,"aliases")
+ Flag("Учитывать топик","MTProto",s,"topic",true)
+ }
+ "Обучение"->{
+ Flag("Использовать память","Подтверждённые владельцем знания",s,"learning",true)
+ Field("Мой стиль общения",s,"style","Дружелюбный",3)
+ var feedback by remember{mutableStateOf("")}
+ OutlinedTextField(feedback,{feedback=it},label={Text("Исправление / новое правило")},modifier=Modifier.fillMaxWidth(),minLines=3)
+ Action("Сохранить в память",feedback.isNotBlank()){s.put("knowledge",(s.get("knowledge")+"\n"+feedback.trim()).trim());s.log("Владелец добавил знание");feedback="";revision++}
+ LinkTile("База знаний","Редактирование и удаление"){nav("База знаний")}
+ LinkTile("История обучения","Журнал изменений"){nav("История")}
+ Text("Адаптация через память и инструкции, без переобучения весов модели.")
+ }
+ "База знаний"->{
+ Field("Подтверждённые знания",s,"knowledge",minLines=12)
+ Text("Хранится локально. При использовании онлайн-модели этот текст передаётся выбранному провайдеру вместе с запросом. Не добавляй чужую переписку и секреты.")
+ }
+ "История"->{
+ val entries=remember(revision){s.history()}
+ if(entries.isEmpty())Text("Пока нет действий")
+ entries.forEach{Tile(it.optString("event"),DateFormat.getDateTimeInstance().format(Date(it.optLong("time"))))}
+ Action("Очистить журнал"){s.put("history","[]");revision++}
+ }
+ "Инструменты"->{
+ LinkTile("Подключение Telegram","Bot Token и способы входа"){nav("Подключение Telegram")}
+ LinkTile("Модели ИИ","Подключение и загрузка"){nav("Модели")}
+ LinkTile("Правила ответов","Настройка автоматизации"){nav("Правила ответов")}
+ LinkTile("История","Журнал событий"){nav("История")}
+ LinkTile("База знаний","Локальная память"){nav("База знаний")}
+ }
+ "Настройки"->{
+ LinkTile("Модели ИИ","OpenAI, Groq, Grok, DeepSeek, Gemini"){nav("Модели")}
+ LinkTile("Подключение Telegram","Авторизация и бот"){nav("Подключение Telegram")}
+ LinkTile("Правила ответов","Управление автоматизацией"){nav("Правила ответов")}
+ LinkTile("Фоновый режим","Системные настройки Android"){
+ startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))
+ }
+ Text("Фоновая служба запускается вручную, показывает постоянное уведомление и имеет кнопку остановки. Android может завершить процесс. Автозапуска после перезагрузки пока нет.")
+ }
+ "Модели"->{
+ val providers=listOf("OpenAI","Groq","Grok / xAI","DeepSeek","Gemini","Свой сервер","Локальная модель")
+ var p by remember(revision/1000000){mutableStateOf(s.get("provider","OpenAI"))}
+ // Refresh the provider after import or download.
+ LaunchedEffect(revision){p=s.get("provider","OpenAI")}
+ providers.forEach{item->Row(Modifier.fillMaxWidth().clickable{p=item;s.put("provider",item)},verticalAlignment=Alignment.CenterVertically){RadioButton(p==item,onClick={p=item;s.put("provider",item)});Text(item)}}
+ key(p){
+ if(p=="Локальная модель"){
+ var url by remember{mutableStateOf("")}
+ Text("Формат .task (MediaPipe LLM Inference, ARM64). Не все модели совместимы.")
+ Action("Импортировать модель с телефона",!busy){picker.launch(arrayOf("*/*"))}
+ OutlinedTextField(url,{url=it},label={Text("Прямая HTTPS-ссылка на .task")},modifier=Modifier.fillMaxWidth())
+ Action("Скачать модель",!busy&&url.isNotBlank()){val source=url.trim();work{downloadModel(source,s)}}
+ val local=remember(revision){File(filesDir,"models").listFiles()?.filter{it.extension=="task"}?.map{it.name}?:emptyList()}
+ local.forEach{file->LinkTile(file,if(s.get("model_"+p)==file)"Выбрана" else "Выбрать"){s.put("model_"+p,file);revision++}}
+ }else{
+ if(p=="Свой сервер")Field("HTTPS endpoint (OpenAI-compatible)",s,"endpoint")
+ SecretField("API-ключ",s,"key_"+p)
+ var items by remember{mutableStateOf(emptyList<String>())}
+ var model by remember{mutableStateOf(s.get("model_"+p))}
+ OutlinedTextField(model,{model=it;s.put("model_"+p,it)},label={Text("Название модели вручную")},modifier=Modifier.fillMaxWidth())
+ Action("Получить список моделей",!busy){
+ val selected=p
+ scope.launch{busy=true;status="";try{items=withContext(Dispatchers.IO){Api.models(selected,s)};status="Доступно моделей: "+items.size}catch(e:Exception){status="Не удалось получить список. Можно ввести модель вручную."}finally{busy=false}}
+ }
+ items.forEach{item->LinkTile(item,if(model==item)"Выбрана" else "Выбрать"){model=item;s.put("model_"+p,item)}}
+ }
+ }
+ var prompt by remember{mutableStateOf("")}
+ OutlinedTextField(prompt,{prompt=it},label={Text("Тестовый запрос (свой текст)")},modifier=Modifier.fillMaxWidth(),minLines=3)
+ Text("Онлайн-запрос передаётся выбранному API. Автоматические ответы пока используют шаблон, не ИИ.")
+ Action("Проверить модель",!busy&&prompt.isNotBlank()){val query=prompt;work{Api.draft(this@MainActivity,s,query)}}
+ }
+ }
+ if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+ if(status.isNotBlank())Tile("Результат",status)
+ Spacer(Modifier.height(12.dp))
+ }
+ }
+ if(page!="Добро пожаловать")NavigationBar(containerColor=panel){
+ tabs.forEachIndexed{i,t->NavigationBarItem(selected=page==t,onClick={nav(t)},icon={Text(listOf("⌂","▤","✧","▦")[i],fontSize=24.sp)},label={Text(t,fontSize=10.sp)})}
+ }
+ }
+ }
+ }
+ @Composable private fun Tile(title:String,description:String){Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp)){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){Text(title,fontWeight=FontWeight.SemiBold,color=Color(0xFFEFF4FF));Text(description,color=Color(0xFFB3BBD0),fontSize=13.sp)}}}
+ @Composable private fun LinkTile(title:String,description:String,action:()->Unit){Card(onClick=action,colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp)){Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.Bold);Text(description,fontSize=13.sp,color=Color(0xFFB3BBD0))};Text("›",color=cyan,fontSize=25.sp)}}}
+ @Composable private fun Action(title:String,enabled:Boolean=true,onClick:()->Unit){Button(onClick=onClick,enabled=enabled,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(16.dp)){Text(title,fontWeight=FontWeight.SemiBold)}}
+ @Composable private fun Field(label:String,s:Store,k:String,d:String="",minLines:Int=1){var value by remember(k){mutableStateOf(s.get(k,d))};OutlinedTextField(value,{value=it;s.put(k,it)},label={Text(label)},minLines=minLines,modifier=Modifier.fillMaxWidth())}
+ @Composable private fun SecretField(label:String,s:Store,k:String){var value by remember(k){mutableStateOf(runCatching{s.secret(k)}.getOrDefault(""))};var note by remember{mutableStateOf("")};OutlinedTextField(value,{value=it},label={Text(label)},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth());TextButton(onClick={note=runCatching{s.saveSecret(k,value.trim());"Сохранено в Android Keystore"}.getOrElse{"Не удалось сохранить ключ"}}){Text("Сохранить ключ")};if(note.isNotEmpty())Text(note)}
+ @Composable private fun Flag(title:String,desc:String,s:Store,k:String,d:Boolean=false){var on by remember(k){mutableStateOf(s.flag(k,d))};Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.SemiBold);Text(desc,fontSize=12.sp,color=Color(0xFFB3BBD0))};Switch(on,{on=it;s.setFlag(k,it)})}}}
+ private fun downloadModel(source:String,s:Store):String{
+ val u=URL(source);require(u.protocol=="https"&&u.userInfo==null){"Нужна прямая HTTPS-ссылка"}
+ val name=File(u.path).name;require(name.endsWith(".task",true)){"Ссылка должна вести на файл .task"}
+ val dir=File(filesDir,"models").apply{mkdirs()};val temp=File.createTempFile("download-",".part",dir)
+ val c=u.openConnection() as HttpsURLConnection
+ try{c.instanceFollowRedirects=false;c.connectTimeout=15000;c.readTimeout=60000;check(c.responseCode==200){"HTTP "+c.responseCode};c.inputStream.use{input->temp.outputStream().use{input.copyTo(it)}};check(temp.length()>0){"Пустой файл"};check(temp.renameTo(File(dir,name))){"Не удалось сохранить"};s.put("provider","Локальная модель");s.put("model_Локальная модель",name);return "Скачано: "+name}
+ finally{c.disconnect();temp.delete()}
+ }
+}
