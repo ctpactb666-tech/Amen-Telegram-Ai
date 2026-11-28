@@ -182,9 +182,9 @@ internal data class AmenShortcut(val title:String,val detail:String,val target:S
  val paths by PersonalAvatars.paths.collectAsState()
  val path=if(owner>0&&photoId>0)paths[photoId] else null
  LaunchedEffect(owner,photoId,path){if(owner>0&&photoId>0&&path==null){repeat(10){PersonalAccount.requestAvatar(owner,photoId);delay(8000)}}}
- val bitmap by produceState<android.graphics.Bitmap?>(null,owner,photoId,path){
-  value=null
-  if(path!=null&&owner>0)value=withContext(Dispatchers.IO){runCatching{
+ var bitmap by remember(owner,photoId,path){mutableStateOf<android.graphics.Bitmap?>(null)}
+ LaunchedEffect(owner,photoId,path){
+  if(path!=null&&owner>0)bitmap=withContext(Dispatchers.IO){runCatching{
    val options=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
    android.graphics.BitmapFactory.decodeFile(path,options)
    if(options.outWidth !in 1..1024||options.outHeight !in 1..1024)return@runCatching null
@@ -194,7 +194,8 @@ internal data class AmenShortcut(val title:String,val detail:String,val target:S
  }
  val hue=listOf(AmenBlue,AmenViolet,Color(0xFF65D6AB),Color(0xFFF3BE72))[(title.hashCode() and Int.MAX_VALUE)%4]
  Box(Modifier.size(40.dp).background(hue.copy(alpha=.13f),CircleShape).border(1.dp,hue.copy(alpha=.35f),CircleShape),contentAlignment=Alignment.Center){
- if(bitmap!=null)Image(bitmap=bitmap!!.asImageBitmap(),contentDescription=null,modifier=Modifier.fillMaxSize().clip(CircleShape),contentScale=ContentScale.Crop)
+ val decoded=bitmap
+ if(decoded!=null)Image(bitmap=decoded.asImageBitmap(),contentDescription=null,modifier=Modifier.fillMaxSize().clip(CircleShape),contentScale=ContentScale.Crop)
  else if(group)Icon(Icons.Outlined.Groups,contentDescription=null,tint=hue,modifier=Modifier.size(22.dp))
  else Text(title.trim().take(2).uppercase(),fontWeight=FontWeight.Bold,color=hue,fontSize=14.sp)
  }
