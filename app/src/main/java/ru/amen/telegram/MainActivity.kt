@@ -139,6 +139,7 @@ class MainActivity:ComponentActivity(){
  Flag("Локальный ИИ в Business","Вместо шаблона; только явно запрошенные ответы",s,"local_ai_reply")
  Text("Команда /amen_ai объясняет условия. /amen_ai_local вопрос — запрос на обработку одного сообщения на телефоне. ИИ не получает личную базу знаний и не отправляет переписку в облако. Для работы выбери локальную модель.")
  Field("Общедоступная справка для автоответов",s,"public_facts",minLines=3)
+ LinkTile("Манера общения","Адаптивный тон, конфликтные и серьёзные ситуации"){nav("Манера общения")}
  Tile("Защита от повторов","Не чаще одного ответа в 2 минуты на чат. После ручного ответа — пауза 10 минут. Устаревшие сообщения не обрабатываются.")
  Field("Шаблон ответа",s,"template",minLines=3)
  Text("Настройки будущего группового режима (сейчас не действуют)",color=violet)
@@ -151,6 +152,7 @@ class MainActivity:ComponentActivity(){
  "Обучение"->{
  Flag("Использовать память","Подтверждённые владельцем знания",s,"learning",true)
  Field("Мой стиль общения",s,"style","Дружелюбный",3)
+ LinkTile("Манера общения","Настройка тона и границ"){nav("Манера общения")}
  var feedback by remember{mutableStateOf("")}
  OutlinedTextField(feedback,{feedback=it},label={Text("Исправление / новое правило")},modifier=Modifier.fillMaxWidth(),minLines=3)
  Action("Сохранить в память",feedback.isNotBlank()){s.put("knowledge",(s.get("knowledge")+"\n"+feedback.trim()).trim());s.log("Владелец добавил знание");feedback="";revision++}
@@ -250,6 +252,30 @@ class MainActivity:ComponentActivity(){
  Action("Обновить"){refresh++}
  TextButton(onClick={clear=true}){Text("Очистить историю")}
  if(clear)AlertDialog(onDismissRequest={clear=false},title={Text("Удалить историю нагрузки?")},confirmButton={TextButton(onClick={clear=false;scope.launch{withContext(Dispatchers.IO){MetricsDb.get(applicationContext).clearResources()};refresh++}}){Text("Удалить")}},dismissButton={TextButton(onClick={clear=false}){Text("Отмена")}})
+ }
+ "Манера общения"->{
+ var tone by remember{mutableStateOf(TonePolicy.selected(s))}
+ Text("Основной стиль",fontWeight=FontWeight.Bold)
+ ReplyTone.entries.forEach{item->
+ Row(Modifier.fillMaxWidth().clickable{tone=item;s.put("reply_tone",item.name)}.padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+ RadioButton(tone==item,onClick={tone=item;s.put("reply_tone",item.name)})
+ Column{Text(item.label,fontWeight=FontWeight.SemiBold);Text(item.instruction,fontSize=12.sp,color=Color(0xFFB3BBD0))}
+ }
+ }
+ Flag("Быстрая реакция на прямую грубость","Без ответного мата, оскорблений и унижений",s,"firm_boundaries",true)
+ Tile("Серьёзные ситуации","Финансы, жалобы, безопасность и другие важные вопросы — без шуток; уточнение фактов.")
+ Tile("Экстренные ситуации","Нейтральное обращение к экстренной помощи. Никаких обещаний вызвать её автоматически.")
+ Text("Проверка поведения",fontWeight=FontWeight.Bold)
+ var sample by remember{mutableStateOf("")}
+ OutlinedTextField(sample,{sample=it},label={Text("Введи пример сообщения")},modifier=Modifier.fillMaxWidth(),minLines=3)
+ if(sample.isNotBlank()){
+ val situation=TonePolicy.classify(sample)
+ Tile("Предварительная категория",when(situation){Situation.NORMAL->"Обычное общение";Situation.RUDE->"Прямая грубость";Situation.SERIOUS->"Серьёзный вопрос";Situation.URGENT->"Возможная экстренная ситуация"})
+ Tile("Правила ответа",TonePolicy.instruction(tone,sample))
+ TonePolicy.fastReply(sample,s.flag("firm_boundaries",true))?.let{Tile("Быстрый ответ (без запуска модели)",it)}
+ }
+ LinkTile("Черновики","Проверить реальную генерацию выбранной модели"){nav("Черновики")}
+ Text("Распознавание по ключевым фразам не гарантирует понимание иронии или сложного контекста. Примеры на этом экране не отправляются в Telegram.")
  }
  "Черновики"->{
  var question by remember{mutableStateOf("")}
