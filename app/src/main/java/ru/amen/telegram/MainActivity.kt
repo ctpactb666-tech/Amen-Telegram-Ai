@@ -87,7 +87,7 @@ class MainActivity:ComponentActivity(){
  scope.launch{
  try{status=withContext(Dispatchers.IO){action()};revision++}
  catch(e:CancellationException){throw e}
- catch(e:Exception){status="Ошибка: "+(if(e is IllegalStateException||e is IllegalArgumentException)e.message else "проверь подключение и настройки")}
+ catch(e:Exception){status="Ошибка: "+(if(e is IllegalStateException||e is IllegalArgumentException)e.message else Api.errorMessage(e))}
  finally{busy=false}
  }}
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
@@ -922,8 +922,9 @@ class MainActivity:ComponentActivity(){
  if(p=="Свой сервер")Field("HTTPS endpoint (OpenAI-compatible)",s,"endpoint")
  SecretField("API-ключ",s,"key_"+p)
  var items by remember{mutableStateOf(emptyList<String>())}
+ var listChecked by remember{mutableStateOf(false)}
  var model by remember{mutableStateOf(s.get("model_"+p))}
- OutlinedTextField(model,{model=it;s.put("model_"+p,it)},label={Text("Название модели вручную")},modifier=Modifier.fillMaxWidth())
+ OutlinedTextField(model,{model=it;s.put("model_"+p,it);revision++},label={Text("Название модели вручную")},modifier=Modifier.fillMaxWidth())
  if(model.isNotBlank())key(model){
  Flag("Подтверждён бесплатный тариф","Проверь лимиты, условия и отключи платное превышение у провайдера",s,ModelPolicy.freeKey(p,model))
  var rateIn by remember{mutableStateOf(s.get("rate_in_"+p+"_"+model))}
@@ -938,9 +939,21 @@ class MainActivity:ComponentActivity(){
  }
  Action("Получить список моделей",!busy){
  val selected=p
- scope.launch{busy=true;status="";try{items=withContext(Dispatchers.IO){Api.models(selected,s)};status="Доступно моделей: "+items.size}catch(e:Exception){status="Не удалось получить список. Можно ввести модель вручную."}finally{busy=false}}
+ scope.launch{
+ busy=true;status="";items=emptyList();listChecked=false
+ try{items=withContext(Dispatchers.IO){Api.models(selected,s)};listChecked=true;status="Ключ принят. Доступно моделей: "+items.size}
+ catch(e:CancellationException){throw e}
+ catch(e:IllegalArgumentException){status="Ошибка "+selected+": "+(if(e.message=="Сначала сохрани API-ключ"||e.message=="API-ключ содержит пробелы или переносы")e.message else "Проверь настройки API")}
+ catch(e:Exception){status="Ошибка "+selected+": "+Api.errorMessage(e)}
+ finally{busy=false}
  }
- items.forEach{item->LinkTile(item,if(model==item)"Выбрана" else "Выбрать"){model=item;s.put("model_"+p,item)}}
+ }
+ if(p=="DeepSeek"&&!listChecked){
+ Text("Ручной выбор DeepSeek (не проверен по ключу)",fontSize=12.sp,color=AmenMuted)
+ FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+ listOf("deepseek-flash","deepseek-v4-pro").forEach{item->FilterChip(model==item,{model=item;s.put("model_"+p,item);revision++},label={Text(item,fontSize=12.sp)},enabled=!busy)}
+ }}
+ items.forEach{item->LinkTile(item,if(model==item)"Выбрана" else "Выбрать"){model=item;s.put("model_"+p,item);revision++}}
 
    }
   }
