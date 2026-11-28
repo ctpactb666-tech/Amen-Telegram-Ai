@@ -71,6 +71,8 @@ class MainActivity:ComponentActivity(){
  var revision by remember{mutableIntStateOf(0)}
  var downloadJob by remember{mutableStateOf<Job?>(null)}
  var transfer by remember{mutableStateOf("")}
+ var transferFraction by remember{mutableStateOf<Float?>(null)}
+ var downloadingModel by remember{mutableStateOf("")}
  val exportMemory=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")){uri->
  if(uri!=null){try{contentResolver.openOutputStream(uri,"wt")?.use{it.write(s.get("knowledge").toByteArray(Charsets.UTF_8))}?:error("Файл недоступен");status="База знаний экспортирована (открытый текст)"}catch(e:Exception){status="Ошибка экспорта"}}
  }
@@ -142,9 +144,9 @@ class MainActivity:ComponentActivity(){
   if(plan.gapDp>0)Spacer(Modifier.width(plan.gapDp.dp))
  }
  Column(Modifier.weight(1f).fillMaxHeight()){
- if(page!="Добро пожаловать")Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+ if(page!="Добро пожаловать")Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
  if(page !in tabs && page!="Добро пожаловать")IconButton(onClick={nav(LayoutPolicy.parent(page))}){Icon(Icons.Outlined.ArrowBack,contentDescription="Назад",tint=cyan)}
- if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(40.dp));Column{Text("Amen AI",fontSize=19.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)}}}else Text(page,fontSize=if(screenWidth<360.dp)18.sp else 22.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
+ if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(40.dp));Column{Text("Amen AI",fontSize=19.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)}}}else Text(page,fontSize=if(screenWidth<360.dp)17.sp else 19.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
  if(page=="Главная"&&!width)AmenStatus(running,activeText="Активен",inactiveText="Стоп")
  if(!width)IconButton(onClick={nav("Настройки")}){Icon(Icons.Outlined.Settings,contentDescription="Настройки",tint=cyan)}
  }
@@ -159,13 +161,25 @@ class MainActivity:ComponentActivity(){
  Action("Начать настройку"){s.setFlag("onboard",true);nav("Подключение Telegram")}
  }
  "Подключение Telegram"->ScreenContent {
- TelegramMark(Modifier.size(86.dp).align(Alignment.CenterHorizontally))
- Text("Выбери способ подключения своего аккаунта",fontSize=17.sp,modifier=Modifier.align(Alignment.CenterHorizontally),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
- LinkTile("Войти по номеру телефона","Код из Telegram и пароль 2FA"){loginPreference="phone";nav("Личный аккаунт")}
- LinkTile("Войти через QR-код","Подтверждение с другого устройства"){loginPreference="qr";nav("Личный аккаунт")}
- LinkTile("Подключить бота (Telegram Business)","Через токен от BotFather"){nav("Telegram Business")}
- LinkTile("От чьего имени отвечать","Личный аккаунт или обычный бот"){nav("Отправитель")}
- Tile("Безопасность","API-ключи зашифрованы Android Keystore. Личная сессия сохраняется на устройстве. Для входа нужны собственные API ID и API Hash.")
+ val account by PersonalAccount.state.collectAsState()
+ Surface(color=panel,shape=RoundedCornerShape(20.dp),border=BorderStroke(1.dp,cyan.copy(alpha=.35f)),modifier=Modifier.fillMaxWidth()){
+ Row(Modifier.background(Brush.horizontalGradient(listOf(Color(0xFF132D49),Color(0xFF241A42)))).padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+ Box(Modifier.size(76.dp).background(Brush.radialGradient(listOf(cyan.copy(alpha=.32f),Color.Transparent))),contentAlignment=Alignment.Center){TelegramMark(Modifier.size(58.dp))}
+ Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+ Text("Твой аккаунт Telegram",fontSize=17.sp,fontWeight=FontWeight.Bold,lineHeight=21.sp)
+ Text("Личные чаты и группы",fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)
+ AmenStatus(account.phase=="ready","Подключён","Не подключён")
+ }}
+ }
+ Text("Способ подключения",fontSize=14.sp,color=AmenMuted,fontWeight=FontWeight.SemiBold)
+ LinkTile("Войти по номеру телефона","Код Telegram и пароль 2FA"){loginPreference="phone";nav("Личный аккаунт")}
+ LinkTile("Войти через QR-код","Подтвердить на другом устройстве"){loginPreference="qr";nav("Личный аккаунт")}
+ LinkTile("Telegram Business","Один бот через BotFather"){nav("Telegram Business")}
+ LinkTile("От чьего имени отвечать","Личный аккаунт или бот"){nav("Отправитель")}
+ if(!PersonalAccount.available)Tile("Ограничение этой сборки","Для входа в личный аккаунт установи полную версию с TDLib.")
+ var security by rememberSaveable{mutableStateOf(false)}
+ TextButton(onClick={security=!security},modifier=Modifier.fillMaxWidth()){Text(if(security)"Скрыть безопасность" else "Безопасность подключения");Icon(if(security)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
+ if(security)Tile("Безопасность","API-ключи зашифрованы Android Keystore. Личная сессия сохраняется на устройстве. Для входа нужны собственные API ID и API Hash.")
  }
  "Telegram Business"->ScreenContent {
  AmenSection("Telegram Business","Подключение одного бота")
@@ -237,7 +251,8 @@ class MainActivity:ComponentActivity(){
  else{runCatching{startForegroundService(Intent(this@MainActivity,AssistantService::class.java));if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS)}.onFailure{status="Не удалось запустить фоновую службу"}}
  })
  AmenShortcuts(listOf(AmenShortcut("Чаты и группы","Разрешения и топики",if(SenderPolicy.mode(s)==SenderMode.PERSONAL)"Личные чаты Telegram" else "Чаты"),AmenShortcut("Правила ответов","Автоматизация","Правила ответов"),AmenShortcut("Обучение ИИ","Стиль и примеры","Обучение"),AmenShortcut("База знаний","Память владельца","База знаний")),compact=true,nav=nav)
- LinkTile("Личный аккаунт",if(account.phase=="ready")account.account.ifBlank{"Подключён"} else "Не подключён · Настроить Telegram"){nav("Личный аккаунт")}
+ LinkTile("Личный аккаунт",if(account.phase=="ready")account.account.ifBlank{"Подключён"} else "Не подключён · Настроить Telegram"){nav("Подключение Telegram")}
+ LinkTile("Локальные и онлайн-модели","Каталог · скачивание · установка"){nav("Модели")}
  TextButton(onClick={showMore=!showMore},modifier=Modifier.fillMaxWidth()){Text(if(showMore)"Скрыть дополнительные инструменты" else "Все инструменты");Icon(if(showMore)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
  if(showMore)AmenShortcuts(listOf(AmenShortcut("Модели",ModelPolicy.provider(s),"Модели"),AmenShortcut("Поручения","Задания и сроки","Поручения"),AmenShortcut("Ресурсы","ОЗУ и батарея","Ресурсы"),AmenShortcut("История","Журнал событий","История"),AmenShortcut("Статистика ИИ","Задержка и токены","Статистика ИИ"),AmenShortcut("Черновики","Редактор ответов","Черновики")),nav=nav)
  }
@@ -796,66 +811,114 @@ class MainActivity:ComponentActivity(){
  Text("Фоновая служба запускается вручную, показывает постоянное уведомление и имеет кнопку остановки. Android может завершить процесс. Автозапуска после перезагрузки пока нет.")
  }
  "Модели"->ScreenContent {
- AmenSection("Модели","Локальные и облачные модели")
- val providers=listOf("OpenAI","Groq","Grok / xAI","DeepSeek","Gemini","Свой сервер","Локальная модель")
  var p by remember{mutableStateOf(ModelPolicy.provider(s))}
  var mode by remember{mutableStateOf(ModelPolicy.mode(s))}
- Text("Режим работы",fontWeight=FontWeight.Bold)
- ModelMode.entries.forEach{item->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){RadioButton(mode==item,onClick={if(!busy){mode=item;s.put("model_mode",item.name);p=ModelPolicy.provider(s)}});Text(item.label)}}
- Text("Локальный режим запрещает облачные запросы. Бесплатный онлайн — только для моделей с твоим подтверждением тарифа; провайдер может изменить условия.")
- // Refresh the provider after import or download.
- LaunchedEffect(revision){p=ModelPolicy.provider(s)}
- providers.filter{mode!=ModelMode.LOCAL||it=="Локальная модель"}.forEach{item->Row(Modifier.fillMaxWidth().clickable(enabled=!busy){p=item;s.put("provider",item)},verticalAlignment=Alignment.CenterVertically){RadioButton(p==item,onClick={p=item;s.put("provider",item)},enabled=!busy);Text(item)}}
- Tile("Активная модель",ModelPolicy.provider(s)+" · "+s.get("model_"+ModelPolicy.provider(s)).ifBlank{"Не выбрана"})
- key(p){
- if(p=="Локальная модель"){
+ var showLocal by rememberSaveable{mutableStateOf(true)}
+ var advanced by rememberSaveable{mutableStateOf(false)}
+ var format by rememberSaveable{mutableStateOf("Все")}
  var url by remember{mutableStateOf("")}
  var checksum by remember{mutableStateOf("")}
  var deleteCandidate by remember{mutableStateOf<File?>(null)}
- Text("Форматы .task (MediaPipe) и .gguf (llama.cpp, ARM64).")
- Tile("Движок GGUF",if(GgufEngine.available)"Нативная библиотека обнаружена; требуется тест модели" else "Не включён в эту сборку. GGUF можно импортировать, но генерация недоступна.")
+ val installed=remember(revision){ModelFiles.list(this@MainActivity)}
+ val currentModel=s.get("model_"+ModelPolicy.provider(s))
+ LaunchedEffect(revision){p=ModelPolicy.provider(s);mode=ModelPolicy.mode(s)}
+ fun activateLocal(file:File){
+  if(file.extension.equals("gguf",true)&&!GgufEngine.available){status="Нужна полная сборка с GGUF";return}
+  s.put("provider","Локальная модель");s.put("model_Локальная модель",file.name);p="Локальная модель";revision++;status="Выбрана: "+file.name
+ }
+ fun download(source:String,hash:String,label:String){
+  if(busy||source.isBlank())return
+  busy=true;status="";transfer="Подключение…";transferFraction=null;downloadingModel=label
+  val task=scope.launch(start=CoroutineStart.LAZY){
+   val job=coroutineContext[Job]
+   try{
+    val file=withContext(Dispatchers.IO){
+     var last=0L
+     ModelFiles.download(this@MainActivity,source,hash,s.secret("hf")){n,total->
+      if(n-last>=1024*1024||n==total){last=n;scope.launch{
+       if(downloadJob==job){transfer=if(total>0)(n*100/total).toString()+"% · "+(n/1048576)+" / "+(total/1048576)+" МБ" else (n/1048576).toString()+" МБ";transferFraction=if(total>0)(n.toDouble()/total).toFloat().coerceIn(0f,1f) else null}
+      }}
+     }
+    }
+    if(file.extension.equals("gguf",true)&&!GgufEngine.available){revision++;status="Файл сохранён. Для запуска нужна полная сборка."}
+    else{activateLocal(file);status="Скачана и выбрана: "+file.name}
+   }catch(e:CancellationException){status="Загрузка отменена";throw e}
+   catch(e:Exception){status="Ошибка загрузки: "+(e.message?.take(160)?:"неизвестно")}
+   finally{busy=false;transfer="";transferFraction=null;downloadingModel="";downloadJob=null}
+  }
+  downloadJob=task;task.start()
+ }
+
+ Surface(color=panel,shape=RoundedCornerShape(18.dp),border=BorderStroke(1.dp,cyan.copy(alpha=.30f)),modifier=Modifier.fillMaxWidth()){
+ Row(Modifier.background(Brush.horizontalGradient(listOf(Color(0xFF122C40),Color(0xFF251E45)))).padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+ Icon(Icons.Outlined.Memory,contentDescription=null,tint=cyan,modifier=Modifier.size(32.dp))
+ Column(Modifier.weight(1f)){Text("Активная модель",fontSize=12.sp,color=AmenMuted);Text(currentModel.ifBlank{"Не выбрана"},fontWeight=FontWeight.Bold,fontSize=14.sp,maxLines=2,overflow=TextOverflow.Ellipsis);Text(ModelPolicy.provider(s),color=cyan,fontSize=12.sp)}
+ }}
+ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+  FilterChip(showLocal,{showLocal=true},label={Text("Локальные ИИ")},modifier=Modifier.weight(1f))
+  FilterChip(!showLocal,{showLocal=false},label={Text("Онлайн ИИ")},modifier=Modifier.weight(1f))
+ }
+ if(showLocal)ScreenContent {
+  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Установленные · "+installed.size,fontSize=14.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));Text(formatMb(ModelFiles.directory(this@MainActivity).usableSpace)+" свободно",fontSize=11.sp,color=AmenMuted)}
+  installed.forEach{file->
+   val active=ModelPolicy.provider(s)=="Локальная модель"&&s.get("model_Локальная модель")==file.name
+   LinkTile(ModelCatalog.entries.firstOrNull{it.file==file.name}?.title?:file.name,formatMb(file.length())+if(active)" · Активна" else " · Нажми для выбора"){if(!busy)activateLocal(file)}
+   TextButton(onClick={deleteCandidate=file},enabled=!busy){Text("Удалить",fontSize=12.sp)}
+  }
+  Text("Каталог локальных моделей",fontSize=17.sp,fontWeight=FontWeight.Bold)
+  Text("Выбери модель и скачай прямо в приложение.",fontSize=12.sp,color=AmenMuted,lineHeight=16.sp)
+  FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("Все",".task","GGUF").forEach{item->FilterChip(format==item,{format=item},label={Text(item,fontSize=12.sp)})}}
+  val entries=ModelCatalog.entries.filter{entry->format=="Все"||(format==".task"&&entry.file.endsWith(".task"))||(format=="GGUF"&&entry.file.endsWith(".gguf"))}.sortedBy{if(it.file.endsWith(".gguf")&&!GgufEngine.available)1 else 0}
+  entries.forEach{entry->
+   val file=installed.firstOrNull{it.name==entry.file}
+   val compatible=!entry.file.endsWith(".gguf")||GgufEngine.available
+   val active=file!=null&&ModelPolicy.provider(s)=="Локальная модель"&&s.get("model_Локальная модель")==file.name
+   val loading=downloadJob!=null&&downloadingModel==entry.title
+   Surface(color=panel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(active)AmenGreen.copy(alpha=.6f) else AmenBorder),modifier=Modifier.fillMaxWidth()){
+    Column(Modifier.background(Brush.horizontalGradient(listOf(violet.copy(alpha=.07f),Color.Transparent))).padding(11.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
+      Box(Modifier.size(37.dp).background(Color(0xFF29284B),RoundedCornerShape(10.dp)),contentAlignment=Alignment.Center){Icon(Icons.Outlined.Memory,contentDescription=null,tint=if(active)AmenGreen else cyan,modifier=Modifier.size(22.dp))}
+      Column(Modifier.weight(1f)){Text(entry.title,fontSize=14.sp,fontWeight=FontWeight.Bold,lineHeight=18.sp);Text(entry.size+" · "+if(entry.file.endsWith(".gguf"))"GGUF" else "MediaPipe",fontSize=11.sp,color=AmenMuted)}
+     }
+     Text(entry.notes,fontSize=12.sp,color=AmenMuted,lineHeight=16.sp)
+     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+      TextButton(onClick={runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(entry.page)))}.onFailure{status="Не удалось открыть страницу модели"}},contentPadding=PaddingValues(horizontal=4.dp)){Text("Лицензия",fontSize=12.sp)}
+      Spacer(Modifier.weight(1f))
+      Button(enabled=!busy&&compatible&&!active,onClick={if(file!=null)activateLocal(file) else download(entry.download,"",entry.title)},contentPadding=PaddingValues(horizontal=12.dp,vertical=6.dp)){
+       Text(when{loading->"Загрузка…";!compatible->"Нужна Full";active->"Активна";file!=null->"Выбрать";else->"Скачать"},fontSize=12.sp)
+      }
+     }
+    }
+   }
+  }
+  if(!GgufEngine.available)Tile("GGUF","Для запуска GGUF установи полную сборку. Модели .task доступны в обычной версии.")
+  TextButton(onClick={advanced=!advanced},modifier=Modifier.fillMaxWidth()){Text(if(advanced)"Скрыть настройки" else "Импорт и настройки");Icon(if(advanced)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
+  if(advanced){
+   Text("Модели Gemma требуют принятия лицензии Hugging Face и токена чтения.",fontSize=12.sp,color=AmenMuted)
+   SecretField("Hugging Face read token",s,"hf")
+ Action("Импортировать модель с телефона",!busy){picker.launch(arrayOf("*/*"))}
+ OutlinedTextField(url,{url=it},label={Text("Прямая HTTPS-ссылка на .task / .gguf")},modifier=Modifier.fillMaxWidth())
+ OutlinedTextField(checksum,{checksum=it},label={Text("SHA-256 (необязательно)")},modifier=Modifier.fillMaxWidth())
+
+   Action("Скачать по ссылке",!busy&&url.isNotBlank()){download(url.trim(),checksum.trim(),"Ручная загрузка")}
  Flag("Быстрый режим","Компактный контекст и короткая инструкция",s,"fast_local",true)
  Flag("Держать модель в ОЗУ","Время зависит от профиля, температуры и энергосбережения",s,"keep_model",true)
  LinkTile("Производительность","Скорость, баланс, экономия и замер задержки"){nav("Производительность")}
  Action("Предзагрузить выбранную модель",!busy&&s.get("model_Локальная модель").isNotBlank()){val f=File(filesDir,"models/"+File(s.get("model_Локальная модель")).name);work{LocalEngine.warm(this@MainActivity,f);"Модель загружена; время удержания зависит от профиля"}}
  Action("Освободить оперативную память",!busy){work{LocalEngine.release();"Модель выгружена"}}
- Text("Каталог локальных моделей",fontWeight=FontWeight.Bold)
- Text("Модели Gemma требуют принятия лицензии Hugging Face. Открой страницу, войди, прими условия и при необходимости сохрани токен только для чтения. Можно скачать в браузере и импортировать файл.")
- SecretField("Hugging Face read token (необязательно)",s,"hf")
- ModelCatalog.entries.forEach{entry->
- Tile(entry.title,entry.size+" · "+entry.notes+(if(entry.file.endsWith(".gguf")&&!GgufEngine.available)" · движок отсутствует" else ""))
- FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
- TextButton(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(entry.page)))}){Text("Лицензия / файл")}
- TextButton(enabled=!busy,onClick={url=entry.download;checksum="";status="Модель выбрана для скачивания ниже"}){Text("Выбрать для загрузки")}
- }
- }
- Text("Установленные модели и ручная загрузка",fontWeight=FontWeight.Bold)
- Action("Импортировать модель с телефона",!busy){picker.launch(arrayOf("*/*"))}
- OutlinedTextField(url,{url=it},label={Text("Прямая HTTPS-ссылка на .task / .gguf")},modifier=Modifier.fillMaxWidth())
- OutlinedTextField(checksum,{checksum=it},label={Text("SHA-256 (необязательно)")},modifier=Modifier.fillMaxWidth())
- Action("Скачать модель",!busy&&url.isNotBlank()){
- val source=url.trim();val hash=checksum.trim();busy=true;status="";transfer="Подключение..."
- downloadJob=scope.launch{
- try{
- val file=withContext(Dispatchers.IO){
- var last=0L
- ModelFiles.download(this@MainActivity,source,hash,s.secret("hf")){n,total->
- if(n-last>=1024*1024||n==total){last=n;launch(Dispatchers.Main){transfer=if(total>0)"${n*100/total}% · ${n/1048576} МБ" else "${n/1048576} МБ"}}
- }
- }
- s.put("provider","Локальная модель");s.put("model_Локальная модель",file.name);status="Скачано: "+file.name;revision++
- }catch(e:CancellationException){status="Загрузка отменена";throw e}catch(e:Exception){status="Ошибка загрузки: "+(e.message?.take(160)?:"неизвестно")}finally{busy=false;transfer="";downloadJob=null}
- }
- }
- if(downloadJob!=null){Text(transfer);Action("Отменить загрузку"){downloadJob?.cancel()}}
- val local=remember(revision){ModelFiles.list(this@MainActivity)}
- local.forEach{file->
- LinkTile(file.name,(if(s.get("model_"+p)==file.name)"Выбрана · " else "Выбрать · ")+(file.length()/1048576)+" МБ"){if(!busy){s.put("model_"+p,file.name);revision++}}
- TextButton(onClick={deleteCandidate=file},enabled=!busy){Text("Удалить "+file.name)}
- }
- deleteCandidate?.let{file->AlertDialog(onDismissRequest={deleteCandidate=null},title={Text("Удалить модель?")},text={Text(file.name)},confirmButton={TextButton(onClick={scope.launch{val removed=withContext(Dispatchers.IO){LocalEngine.delete(file)};if(removed){if(s.get("model_"+p)==file.name)s.put("model_"+p,"");revision++}};deleteCandidate=null}){Text("Удалить")}},dismissButton={TextButton(onClick={deleteCandidate=null}){Text("Отмена")}})}
- 
- }else{
+
+  }
+ }else ScreenContent {
+  Text("Режим работы",fontSize=14.sp,fontWeight=FontWeight.Bold)
+  FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+   ModelMode.entries.forEach{item->FilterChip(mode==item,{if(!busy){mode=item;s.put("model_mode",item.name);p=ModelPolicy.provider(s)}},label={Text(when(item){ModelMode.MANUAL->"Ручной";ModelMode.LOCAL->"Локальный";ModelMode.FREE->"Бесплатный онлайн"},fontSize=12.sp)},enabled=!busy)}
+  }
+  if(mode==ModelMode.LOCAL)Tile("Только локальные","Чтобы подключить онлайн-ИИ, выбери ручной или бесплатный онлайн-режим.")
+  else {
+   val providers=listOf("OpenAI","Groq","Grok / xAI","DeepSeek","Gemini","Свой сервер")
+   FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){providers.forEach{item->FilterChip(p==item,{if(!busy){p=item;s.put("provider",item);revision++}},label={Text(item,fontSize=12.sp)},enabled=!busy)}}
+   if(p=="Локальная модель")Text("Выбери облачного провайдера.",fontSize=12.sp,color=AmenMuted)
+   else key(p){
  if(p=="Свой сервер")Field("HTTPS endpoint (OpenAI-compatible)",s,"endpoint")
  SecretField("API-ключ",s,"key_"+p)
  var items by remember{mutableStateOf(emptyList<String>())}
@@ -878,8 +941,11 @@ class MainActivity:ComponentActivity(){
  scope.launch{busy=true;status="";try{items=withContext(Dispatchers.IO){Api.models(selected,s)};status="Доступно моделей: "+items.size}catch(e:Exception){status="Не удалось получить список. Можно ввести модель вручную."}finally{busy=false}}
  }
  items.forEach{item->LinkTile(item,if(model==item)"Выбрана" else "Выбрать"){model=item;s.put("model_"+p,item)}}
+
+   }
+  }
  }
- }
+ deleteCandidate?.let{file->AlertDialog(onDismissRequest={deleteCandidate=null},title={Text("Удалить модель?")},text={Text(file.name)},confirmButton={TextButton(onClick={deleteCandidate=null;work{val removed=LocalEngine.delete(file);if(removed&&s.get("model_Локальная модель")==file.name)s.put("model_Локальная модель","");if(removed)"Модель удалена" else "Не удалось удалить модель"}}){Text("Удалить")}},dismissButton={TextButton(onClick={deleteCandidate=null}){Text("Отмена")}})}
  var prompt by remember{mutableStateOf("")}
  OutlinedTextField(prompt,{prompt=it},label={Text("Тестовый запрос (свой текст)")},modifier=Modifier.fillMaxWidth(),minLines=3)
  Text("Локальная модель обрабатывает запрос на телефоне. Онлайн-запрос передаётся выбранному API. В Business доступен шаблон или локальный ИИ по команде собеседника.")
@@ -890,7 +956,13 @@ class MainActivity:ComponentActivity(){
  Spacer(Modifier.height(12.dp))
  }
  }
- if(busy||status.isNotBlank())Box(Modifier.padding(horizontal=12.dp,vertical=4.dp)){AmenResult(status,busy){status=""}}
+ if(downloadJob!=null)Surface(color=panel,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp)){
+ Column(Modifier.padding(horizontal=12.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+ Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(downloadingModel,fontSize=13.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(transfer,fontSize=12.sp,color=AmenMuted)};TextButton(onClick={downloadJob?.cancel()}){Text("Отмена")}}
+ val fraction=transferFraction
+ if(fraction==null)LinearProgressIndicator(Modifier.fillMaxWidth(),color=cyan) else LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth(),color=cyan)
+ }}
+ else if(busy||status.isNotBlank())Box(Modifier.padding(horizontal=12.dp,vertical=4.dp)){AmenResult(status,busy){status=""}}
  if(page!="Добро пожаловать"&&!width)NavigationBar(containerColor=panel,modifier=Modifier.height(64.dp),windowInsets=WindowInsets(0,0,0,0)){
  tabs.forEachIndexed{i,t->NavigationBarItem(selected=LayoutPolicy.tab(page)==t,onClick={tabNav(t)},icon={Icon(amenIcon(t),contentDescription=null,modifier=Modifier.size(23.dp))},colors=NavigationBarItemDefaults.colors(selectedIconColor=cyan,selectedTextColor=cyan,indicatorColor=Color(0xFF25284B),unselectedIconColor=AmenMuted,unselectedTextColor=AmenMuted),label={Text(t,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)})}
  }
@@ -923,16 +995,16 @@ class MainActivity:ComponentActivity(){
  if(bitmap!=null)Image(bitmap=bitmap.asImageBitmap(),contentDescription="QR для авторизации Telegram",modifier=Modifier.sizeIn(maxWidth=270.dp,maxHeight=270.dp).aspectRatio(1f))
  else Text("Не удалось сформировать QR-код")
  }
- @Composable private fun Tile(title:String,description:String){Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,AmenBorder)){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){Text(title,fontWeight=FontWeight.SemiBold,color=Color(0xFFEFF4FF));Text(description,color=Color(0xFFB3BBD0),fontSize=13.sp)}}}
- @Composable private fun LinkTile(title:String,description:String,action:()->Unit){Card(onClick=action,colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,AmenBorder)){Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){Box(Modifier.size(42.dp).background(Color(0xFF222744),RoundedCornerShape(13.dp)),contentAlignment=Alignment.Center){Icon(amenIcon(title),contentDescription=null,tint=cyan,modifier=Modifier.size(24.dp))};Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.SemiBold);Text(description,fontSize=13.sp,color=AmenMuted)};Icon(Icons.Outlined.ChevronRight,contentDescription=null,tint=cyan)}}}
+ @Composable private fun Tile(title:String,description:String){Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,AmenBorder)){Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){Text(title,fontSize=14.sp,lineHeight=18.sp,fontWeight=FontWeight.SemiBold,color=Color(0xFFEFF4FF));Text(description,color=Color(0xFFB3BBD0),fontSize=12.sp,lineHeight=17.sp)}}}
+ @Composable private fun LinkTile(title:String,description:String,action:()->Unit){Card(onClick=action,colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,AmenBorder)){Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){Box(Modifier.size(36.dp).background(Color(0xFF222744),RoundedCornerShape(13.dp)),contentAlignment=Alignment.Center){Icon(amenIcon(title),contentDescription=null,tint=cyan,modifier=Modifier.size(24.dp))};Column(Modifier.weight(1f)){Text(title,fontSize=14.sp,lineHeight=18.sp,fontWeight=FontWeight.SemiBold);Text(description,fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)};Icon(Icons.Outlined.ChevronRight,contentDescription=null,tint=cyan)}}}
  @Composable private fun Action(title:String,enabled:Boolean=true,onClick:()->Unit){AmenGradientButton(title,enabled,onClick)}
  @Composable private fun Field(label:String,s:Store,k:String,d:String="",minLines:Int=1){var value by remember(k){mutableStateOf(s.get(k,d))};OutlinedTextField(value,{value=it;s.put(k,it)},label={Text(label)},minLines=minLines,modifier=Modifier.fillMaxWidth())}
  @Composable private fun SecretField(label:String,s:Store,k:String){var value by remember(k){mutableStateOf(runCatching{s.secret(k)}.getOrDefault(""))};var note by remember{mutableStateOf("")};OutlinedTextField(value,{value=it},label={Text(label)},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth());TextButton(onClick={note=runCatching{s.saveSecret(k,value.trim());"Сохранено в Android Keystore"}.getOrElse{"Не удалось сохранить ключ"}}){Text("Сохранить ключ")};if(note.isNotEmpty())Text(note)}
  @Composable private fun ChatToggle(title:String,desc:String,on:Boolean,avatar:Boolean=false,group:Boolean=false,enabled:Boolean=true,photoOwner:Long=0,photoId:Int=0,change:(Boolean)->Unit){
  Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,AmenBorder)){
- Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+ Row(Modifier.padding(9.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
  if(avatar)AmenAvatar(title,group,photoOwner,photoId) else Icon(amenIcon(title),contentDescription=null,tint=violet,modifier=Modifier.size(26.dp))
- Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.SemiBold);Text(desc,fontSize=12.sp,color=AmenMuted)}
+ Column(Modifier.weight(1f)){Text(title,fontSize=14.sp,lineHeight=18.sp,fontWeight=FontWeight.SemiBold);Text(desc,fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)}
  Switch(on,change,enabled=enabled,colors=SwitchDefaults.colors(checkedTrackColor=Color(0xFF08AEE8),checkedThumbColor=Color.White))
  }
  }
