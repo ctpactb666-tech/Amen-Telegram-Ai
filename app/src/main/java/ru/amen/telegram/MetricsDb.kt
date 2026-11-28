@@ -24,7 +24,7 @@ object UsageMath {
         return (input*inputRate/1_000_000.0+output*outputRate/1_000_000.0).takeIf{it.isFinite()}
     }
 }
-class MetricsDb private constructor(context:Context):SQLiteOpenHelper(context,"amen_metrics.db",1){
+class MetricsDb private constructor(context:Context):SQLiteOpenHelper(context,"amen_metrics.db",null,1){
     override fun onCreate(db:SQLiteDatabase){
         db.execSQL("CREATE TABLE usage(id INTEGER PRIMARY KEY,time INTEGER NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,success INTEGER NOT NULL,ms INTEGER NOT NULL,input_tokens INTEGER,output_tokens INTEGER,usd REAL)")
         db.execSQL("CREATE INDEX usage_time ON usage(time)")
