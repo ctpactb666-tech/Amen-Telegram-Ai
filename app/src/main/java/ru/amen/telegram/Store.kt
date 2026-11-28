@@ -15,6 +15,13 @@ class Store(context: Context) {
  fun get(k:String,d:String="")=prefs.getString(k,d)?:d
  fun put(k:String,v:String){prefs.edit().putString(k,v).apply()}
  fun putDurable(k:String,v:String){check(prefs.edit().putString(k,v).commit()){"Не удалось сохранить состояние"}}
+ fun saveSchedule(enabled:Boolean,from:String?,to:String?)=synchronized(lock){
+ val edit=prefs.edit().putBoolean("activity_schedule",enabled)
+ if(from!=null&&to!=null)edit.putString("activity_from",from).putString("activity_to",to)
+ check(edit.commit()){"Не удалось сохранить расписание"}
+ }
+ data class Schedule(val enabled:Boolean,val from:String,val to:String,val pause:Long)
+ fun schedule()=synchronized(lock){Schedule(flag("activity_schedule"),get("activity_from","09:00"),get("activity_to","23:00"),get("activity_pause_until").toLongOrNull()?:0L)}
  fun flag(k:String,d:Boolean=false)=prefs.getBoolean(k,d)
  fun setFlag(k:String,v:Boolean){prefs.edit().putBoolean(k,v).apply()}
  private fun key():SecretKey=synchronized(lock){

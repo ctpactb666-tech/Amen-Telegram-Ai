@@ -269,3 +269,24 @@ internal data class AmenShortcut(val title:String,val detail:String,val target:S
 @Composable internal fun AmenSearch(query:String,change:(String)->Unit){
  OutlinedTextField(query,change,modifier=Modifier.fillMaxWidth(),singleLine=true,shape=RoundedCornerShape(18.dp),placeholder={Text("Поиск по названию или ID",fontSize=13.sp)},leadingIcon={Icon(Icons.Outlined.Search,null,tint=AmenMuted)},trailingIcon={if(query.isNotEmpty())IconButton(onClick={change("")}){Icon(Icons.Outlined.Close,"Очистить поиск",tint=AmenMuted)}},colors=OutlinedTextFieldDefaults.colors(unfocusedContainerColor=AmenPanel,focusedContainerColor=AmenPanel,unfocusedBorderColor=AmenBorder))
 }
+
+@Composable internal fun AmenCheckRow(item:ReadinessItem,onClick:()->Unit){
+ val tone=if(item.ok)AmenGreen else AmenViolet
+ Surface(onClick=onClick,enabled=item.destination!=null,color=AmenPanel,shape=RoundedCornerShape(15.dp),border=BorderStroke(1.dp,AmenBorder),modifier=Modifier.fillMaxWidth()){
+ Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+ Icon(if(item.ok)Icons.Outlined.CheckCircle else Icons.Outlined.Info,contentDescription=if(item.ok)"Условие выполнено" else "Требуется проверка",tint=tone,modifier=Modifier.size(25.dp))
+ Column(Modifier.weight(1f)){Text(item.title,fontWeight=FontWeight.SemiBold,fontSize=14.sp);Text(item.detail,fontSize=12.sp,color=AmenMuted)}
+ if(item.destination!=null)Icon(Icons.Outlined.ChevronRight,null,tint=AmenMuted)
+ }
+ }
+}
+@Composable internal fun AmenAuthProgress(phase:String){
+ val current=when(phase){"phone","code","password","qr"->1;"identifying"->2;"ready"->3;else->0}
+ val labels=listOf("API","Вход","Проверка","Готово")
+ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+ labels.forEachIndexed{i,label->Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)){
+ Box(Modifier.fillMaxWidth().height(4.dp).background(if(i<=current)Brush.horizontalGradient(listOf(AmenBlue,AmenViolet)) else Brush.horizontalGradient(listOf(AmenBorder,AmenBorder)),RoundedCornerShape(4.dp)))
+ Text(label,fontSize=11.sp,color=if(i<=current)AmenWhite else AmenMuted)
+ }}
+ }
+}

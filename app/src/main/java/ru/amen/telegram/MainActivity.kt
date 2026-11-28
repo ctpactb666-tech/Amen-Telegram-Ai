@@ -190,14 +190,18 @@ class MainActivity:ComponentActivity(){
  var confirmLogout by remember{mutableStateOf(false)}
  Text("Используй только собственные API ID и API Hash из my.telegram.org. Не передавай их другим.")
  val editable=account.phase in listOf("idle","unavailable")
+ AmenAuthProgress(account.phase)
+ val savedCredentials=remember(revision,account.phase){(s.get("td_api_id").toIntOrNull()?:0)>0&&runCatching{s.secret("td_api_hash").matches(Regex("[a-fA-F0-9]{32}"))}.getOrDefault(false)}
  OutlinedTextField(apiId,{apiId=it.filter{c->c.isDigit()}},enabled=editable,label={Text("API ID")},modifier=Modifier.fillMaxWidth(),singleLine=true)
  OutlinedTextField(hash,{hash=it},enabled=editable,label={Text("API Hash (32 символа)")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth(),singleLine=true)
  Action("Сохранить API-данные",editable&&apiId.toIntOrNull()?.let{it>0}==true&&(hash.matches(Regex("[a-fA-F0-9]{32}"))||(hash.isBlank()&&runCatching{s.secret("td_api_hash").isNotBlank()}.getOrDefault(false)))){
- try{if(hash.isNotBlank())s.saveSecret("td_api_hash",hash);s.put("td_api_id",apiId);hash="";status="API-данные сохранены"}catch(e:Exception){status="Ошибка сохранения"}
+ try{if(hash.isNotBlank())s.saveSecret("td_api_hash",hash);s.put("td_api_id",apiId);hash="";revision++;status="API-данные сохранены"}catch(e:Exception){status="Ошибка сохранения"}
  }
  Tile("TDLib",if(PersonalAccount.available)"Нативная библиотека обнаружена" else "Нативная библиотека отсутствует: вход недоступен в этой сборке.")
+ if(!savedCredentials)Text("Сначала сохрани собственные API ID и API Hash.",color=AmenMuted,fontSize=12.sp)
+ if(editable)TextButton(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://my.telegram.org")))}){Text("Открыть my.telegram.org")}
  Tile("Статус",account.detail.ifBlank{"Не подключён"}+(if(account.account.isNotBlank())" · "+account.account else ""))
- Action("Подключить личный аккаунт",editable&&PersonalAccount.available){PersonalAccount.start(this@MainActivity,s)}
+ Action("Подключить личный аккаунт",editable&&PersonalAccount.available&&savedCredentials){PersonalAccount.start(this@MainActivity,s)}
  when(account.phase){
  "phone"->{
  if(loginPreference=="qr")Action("Запросить QR-код"){PersonalAccount.qr()}
@@ -382,8 +386,7 @@ class MainActivity:ComponentActivity(){
  val valid=ActivityWindow.parse(from)!=null&&ActivityWindow.parse(to)!=null&&from!=to
  Action("Сохранить расписание",valid||!scheduled){
  runCatching{
- if(valid){s.putDurable("activity_from",from);s.putDurable("activity_to",to)}
- s.setFlag("activity_schedule",scheduled);revision++
+ s.saveSchedule(scheduled,from.takeIf{valid},to.takeIf{valid});revision++
  }.onSuccess{status="Расписание сохранено"}.onFailure{status="Ошибка сохранения"}
  }
  Text("Местное время телефона. Интервал 22:00–07:00 проходит через полночь. Одинаковое начало и окончание запрещено. Вне интервала сообщения не отправляются, пропущенные события не переотправляются.",color=AmenMuted,fontSize=12.sp)
@@ -694,6 +697,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Правила ответов","Настройка автоматизации"){nav("Правила ответов")}
  LinkTile("История","Журнал событий"){nav("История")}
  LinkTile("База знаний","Локальная память"){nav("База знаний")}
+ LinkTile("Диагностика","Проверить готовность помощника"){nav("Диагностика")}
  }
  "Поручения"->{
  AmenSection("Поручения","Задания, сроки и черновики")
@@ -756,6 +760,20 @@ class MainActivity:ComponentActivity(){
  }
  deleting?.let{t->AlertDialog(onDismissRequest={deleting=null},title={Text("Удалить поручение?")},text={Text(t.title)},confirmButton={TextButton(onClick={deleting=null;change{tasks.delete(t)}}){Text("Удалить")}},dismissButton={TextButton(onClick={deleting=null}){Text("Отмена")}})}
  }
+ "Диагностика"->{
+ AmenSection("Диагностика","Проверка готовности помощника")
+ var refresh by remember{mutableIntStateOf(0)}
+ var checks by remember{mutableStateOf(emptyList<ReadinessItem>())}
+ val currentAccount by PersonalAccount.state.collectAsState()
+ LaunchedEffect(refresh,currentAccount.phase,running){checks=withContext(Dispatchers.IO){Readiness.inspect(applicationContext,s)}}
+ if(checks.isEmpty())LinearProgressIndicator(Modifier.fillMaxWidth())
+ else{
+ Tile("Проверки конфигурации",checks.count{it.ok}.toString()+" из "+checks.size+" условий выполнено. Это не результат интеграционного теста.")
+ checks.forEach{item->AmenCheckRow(item){item.destination?.let{nav(it)}}}
+ }
+ Action("Проверить заново"){refresh++}
+ Text("Без отправки сообщений, запросов к ИИ и раскрытия ключей. Доступность файлов не подтверждает работоспособность нативных библиотек.",color=AmenMuted,fontSize=12.sp)
+ }
  "Настройки"->{
  AmenSection("Настройки","Внешний вид и работа помощника")
  Flag("Анимации интерфейса","Свечение кольца и мягкие переходы",s,"ui_motion",true)
@@ -765,6 +783,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Подключение Telegram","Авторизация и бот"){nav("Подключение Telegram")}
  LinkTile("Правила ответов","Управление автоматизацией"){nav("Правила ответов")}
  LinkTile("Режим активности","Расписание и временная пауза"){nav("Режим активности")}
+ LinkTile("Диагностика","Проверка подключения и готовности"){nav("Диагностика")}
  LinkTile("Фоновый режим","Системные настройки Android"){
  startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))
  }

@@ -1,0 +1,29 @@
+package ru.amen.telegram
+import android.content.Context
+import java.io.File
+data class ReadinessItem(val title:String,val detail:String,val ok:Boolean,val destination:String?=null)
+object Readiness{
+ fun inspect(context:Context,s:Store):List<ReadinessItem>{
+  val personal=SenderPolicy.mode(s)==SenderMode.PERSONAL
+  val native=PersonalAccount.available
+  val phase=PersonalAccount.state.value.phase
+  val credentials=(s.get("td_api_id").toIntOrNull()?:0)>0&&runCatching{s.secret("td_api_hash").matches(Regex("[a-fA-F0-9]{32}"))}.getOrDefault(false)
+  val token=runCatching{s.secret("bot").isNotBlank()}.getOrDefault(false)
+  val provider=ModelPolicy.provider(s)
+  val selected=s.get("model_Локальная модель")
+  val file=File(ModelFiles.directory(context),File(selected).name)
+  val valid=selected.isNotBlank()&&file.isFile&&runCatching{ModelFiles.validate(file,file.name);true}.getOrDefault(false)
+  val engineReady=valid&&(!file.extension.equals("gguf",true)||GgufEngine.available)
+  val lists=PersonalDirectory.state.value
+  val permitted=if(personal)lists.owner>0&&(lists.contacts.any{PersonalPermissions.enabled(s,lists.owner,"contact",it.id)}||lists.chats.any{p->PersonalPermissions.enabled(s,lists.owner,p.kind,p.id)&&(p.kind!="group"||p.forum==false||p.forum==true&&lists.topics.any{it.chat==p.id&&!it.closed&&!it.hidden&&PersonalPermissions.enabled(s,lists.owner,"group",p.id,it.id)})}) else runCatching{if(!token)false else ChatDirectory(s,s.secret("bot")).let{d->val entries=d.all();entries.any{p->p.topic==0L&&d.enabled(p)&&(!p.group||!p.forum||entries.any{it.id==p.id&&it.topic>0&&d.enabled(it)})}}}.getOrDefault(false)
+  val transport=if(personal)native&&credentials&&phase=="ready"&&s.flag("personal_transport") else token
+  return listOf(
+   ReadinessItem("Способ подключения",if(personal)"Личный аккаунт TDLib" else "Telegram Business / обычный бот",true,"Отправитель"),
+   ReadinessItem("Авторизация",if(personal)when{!native->"TDLib не включён в сборку";!credentials->"Нужны API ID и API Hash";phase!="ready"->"Сессия не подтверждена";!s.flag("personal_transport")->"Личный транспорт отключён";else->"Сессия подтверждена"} else if(token)"Токен сохранён; доступ к Telegram ещё нужно проверить" else "Нет токена",if(personal)transport else false,"Подключение Telegram"),
+   ReadinessItem("Разрешения",if(permitted)"Есть явно разрешённые чаты" else "Нет доступных разрешённых чатов",permitted,if(personal)"Личные чаты Telegram" else "Чаты"),
+   ReadinessItem("Автоматическая отправка",if(s.flag("auto_send"))"Общий переключатель включён" else "Выключена",s.flag("auto_send"),"Правила ответов"),
+   ReadinessItem("Расписание",if(ActivityGate.allowed(s))"Отправка разрешена по времени" else "Пауза или закрытое окно",ActivityGate.allowed(s),"Режим активности"),
+   ReadinessItem("Локальная модель",if(provider!="Локальная модель")"Выбран онлайн-провайдер; локальная генерация автоответов недоступна" else if(!valid)"Модель не выбрана или файл недействителен" else if(!engineReady)"Нет GGUF-движка" else "Файл доступен; требуется пробная генерация",provider=="Локальная модель"&&engineReady,"Модели"),
+   ReadinessItem("Фоновая служба",if(AssistantService.running)"Запущена" else "Остановлена",AssistantService.running,"Главная"))
+ }
+}
