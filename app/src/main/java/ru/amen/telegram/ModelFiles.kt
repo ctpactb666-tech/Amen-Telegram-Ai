@@ -17,6 +17,7 @@ object ModelFiles {
     fun list(context: Context)=directory(context).listFiles()?.filter{it.isFile&&supported(it.name)}?.sortedBy{it.name}?:emptyList()
     suspend fun download(context:Context,source:String,sha256:String,hfToken:String="",progress:(Long,Long)->Unit):File{
         val u=URL(source)
+        require(hfToken.isBlank()||hfToken.matches(Regex("hf_[A-Za-z0-9]+"))){"Неверный формат HF-токена. Нужен токен чтения Hugging Face."}
         require(u.protocol=="https"&&u.userInfo==null){"Нужна HTTPS-ссылка"}
         val name=File(u.path).name
         require(supported(name)&&name.length<=180){"Ссылка должна вести на .task или .gguf"}
@@ -40,7 +41,20 @@ object ModelFiles {
                     next=URL(next,location);c.disconnect();connection=null
                     redirects++;check(redirects<=5){"Слишком много перенаправлений"};continue
                 }
-                check(c.responseCode==200){if(c.responseCode==401||c.responseCode==403)"Доступ закрыт. Прими лицензию модели и проверь HF-токен." else "HTTP "+c.responseCode}
+                val code=c.responseCode
+                if(code!=200){
+                    val hf=next.host.equals("huggingface.co",true)
+                    val gated=hf&&c.getHeaderField("X-Error-Code").equals("GatedRepo",true)
+                    error(when{
+                        gated->"HTTP "+code+": прими условия модели на Hugging Face и сохрани токен чтения."
+                        hf&&code==401->"HTTP 401: Hugging Face требует вход или действительный HF-токен."
+                        hf&&code==403->"HTTP 403: проверь разрешения токена и доступ к модели."
+                        code==403&&!hf->"HTTP 403: файловый сервер отклонил загрузку. Проверь сеть/VPN."
+                        code==404->"HTTP 404: файл модели не найден."
+                        code==429->"HTTP 429: сервер ограничил загрузки. Повтори позже."
+                        else->"HTTP "+code+": не удалось скачать файл модели."
+                    })
+                }
                 break
             }
             val c=checkNotNull(connection)
