@@ -110,7 +110,7 @@ class MainActivity:ComponentActivity(){
  }
  "Главная"->{
  Tile("Твой персональный помощник","Режим: "+if(running)"фоновая служба запущена" else "остановлен")
- Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Box(Modifier.weight(1f)){Tile("Чаты",s.chats().size.toString()+" разрешено")};Box(Modifier.weight(1f)){Tile("Модель",s.get("provider","OpenAI"))}}
+ Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Box(Modifier.weight(1f)){Tile("Чаты","Выбрать разрешения")};Box(Modifier.weight(1f)){Tile("Модель",s.get("provider","OpenAI"))}}
  Box(Modifier.fillMaxWidth().height(170.dp).background(Brush.radialGradient(listOf(Color(0xFF34306A),bg)),RoundedCornerShape(28.dp)),contentAlignment=Alignment.Center){
  Button(onClick={
  if(running){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
@@ -127,20 +127,53 @@ class MainActivity:ComponentActivity(){
  LinkTile("База знаний","Память владельца"){nav("База знаний")}
  }
  "Чаты"->{
- Text("Разрешённые личные чаты",fontSize=18.sp,fontWeight=FontWeight.Bold)
- Text("По одному числовому ID в строке. ID входящих личных чатов отображаются в журнале. По умолчанию никому не отвечаем.")
- Field("ID чатов",s,"chats",minLines=4)
- Tile("Группы и топики","Будут доступны после подключения MTProto. Business API не даёт отправлять от личного аккаунта в группах.")
+ val token=runCatching{s.secret("bot")}.getOrDefault("")
+ if(token.isBlank())Tile("Telegram не подключён","Добавь токен бота в настройках.")
+ else{
+ val directory=remember(token){ChatDirectory(s,token)}
+ var query by remember{mutableStateOf("")}
+ var selectedTab by remember{mutableIntStateOf(0)}
+ val entries=remember(revision,token){directory.all()}
+ Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+ FilterChip(selected=selectedTab==0,onClick={selectedTab=0},label={Text("Личные")})
+ FilterChip(selected=selectedTab==1,onClick={selectedTab=1},label={Text("Группы")})
+ }
+ OutlinedTextField(query,{query=it},label={Text("Имя, группа или ID")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+ Text("Никому не отвечаем без явного разрешения.",color=violet)
+ if(selectedTab==0){
+ Text("Здесь появляются собеседники из доступных боту Business-чатов. Полный список контактов Telegram пока недоступен.")
+ val people=entries.filter{!it.group&&(it.label.contains(query,true)||it.id.toString().contains(query))}
+ if(people.isEmpty())Tile("Пока нет собеседников","Запусти службу, получи новое сообщение в подключённом Business-чате.")
+ people.forEach{c->ChatToggle(c.label,c.id.toString(),directory.enabled(c)){directory.set(c,it);revision++}}
+ if(s.chats().isNotEmpty())Tile("Старые разрешения","После обновления выбери собеседников заново. Старые ID не включают ответы автоматически.")
+ }else{
+ Text("Добавь бота в группу. Он появится здесь после события участия или сообщения. Для обычных сообщений может потребоваться отключить privacy mode бота через BotFather.")
+ Text("Приветствия отправляются от имени обычного бота. Личный аккаунт и его список групп пока не подключены.")
+ val groups=entries.filter{it.group&&it.topic==0L&&(it.label.contains(query,true)||it.id.toString().contains(query))}
+ if(groups.isEmpty())Tile("Пока нет групп","Добавь бота в нужную группу и запусти службу.")
+ groups.forEach{g->
+ ChatToggle(g.label,g.id.toString(),directory.enabled(g)){directory.set(g,it);revision++}
+ if(g.forum){
+ Text("Топики (требуется отдельное разрешение)",color=violet)
+ val topics=entries.filter{it.group&&it.id==g.id&&it.topic>0}.sortedBy{it.topic}
+ if(topics.isEmpty())Text("Топики появятся при получении новых событий.")
+ topics.forEach{t->ChatToggle(t.topicLabel.ifBlank{"Топик #"+t.topic},"ID "+t.topic+if(directory.enabled(g))"" else " · группа отключена",directory.enabled(t)){directory.set(t,it);revision++}}
+ }
+ }
+ }
+ }
  LinkTile("Журнал действий","Полученные события"){nav("История")}
  }
  "Правила ответов"->{
  Flag("Личные сообщения","Разрешённые чаты Telegram Business",s,"private_enabled")
+ Flag("Приветствия в личке","Быстрый ответ на отдельное приветствие",s,"private_greetings")
+ Flag("Приветствия в группах","От имени обычного бота, только разрешённые группы и топики",s,"group_greetings")
  Flag("Автоматическая отправка","Шаблон или локальный ИИ по запросу собеседника",s,"auto_send")
  Flag("Локальный ИИ в Business","Вместо шаблона; только явно запрошенные ответы",s,"local_ai_reply")
  Text("Команда /amen_ai объясняет условия. /amen_ai_local вопрос — запрос на обработку одного сообщения на телефоне. ИИ не получает личную базу знаний и не отправляет переписку в облако. Для работы выбери локальную модель.")
  Field("Общедоступная справка для автоответов",s,"public_facts",minLines=3)
  LinkTile("Манера общения","Адаптивный тон, конфликтные и серьёзные ситуации"){nav("Манера общения")}
- Tile("Защита от повторов","Не чаще одного ответа в 2 минуты на чат. После ручного ответа — пауза 10 минут. Устаревшие сообщения не обрабатываются.")
+ Tile("Защита от повторов","Групповые приветствия — не чаще одного в минуту на топик. В личке: шаблон 2 минуты, локальный ИИ 5 секунд. После ручного ответа — пауза 10 минут.")
  Field("Шаблон ответа",s,"template",minLines=3)
  Text("Настройки будущего группового режима (сейчас не действуют)",color=violet)
  Flag("При @упоминании","MTProto",s,"mention",true)
@@ -456,5 +489,13 @@ class MainActivity:ComponentActivity(){
  @Composable private fun Action(title:String,enabled:Boolean=true,onClick:()->Unit){Button(onClick=onClick,enabled=enabled,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(16.dp)){Text(title,fontWeight=FontWeight.SemiBold)}}
  @Composable private fun Field(label:String,s:Store,k:String,d:String="",minLines:Int=1){var value by remember(k){mutableStateOf(s.get(k,d))};OutlinedTextField(value,{value=it;s.put(k,it)},label={Text(label)},minLines=minLines,modifier=Modifier.fillMaxWidth())}
  @Composable private fun SecretField(label:String,s:Store,k:String){var value by remember(k){mutableStateOf(runCatching{s.secret(k)}.getOrDefault(""))};var note by remember{mutableStateOf("")};OutlinedTextField(value,{value=it},label={Text(label)},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth());TextButton(onClick={note=runCatching{s.saveSecret(k,value.trim());"Сохранено в Android Keystore"}.getOrElse{"Не удалось сохранить ключ"}}){Text("Сохранить ключ")};if(note.isNotEmpty())Text(note)}
+ @Composable private fun ChatToggle(title:String,desc:String,on:Boolean,change:(Boolean)->Unit){
+ Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth()){
+ Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically){
+ Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.SemiBold);Text(desc,fontSize=12.sp,color=Color(0xFFB3BBD0))}
+ Switch(on,change)
+ }
+ }
+ }
  @Composable private fun Flag(title:String,desc:String,s:Store,k:String,d:Boolean=false){var on by remember(k){mutableStateOf(s.flag(k,d))};Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.SemiBold);Text(desc,fontSize=12.sp,color=Color(0xFFB3BBD0))};Switch(on,{on=it;s.setFlag(k,it)})}}}
 }
