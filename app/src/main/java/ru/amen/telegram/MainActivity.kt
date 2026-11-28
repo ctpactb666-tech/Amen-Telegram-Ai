@@ -151,14 +151,14 @@ class MainActivity:ComponentActivity(){
  Box(Modifier.weight(1f).fillMaxWidth()){
  Column(Modifier.widthIn(max=760.dp).fillMaxWidth().align(Alignment.TopCenter).graphicsLayer{alpha=transition.value}.verticalScroll(pageScroll).padding(horizontal=if(screenWidth<360.dp)12.dp else 16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(if(page=="Главная")8.dp else 10.dp)){
  when(page){
- "Добро пожаловать"->{
- Spacer(Modifier.height(8.dp));AmenMark(Modifier.fillMaxWidth().widthIn(max=320.dp).aspectRatio(1f).align(Alignment.CenterHorizontally))
+ "Добро пожаловать"->ScreenContent {
+ Spacer(Modifier.height(8.dp));AmenMark(Modifier.widthIn(max=320.dp).fillMaxWidth().aspectRatio(1f).align(Alignment.CenterHorizontally))
  Text("Amen\nTelegram AI",fontSize=34.sp,fontWeight=FontWeight.Bold,lineHeight=36.sp,textAlign=androidx.compose.ui.text.style.TextAlign.Center,modifier=Modifier.align(Alignment.CenterHorizontally))
  Text("Твой умный помощник в Telegram",color=AmenWhite,modifier=Modifier.align(Alignment.CenterHorizontally))
  listOf("Отвечает от твоего имени","Работает в группах и личке","Адаптируется на твоих примерах","Помогает управлять сообществами").forEach{label->Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){Icon(amenIcon(label),contentDescription=null,tint=violet);Text(label,fontSize=14.sp)}}
  Action("Начать настройку"){s.setFlag("onboard",true);nav("Подключение Telegram")}
  }
- "Подключение Telegram"->{
+ "Подключение Telegram"->ScreenContent {
  TelegramMark(Modifier.size(86.dp).align(Alignment.CenterHorizontally))
  Text("Выбери способ подключения своего аккаунта",fontSize=17.sp,modifier=Modifier.align(Alignment.CenterHorizontally),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
  LinkTile("Войти по номеру телефона","Код из Telegram и пароль 2FA"){loginPreference="phone";nav("Личный аккаунт")}
@@ -167,14 +167,14 @@ class MainActivity:ComponentActivity(){
  LinkTile("От чьего имени отвечать","Личный аккаунт или обычный бот"){nav("Отправитель")}
  Tile("Безопасность","API-ключи зашифрованы Android Keystore. Личная сессия сохраняется на устройстве. Для входа нужны собственные API ID и API Hash.")
  }
- "Telegram Business"->{
+ "Telegram Business"->ScreenContent {
  AmenSection("Telegram Business","Подключение одного бота")
  SecretField("Bot Token",s,"bot")
  Action("Проверить бота",!busy){work{val bot=Api.telegram(s.secret("bot"),"getMe").getJSONObject("result");"Бот: @"+bot.optString("username")}}
  Text("В Telegram: Настройки → Telegram Business → Чат-боты. Подключи бота и разреши нужные личные чаты. Не подключай токен одновременно к другому getUpdates/webhook.")
  Action("Перейти на главную"){nav("Главная")}
  }
- "Отправитель"->{
+ "Отправитель"->ScreenContent {
  var sender by remember{mutableStateOf(SenderPolicy.mode(s))}
  Text("Личный режим никогда не переключается на Bot API автоматически. Для Business или обычного бота явно выбери второй режим. Останови службу перед изменением.")
  SenderMode.entries.forEach{item->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){RadioButton(sender==item,onClick={sender=item;s.put("sender_mode",item.name)},enabled=!running);Text(item.title)}}
@@ -182,7 +182,7 @@ class MainActivity:ComponentActivity(){
  Tile("Группы","Личный транспорт экспериментальный; обычный бот не заменяет личный режим.")
  LinkTile("Личный аккаунт","Настроить API ID / API Hash"){nav("Личный аккаунт")}
  }
- "Личный аккаунт"->{
+ "Личный аккаунт"->ScreenContent {
  val account by PersonalAccount.state.collectAsState()
  AmenSection("Личный аккаунт",if(loginPreference=="qr")"Вход через QR-код" else "Вход по номеру телефона")
  var apiId by remember{mutableStateOf(s.get("td_api_id"))}
@@ -222,7 +222,7 @@ class MainActivity:ComponentActivity(){
  if(account.phase=="ready")LinkTile("Контакты и группы","Выбор разрешённых чатов"){nav("Личные чаты Telegram")}
  Text("Вход сам по себе не включает автоматические ответы. Настрой разрешения, личный транспорт и запусти службу.")
  }
- "Главная"->{
+ "Главная"->ScreenContent {
  val account by PersonalAccount.state.collectAsState()
  val personalLists by PersonalDirectory.state.collectAsState()
  val allowedGroups=if(SenderPolicy.mode(s)==SenderMode.PERSONAL)personalLists.chats.count{it.kind=="group"&&PersonalPermissions.enabled(s,personalLists.owner,"group",it.id)} else remember(revision){runCatching{val token=s.secret("bot");if(token.isBlank())0 else ChatDirectory(s,token).let{d->d.all().count{it.group&&it.topic==0L&&d.enabled(it)}}}.getOrDefault(0)}
@@ -241,7 +241,7 @@ class MainActivity:ComponentActivity(){
  TextButton(onClick={showMore=!showMore},modifier=Modifier.fillMaxWidth()){Text(if(showMore)"Скрыть дополнительные инструменты" else "Все инструменты");Icon(if(showMore)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
  if(showMore)AmenShortcuts(listOf(AmenShortcut("Модели",ModelPolicy.provider(s),"Модели"),AmenShortcut("Поручения","Задания и сроки","Поручения"),AmenShortcut("Ресурсы","ОЗУ и батарея","Ресурсы"),AmenShortcut("История","Журнал событий","История"),AmenShortcut("Статистика ИИ","Задержка и токены","Статистика ИИ"),AmenShortcut("Черновики","Редактор ответов","Черновики")),nav=nav)
  }
- "Чаты"->{
+ "Чаты"->ScreenContent {
  AmenSection("Группы и чаты","Выбери, где разрешены ответы")
  LinkTile("Личный аккаунт Telegram","Контакты, группы, топики и фотографии"){nav("Личные чаты Telegram")}
  Text("Отдельный список Business / обычного бота",color=violet)
@@ -291,7 +291,7 @@ class MainActivity:ComponentActivity(){
  Action("+ Подключить чат или группу"){nav("Подключение Telegram")}
  LinkTile("Журнал действий","Полученные события"){nav("История")}
  }
- "Личные чаты Telegram"->{
+ "Личные чаты Telegram"->ScreenContent {
  val account by PersonalAccount.state.collectAsState()
  val lists by PersonalDirectory.state.collectAsState()
  var tab by remember{mutableIntStateOf(2)}
@@ -337,7 +337,7 @@ class MainActivity:ComponentActivity(){
  Text("Для форума разреши группу и конкретный открытый топик. Автоответы начнутся только после включения личного режима и запуска службы.")
  }
  }
- "Правила ответов"->{
+ "Правила ответов"->ScreenContent {
  AmenSection("Правила ответов","Условия, тон и автоматизация")
  Text("Расширенные триггеры · личный аккаунт",color=violet,fontWeight=FontWeight.SemiBold)
  Flag("Автоответ при обращении","Короткое уведомление от Amen AI, без анализа переписки нейросетью",s,"personal_address")
@@ -368,7 +368,7 @@ class MainActivity:ComponentActivity(){
  if(directoryState.owner>0)Field("Имя и прозвища (через запятую)",s,"aliases_"+directoryState.owner) else Tile("Имя и прозвища","Подключи личный аккаунт, чтобы настроить обращения отдельно для него.")
  Tile("Топики","Разрешение конкретного топика обязательно для форума.")
  }
- "Режим активности"->{
+ "Режим активности"->ScreenContent {
  AmenSection("Режим активности","Расписание и временная пауза")
  val now=System.currentTimeMillis()
  val until=ActivityGate.pauseUntil(s)
@@ -395,7 +395,7 @@ class MainActivity:ComponentActivity(){
  Text("Местное время телефона. Интервал 22:00–07:00 проходит через полночь. Одинаковое начало и окончание запрещено. Вне интервала сообщения не отправляются, пропущенные события не переотправляются.",color=AmenMuted,fontSize=12.sp)
  LinkTile("Правила ответов","Общий переключатель и отдельные триггеры"){nav("Правила ответов")}
  }
- "Обучение"->{
+ "Обучение"->ScreenContent {
  AmenSection("Обучение","Стиль общения и подтверждённые примеры")
  Flag("Самообучение","Подбор подтверждённых знаний и примеров",s,"learning",true)
  Flag("Изучать мои исправления","Использовать одобренные примеры ответов",s,"learn_examples",true)
@@ -417,7 +417,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Черновики ответов","Сгенерировать и исправить"){nav("Черновики")}
  Text("Адаптация через память и инструкции, без переобучения весов модели.")
  }
- "Производительность"->{
+ "Производительность"->ScreenContent {
  var profile by remember{mutableStateOf(PerformanceSettings.mode(s))}
  var measured by remember{mutableStateOf("")}
  Text("Профиль локального движка",fontWeight=FontWeight.Bold)
@@ -444,7 +444,7 @@ class MainActivity:ComponentActivity(){
  Text("Замер выполняется только при остановленной службе. Время включает генерацию, а первый запрос — загрузку модели. Это не гарантия задержки в Telegram.")
  LinkTile("Ресурсы устройства","Фактические показатели"){nav("Ресурсы")}
  }
- "Ресурсы"->{
+ "Ресурсы"->ScreenContent {
  val monitor=remember{ResourceMonitor(applicationContext)}
  var stats by remember{mutableStateOf<ResourceSnapshot?>(null)}
  var resourceError by remember{mutableStateOf(false)}
@@ -476,7 +476,7 @@ class MainActivity:ComponentActivity(){
  Text("Мощность и ток относятся ко всему телефону, а не только к Amen. Android не предоставляет обычному приложению точное измерение собственных ватт или температуры CPU.")
  Action("Открыть настройки батареи приложения"){startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))}
  }
- "Статистика ИИ"->{
+ "Статистика ИИ"->ScreenContent {
  var days by remember{mutableIntStateOf(1)}
  var total by remember{mutableStateOf<UsageTotals?>(null)}
  var rows by remember{mutableStateOf(emptyList<UsageRow>())}
@@ -503,7 +503,7 @@ class MainActivity:ComponentActivity(){
  TextButton(onClick={clear=true}){Text("Очистить статистику")}
  if(clear)AlertDialog(onDismissRequest={clear=false},title={Text("Удалить статистику запросов?")},confirmButton={TextButton(onClick={clear=false;scope.launch{withContext(Dispatchers.IO){MetricsDb.get(applicationContext).clearUsage()};refresh++}}){Text("Удалить")}},dismissButton={TextButton(onClick={clear=false}){Text("Отмена")}})
  }
- "История нагрузки"->{
+ "История нагрузки"->ScreenContent {
  var points by remember{mutableStateOf(emptyList<ResourcePoint>())}
  var refresh by remember{mutableIntStateOf(0)}
  var clear by remember{mutableStateOf(false)}
@@ -536,7 +536,7 @@ class MainActivity:ComponentActivity(){
  TextButton(onClick={clear=true}){Text("Очистить историю")}
  if(clear)AlertDialog(onDismissRequest={clear=false},title={Text("Удалить историю нагрузки?")},confirmButton={TextButton(onClick={clear=false;scope.launch{withContext(Dispatchers.IO){MetricsDb.get(applicationContext).clearResources()};refresh++}}){Text("Удалить")}},dismissButton={TextButton(onClick={clear=false}){Text("Отмена")}})
  }
- "Манера общения"->{
+ "Манера общения"->ScreenContent {
  var tone by remember{mutableStateOf(TonePolicy.selected(s))}
  Text("Основной стиль",fontWeight=FontWeight.Bold)
  ReplyTone.entries.forEach{item->
@@ -560,7 +560,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Черновики","Проверить реальную генерацию выбранной модели"){nav("Черновики")}
  Text("Распознавание по ключевым фразам не гарантирует понимание иронии или сложного контекста. Примеры на этом экране не отправляются в Telegram.")
  }
- "Контекстная память"->{
+ "Контекстная память"->ScreenContent {
  val lists by PersonalDirectory.state.collectAsState()
  var on by remember{mutableStateOf(s.flag("personal_context",false))}
  var confirm by remember{mutableStateOf(false)}
@@ -580,7 +580,7 @@ class MainActivity:ComponentActivity(){
  if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Очистить все сеансы?")},text={Text("Удаляются только временные данные помощника, не сообщения Telegram.")},confirmButton={TextButton(onClick={PersonalMemory.sessions.clear();confirm=false;revision++}){Text("Очистить")}},dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
  Text("При остановке службы, отключении аккаунта или завершении процесса контекст сбрасывается.")
  }
- "Черновики"->{
+ "Черновики"->ScreenContent {
  var question by remember{mutableStateOf("")}
  var answer by remember{mutableStateOf("")}
  Text("Используй собственный текст или данные, на обработку которых есть согласие. Черновики не отправляются в Telegram автоматически.")
@@ -602,7 +602,7 @@ class MainActivity:ComponentActivity(){
  val q=question;val a=answer;work{LearningStore(s).add(q,a);s.log("Владелец сохранил пример ответа");"Пример сохранён"}
  }
  }
- "Примеры ответов"->{
+ "Примеры ответов"->ScreenContent {
  var situation by remember{mutableStateOf("")}
  var correct by remember{mutableStateOf("")}
  var removeId by remember{mutableStateOf<String?>(null)}
@@ -637,7 +637,7 @@ class MainActivity:ComponentActivity(){
  }
  removeId?.let{id->AlertDialog(onDismissRequest={removeId=null},title={Text("Удалить пример?")},confirmButton={TextButton(onClick={removeId=null;work{LearningStore(s).remove(id);"Пример удалён"}}){Text("Удалить")}},dismissButton={TextButton(onClick={removeId=null}){Text("Отмена")}})}
  }
- "База знаний"->{
+ "База знаний"->ScreenContent {
  var tab by rememberSaveable{mutableIntStateOf(0)}
  var add by remember{mutableStateOf(false)}
  var folder by remember{mutableStateOf(KnowledgeFolder.GENERAL)}
@@ -662,7 +662,7 @@ class MainActivity:ComponentActivity(){
  }},confirmButton={TextButton(enabled=body.isNotBlank()&&body.length<=4000,onClick={runCatching{KnowledgeFolders.append(s,folder,body)}.onSuccess{body="";add=false;revision++}.onFailure{status=it.message?:"Ошибка сохранения"}}){Text("Сохранить")}},dismissButton={TextButton(onClick={add=false}){Text("Отмена")}})
  if(confirmImport)AlertDialog(onDismissRequest={confirmImport=false},title={Text("Заменить общую папку?")},text={Text("Другие папки не изменятся. Ключи и токены не импортируются.")},confirmButton={TextButton(onClick={confirmImport=false;importMemory.launch(arrayOf("text/plain"))}){Text("Заменить")}},dismissButton={TextButton(onClick={confirmImport=false}){Text("Отмена")}})
  }
- "Папка знаний"->{
+ "Папка знаний"->ScreenContent {
  val folder=runCatching{KnowledgeFolder.valueOf(knowledgeFolder)}.getOrDefault(KnowledgeFolder.GENERAL)
  var body by remember(folder){mutableStateOf(s.get(folder.key))}
  AmenSection(folder.label,"Подтверждённая информация владельца")
@@ -670,7 +670,7 @@ class MainActivity:ComponentActivity(){
  Action("Сохранить",body.length<=100000){s.put(folder.key,body);s.log("Владелец обновил знания");revision++;status="Папка сохранена"}
  Text("Используется в ручных черновиках при включённой памяти. Для облака требуется отдельное разрешение; автоответы не получают эти знания.")
  }
- "История"->{
+ "История"->ScreenContent {
  var tab by rememberSaveable{mutableIntStateOf(1)}
  var lesson by remember{mutableStateOf("")}
  var clear by remember{mutableStateOf(false)}
@@ -690,7 +690,7 @@ class MainActivity:ComponentActivity(){
  TextButton(onClick={clear=true}){Text("Очистить журнал")}
  if(clear)AlertDialog(onDismissRequest={clear=false},title={Text("Очистить журнал?")},text={Text("Знания, примеры и статистика ответов останутся.")},confirmButton={TextButton(onClick={s.put("history","[]");clear=false;revision++}){Text("Очистить")}},dismissButton={TextButton(onClick={clear=false}){Text("Отмена")}})
  }
- "Инструменты"->{
+ "Инструменты"->ScreenContent {
  LinkTile("Поручения","Задания, сроки и черновики"){nav("Поручения")}
  LinkTile("Подключение Telegram","Bot Token и способы входа"){nav("Подключение Telegram")}
  LinkTile("Модели ИИ","Подключение и загрузка"){nav("Модели")}
@@ -702,7 +702,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("База знаний","Локальная память"){nav("База знаний")}
  LinkTile("Диагностика","Проверить готовность помощника"){nav("Диагностика")}
  }
- "Поручения"->{
+ "Поручения"->ScreenContent {
  AmenSection("Поручения","Задания, сроки и черновики")
  val tasks=remember{TaskStore(applicationContext)}
  var items by remember{mutableStateOf(emptyList<AmenTask>())}
@@ -763,7 +763,7 @@ class MainActivity:ComponentActivity(){
  }
  deleting?.let{t->AlertDialog(onDismissRequest={deleting=null},title={Text("Удалить поручение?")},text={Text(t.title)},confirmButton={TextButton(onClick={deleting=null;change{tasks.delete(t)}}){Text("Удалить")}},dismissButton={TextButton(onClick={deleting=null}){Text("Отмена")}})}
  }
- "Диагностика"->{
+ "Диагностика"->ScreenContent {
  AmenSection("Диагностика","Проверка готовности помощника")
  var refresh by remember{mutableIntStateOf(0)}
  var checks by remember{mutableStateOf(emptyList<ReadinessItem>())}
@@ -779,7 +779,7 @@ class MainActivity:ComponentActivity(){
  Action("Проверить заново"){refresh++}
  Text("Без отправки сообщений, запросов к ИИ и раскрытия ключей. Доступность файлов не подтверждает работоспособность нативных библиотек.",color=AmenMuted,fontSize=12.sp)
  }
- "Настройки"->{
+ "Настройки"->ScreenContent {
  AmenSection("Настройки","Внешний вид и работа помощника")
  Flag("Анимации интерфейса","Свечение кольца и мягкие переходы",s,"ui_motion",true)
  LinkTile("Модели ИИ","OpenAI, Groq, Grok, DeepSeek, Gemini"){nav("Модели")}
@@ -795,7 +795,7 @@ class MainActivity:ComponentActivity(){
  }
  Text("Фоновая служба запускается вручную, показывает постоянное уведомление и имеет кнопку остановки. Android может завершить процесс. Автозапуска после перезагрузки пока нет.")
  }
- "Модели"->{
+ "Модели"->ScreenContent {
  AmenSection("Модели","Локальные и облачные модели")
  val providers=listOf("OpenAI","Groq","Grok / xAI","DeepSeek","Gemini","Свой сервер","Локальная модель")
  var p by remember{mutableStateOf(ModelPolicy.provider(s))}
@@ -899,6 +899,8 @@ class MainActivity:ComponentActivity(){
  }
  }
  }
+ // Non-inline composable boundaries keep each page in a separate JVM method.
+ @Composable private fun ColumnScope.ScreenContent(content:@Composable ColumnScope.()->Unit){content(this)}
  private fun formatUsd(value:Double)=String.format(java.util.Locale.US,"$%.6f",value)
  private fun formatMb(bytes:Long)=String.format(java.util.Locale.getDefault(),"%.1f МБ",bytes/1048576.0)
  private fun formatNumber(n:Double)=String.format(java.util.Locale.getDefault(),"%.1f",n)
