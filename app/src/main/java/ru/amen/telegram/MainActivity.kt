@@ -56,7 +56,8 @@ class MainActivity:ComponentActivity(){
  if(uri!=null)try{val data=contentResolver.openInputStream(uri)?.use{input->val buf=ByteArray(8192);val out=java.io.ByteArrayOutputStream();while(true){val n=input.read(buf);if(n<0)break;check(out.size()+n<=2*1024*1024);out.write(buf,0,n)};out.toString("UTF-8")}?:error("Файл недоступен");s.put("knowledge",data);s.log("Импорт базы знаний владельцем");revision++;status="База знаний импортирована"}catch(e:Exception){status="Ошибка импорта (формат TXT, максимум 2 МБ)"}
  }
 
- val notify=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){}
+ val notify=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){scope.launch(Dispatchers.IO){runCatching{TaskReminders.schedule(applicationContext)}}}
+ LaunchedEffect(Unit){withContext(Dispatchers.IO){runCatching{TaskReminders.schedule(applicationContext)}}}
  fun work(action:suspend ()->String){
  if(busy)return;busy=true;status=""
  scope.launch{
@@ -162,6 +163,7 @@ class MainActivity:ComponentActivity(){
  else{if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS);startForegroundService(Intent(this@MainActivity,AssistantService::class.java))}
  },modifier=Modifier.size(120.dp),shape=RoundedCornerShape(60.dp),colors=ButtonDefaults.buttonColors(containerColor=if(running)Color(0xFF125B58) else Color(0xFF433C8A))){Text(if(running)"Стоп" else "Запуск",color=Color.White,fontSize=18.sp)}
  }
+ LinkTile("Поручения","Задания, сроки и черновики"){nav("Поручения")}
  LinkTile("Чаты и группы","Разрешения и списки"){nav("Чаты")}
  LinkTile("Правила ответов","Условия и шаблоны"){nav("Правила ответов")}
  LinkTile("Обучение ИИ","Стиль и обратная связь"){nav("Обучение")}
@@ -495,6 +497,7 @@ class MainActivity:ComponentActivity(){
  Action("Очистить журнал"){s.put("history","[]");revision++}
  }
  "Инструменты"->{
+ LinkTile("Поручения","Задания, сроки и черновики"){nav("Поручения")}
  LinkTile("Подключение Telegram","Bot Token и способы входа"){nav("Подключение Telegram")}
  LinkTile("Модели ИИ","Подключение и загрузка"){nav("Модели")}
  LinkTile("Черновики ответов","Редактор ИИ"){nav("Черновики")}
@@ -503,6 +506,66 @@ class MainActivity:ComponentActivity(){
  LinkTile("Правила ответов","Настройка автоматизации"){nav("Правила ответов")}
  LinkTile("История","Журнал событий"){nav("История")}
  LinkTile("База знаний","Локальная память"){nav("База знаний")}
+ }
+ "Поручения"->{
+ val tasks=remember{TaskStore(applicationContext)}
+ var items by remember{mutableStateOf(emptyList<AmenTask>())}
+ var refresh by remember{mutableIntStateOf(0)}
+ var filter by remember{mutableStateOf("Активные")}
+ var editing by remember{mutableStateOf<AmenTask?>(null)}
+ var create by remember{mutableStateOf(false)}
+ var deleting by remember{mutableStateOf<AmenTask?>(null)}
+ var draftEdit by remember{mutableStateOf<AmenTask?>(null)}
+ LaunchedEffect(refresh){try{items=withContext(Dispatchers.IO){tasks.all()}}catch(e:Exception){status="Не удалось открыть поручения"}}
+ fun change(action:()->Unit){work{action();TaskReminders.schedule(applicationContext);withContext(Dispatchers.Main){refresh++};"Поручения обновлены"}}
+ Tile("Активные поручения",items.count{TaskPolicy.active(it)}.toString()+" · просрочено "+items.count{TaskPolicy.active(it)&&it.due in 1..System.currentTimeMillis()})
+ Text("Напоминания приблизительные: Android может задерживать уведомления. Поручения не отправляют сообщения и не выполняют внешние действия автоматически.")
+ if(!TaskReminders.available(applicationContext)){
+ Tile("Уведомления отключены","Разреши уведомления, иначе напоминаний не будет.")
+ Action("Настройки уведомлений"){startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,packageName))}
+ }
+ Action("Обновить напоминания",!busy){change{}}
+ Action("Новое поручение",!busy){create=true}
+ Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Активные","Все","Завершённые").forEach{f->FilterChip(filter==f,onClick={filter=f},label={Text(f)})}}
+ items.filter{when(filter){"Активные"->TaskPolicy.active(it);"Завершённые"->!TaskPolicy.active(it);else->true}}.forEach{t->
+ val deadline=if(t.due>0)TaskPolicy.formatDue(t.due) else "Без срока"
+ Tile(t.title,t.priority.label+" · "+t.status.label+" · "+deadline+"\n"+t.details)
+ if(TaskPolicy.active(t)){
+ TextButton(enabled=!busy,onClick={editing=t}){Text("Редактировать")}
+ Action("Подготовить черновик локальным ИИ",!busy){
+ work{val result=Api.draft(this@MainActivity,s,"Подготовь проект решения поручения. Не утверждай, что выполнил действия. "+t.title+"\n"+t.details,localOnly=true);tasks.draft(t,result);withContext(Dispatchers.Main){refresh++};"Черновик сохранён, проверь его"}
+ }
+ Row{TextButton(enabled=!busy,onClick={change{tasks.status(t,TaskStatus.DONE)}}){Text("Выполнено")};TextButton(enabled=!busy,onClick={change{tasks.status(t,TaskStatus.CANCELLED)}}){Text("Отменить")}}
+ }else TextButton(enabled=!busy,onClick={change{tasks.status(t,TaskStatus.OPEN)}}){Text("Возобновить")}
+ if(t.draft.isNotBlank()){
+ Tile("Черновик (не отправлен)",t.draft)
+ if(TaskPolicy.active(t))TextButton(enabled=!busy,onClick={draftEdit=t}){Text("Исправить черновик")}
+ TextButton(onClick={getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Amen",t.draft));status="Черновик скопирован"}){Text("Скопировать")}
+ }
+ TextButton(enabled=!busy,onClick={deleting=t}){Text("Удалить")}
+ }
+ if(create||editing!=null){
+ val original=editing
+ var title by remember(original?.id){mutableStateOf(original?.title.orEmpty())}
+ var details by remember(original?.id){mutableStateOf(original?.details.orEmpty())}
+ var due by remember(original?.id){mutableStateOf(TaskPolicy.formatDue(original?.due?:0))}
+ var priority by remember(original?.id){mutableStateOf(original?.priority?:TaskPriority.NORMAL)}
+ val parsed=runCatching{TaskPolicy.parseDue(due)}
+ AlertDialog(onDismissRequest={create=false;editing=null},title={Text("Поручение")},text={Column(Modifier.heightIn(max=450.dp).verticalScroll(rememberScrollState())){
+ OutlinedTextField(title,{title=it},label={Text("Название")})
+ OutlinedTextField(details,{details=it},label={Text("Описание")},minLines=3)
+ OutlinedTextField(due,{due=it},label={Text("ДД.ММ.ГГГГ ЧЧ:ММ или пусто")},isError=parsed.isFailure,singleLine=true)
+ Text("Местное время телефона. Срок хранится как абсолютный момент.")
+ TaskPriority.entries.forEach{p->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(priority==p,onClick={priority=p});Text(p.label)}}
+ }},confirmButton={TextButton(enabled=title.isNotBlank()&&title.length<=150&&details.length<=4000&&parsed.isSuccess&&!busy,onClick={
+ val name=title;val body=details;val deadline=parsed.getOrThrow();val pr=priority;create=false;editing=null
+ change{if(original==null)tasks.add(name,body,deadline,pr) else tasks.edit(original,name,body,deadline,pr)}
+ }){Text("Сохранить")}},dismissButton={TextButton(onClick={create=false;editing=null}){Text("Отмена")}})
+ }
+ draftEdit?.let{t->var value by remember(t.id){mutableStateOf(t.draft)}
+ AlertDialog(onDismissRequest={draftEdit=null},title={Text("Редактировать черновик")},text={OutlinedTextField(value,{value=it},minLines=5)},confirmButton={TextButton(enabled=value.isNotBlank()&&value.length<=12000,onClick={val v=value;draftEdit=null;change{tasks.draft(t,v)}}){Text("Сохранить")}},dismissButton={TextButton(onClick={draftEdit=null}){Text("Отмена")}})
+ }
+ deleting?.let{t->AlertDialog(onDismissRequest={deleting=null},title={Text("Удалить поручение?")},text={Text(t.title)},confirmButton={TextButton(onClick={deleting=null;change{tasks.delete(t)}}){Text("Удалить")}},dismissButton={TextButton(onClick={deleting=null}){Text("Отмена")}})}
  }
  "Настройки"->{
  LinkTile("Модели ИИ","OpenAI, Groq, Grok, DeepSeek, Gemini"){nav("Модели")}

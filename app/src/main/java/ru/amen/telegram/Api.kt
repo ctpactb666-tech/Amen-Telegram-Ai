@@ -50,8 +50,9 @@ object Api {
  return "Amen AI: "+(clean?.take(900)?:"Давай обсудим вопрос спокойно и по существу. Если требуется точный ответ, лучше дождаться владельца.")
  }finally{if(s.flag("usage_metrics",true))runCatching{MetricsDb.get(context).record(p,m,success,SystemClock.elapsedRealtime()-started)}}
  }
- fun draft(context:Context,s:Store,prompt:String):String{
+ fun draft(context:Context,s:Store,prompt:String,localOnly:Boolean=false):String{
  val p=ModelPolicy.provider(s);val m=s.get("model_"+p)
+ require(!localOnly||p=="Локальная модель"){"Для поручений выбери локальную модель"}
  require(ModelPolicy.allowed(ModelPolicy.mode(s),p,ModelPolicy.freeConfirmed(s,p,m))){"Модель не разрешена в выбранном режиме. Выбери локальную или подтверди бесплатный тариф."}
  val started=SystemClock.elapsedRealtime()
  var tokens=TokenCounts(null,null);var usd:Double?=null;var success=false

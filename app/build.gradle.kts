@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 android {
  namespace = "ru.amen.telegram"
  compileSdk = 35
- defaultConfig { applicationId = "ru.amen.telegram"; minSdk = 28; targetSdk = 35; versionCode = 14; versionName = "0.14.0"; ndk { abiFilters += "arm64-v8a" } }
+ defaultConfig { applicationId = "ru.amen.telegram"; minSdk = 28; targetSdk = 35; versionCode = 15; versionName = "0.15.0"; ndk { abiFilters += "arm64-v8a" } }
  if (providers.gradleProperty("amenTdlib").orNull == "true") {
   ndkVersion = "28.2.13676358"
   check(file("src/main/jniLibs/arm64-v8a/libtdjson.so").isFile) { "TDLib missing: see docs/TDLIB.md and scripts/build-tdlib.sh" }
