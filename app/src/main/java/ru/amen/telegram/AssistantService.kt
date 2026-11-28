@@ -112,11 +112,11 @@ class AssistantService:Service(){
  }
  val from=m.optJSONObject("from")?:return
  if(from.optBoolean("is_bot")||m.has("sender_chat")||m.has("via_bot"))return
- if(!s.flag("group_greetings")||!s.flag("auto_send")||!directory.groupAllowed(id,forum,topic))return
+ if(!SenderPolicy.permitsBotGroup(SenderPolicy.mode(s))||!s.flag("group_greetings")||!s.flag("auto_send")||!directory.groupAllowed(id,forum,topic))return
  val reply=GreetingPolicy.reply(m.optString("text"))?:return
  val now=System.currentTimeMillis();val stamp=m.optLong("date")*1000L
  val k="group_hello_"+id+"_"+topic
- fun allowed()=running&&s.secret("bot")==token&&s.flag("group_greetings")&&s.flag("auto_send")&&directory.groupAllowed(id,forum,topic)
+ fun allowed()=running&&s.secret("bot")==token&&SenderPolicy.permitsBotGroup(SenderPolicy.mode(s))&&s.flag("group_greetings")&&s.flag("auto_send")&&directory.groupAllowed(id,forum,topic)
  currentCoroutineContext().ensureActive()
  if(!ReplyPolicy.eligible(now,stamp,s.get(k).toLongOrNull()?:0L,0L,allowed(),true,running,60000L))return
  val data=JSONObject().put("chat_id",id).put("text",reply).put("reply_parameters",JSONObject().put("message_id",m.getLong("message_id")))

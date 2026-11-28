@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(amen_td LANGUAGES CXX)
+add_library(amen_td SHARED td_bridge.cpp)
+target_compile_features(amen_td PRIVATE cxx_std_17)
+target_link_libraries(amen_td PRIVATE dl)

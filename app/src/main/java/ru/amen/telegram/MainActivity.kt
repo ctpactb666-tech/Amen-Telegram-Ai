@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -100,13 +101,54 @@ class MainActivity:ComponentActivity(){
  Action("Начать настройку"){s.setFlag("onboard",true);nav("Подключение Telegram")}
  }
  "Подключение Telegram"->{
- Tile("Войти по номеру телефона","MTProto: модуль ещё не подключён")
- Tile("Войти через QR-код","MTProto: требуется API ID и API Hash")
+ LinkTile("Личный аккаунт Telegram","API ID / API Hash · телефон / QR"){nav("Личный аккаунт")}
+ LinkTile("От чьего имени отвечать","Личный аккаунт или обычный бот"){nav("Отправитель")}
  Text("Telegram Business",fontSize=20.sp,fontWeight=FontWeight.Bold)
  SecretField("Bot Token",s,"bot")
  Action("Проверить бота",!busy){work{val bot=Api.telegram(s.secret("bot"),"getMe").getJSONObject("result");"Бот: @"+bot.optString("username")}}
  Text("В Telegram: Настройки → Telegram Business → Чат-боты. Подключи бота и разреши нужные личные чаты. Не подключай токен одновременно к другому getUpdates/webhook.")
  Action("Перейти на главную"){nav("Главная")}
+ }
+ "Отправитель"->{
+ var sender by remember{mutableStateOf(SenderPolicy.mode(s))}
+ Text("По умолчанию обычный бот не отправляет сообщения в группах.")
+ SenderMode.entries.forEach{item->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){RadioButton(sender==item,onClick={sender=item;s.put("sender_mode",item.name)});Text(item.title)}}
+ Tile("Личные сообщения","Telegram Business может отвечать от имени аккаунта в разрешённых личных чатах.")
+ Tile("Группы","Автоматизация личного аккаунта ещё не подключена; обычный бот не заменяет личный режим.")
+ LinkTile("Личный аккаунт","Настроить API ID / API Hash"){nav("Личный аккаунт")}
+ }
+ "Личный аккаунт"->{
+ val account by PersonalAccount.state.collectAsState()
+ var apiId by remember{mutableStateOf(s.get("td_api_id"))}
+ var hash by remember{mutableStateOf("")}
+ var phone by remember{mutableStateOf("")}
+ var code by remember{mutableStateOf("")}
+ var password by remember{mutableStateOf("")}
+ var confirmLogout by remember{mutableStateOf(false)}
+ Text("Используй только собственные API ID и API Hash из my.telegram.org. Не передавай их другим.")
+ val editable=account.phase in listOf("idle","unavailable")
+ OutlinedTextField(apiId,{apiId=it.filter{c->c.isDigit()}},enabled=editable,label={Text("API ID")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+ OutlinedTextField(hash,{hash=it},enabled=editable,label={Text("API Hash (32 символа)")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth(),singleLine=true)
+ Action("Сохранить API-данные",editable&&apiId.toIntOrNull()?.let{it>0}==true&&(hash.matches(Regex("[a-fA-F0-9]{32}"))||(hash.isBlank()&&runCatching{s.secret("td_api_hash").isNotBlank()}.getOrDefault(false)))){
+ try{if(hash.isNotBlank())s.saveSecret("td_api_hash",hash);s.put("td_api_id",apiId);hash="";status="API-данные сохранены"}catch(e:Exception){status="Ошибка сохранения"}
+ }
+ Tile("TDLib",if(PersonalAccount.available)"Нативная библиотека обнаружена" else "Нативная библиотека отсутствует: вход недоступен в этой сборке.")
+ Tile("Статус",account.detail.ifBlank{"Не подключён"}+(if(account.account.isNotBlank())" · "+account.account else ""))
+ Action("Подключить личный аккаунт",editable&&PersonalAccount.available){PersonalAccount.start(this@MainActivity,s)}
+ when(account.phase){
+ "phone"->{
+ OutlinedTextField(phone,{phone=it},label={Text("Номер телефона +7…")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+ Action("Получить код",phone.matches(Regex("[+]?[0-9]{7,16}"))){PersonalAccount.phone(phone);phone=""}
+ Action("Запросить QR-код"){PersonalAccount.qr()}
+ }
+ "code"->{OutlinedTextField(code,{code=it},label={Text("Код Telegram")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth());Action("Подтвердить код",code.isNotBlank()){PersonalAccount.code(code);code=""}}
+ "password"->{OutlinedTextField(password,{password=it},label={Text("Пароль 2FA")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth());Action("Подтвердить пароль",password.isNotBlank()){PersonalAccount.password(password);password=""}}
+ "qr"->{Text("Открой Telegram на другом устройстве → Настройки → Устройства → Подключить устройство.");if(account.qr.isNotBlank())QrImage(account.qr)}
+ "ready"->{Action("Выйти из аккаунта"){confirmLogout=true}}
+ }
+ if(!editable&&account.phase!="closing")Action("Закрыть подключение (сохранить сессию)"){PersonalAccount.close()}
+ if(confirmLogout)AlertDialog(onDismissRequest={confirmLogout=false},title={Text("Завершить сессию Telegram?")},text={Text("Для следующего входа потребуется авторизация.")},confirmButton={TextButton(onClick={confirmLogout=false;PersonalAccount.logout()}){Text("Выйти")}},dismissButton={TextButton(onClick={confirmLogout=false}){Text("Отмена")}})
+ Text("Вход не включает автоматические ответы. Отправка от личного аккаунта и синхронизация контактов/групп — отдельный этап.")
  }
  "Главная"->{
  Tile("Твой персональный помощник","Режим: "+if(running)"фоновая служба запущена" else "остановлен")
@@ -148,7 +190,7 @@ class MainActivity:ComponentActivity(){
  if(s.chats().isNotEmpty())Tile("Старые разрешения","После обновления выбери собеседников заново. Старые ID не включают ответы автоматически.")
  }else{
  Text("Добавь бота в группу. Он появится здесь после события участия или сообщения. Для обычных сообщений может потребоваться отключить privacy mode бота через BotFather.")
- Text("Приветствия отправляются от имени обычного бота. Личный аккаунт и его список групп пока не подключены.")
+ Text(if(SenderPolicy.permitsBotGroup(SenderPolicy.mode(s)))"Приветствия отправляются от имени обычного бота." else "Личный режим: обычный бот не отправляет сообщения в группах. Синхронизация групп личного аккаунта пока не подключена.")
  val groups=entries.filter{it.group&&it.topic==0L&&(it.label.contains(query,true)||it.id.toString().contains(query))}
  if(groups.isEmpty())Tile("Пока нет групп","Добавь бота в нужную группу и запусти службу.")
  groups.forEach{g->
@@ -167,7 +209,8 @@ class MainActivity:ComponentActivity(){
  "Правила ответов"->{
  Flag("Личные сообщения","Разрешённые чаты Telegram Business",s,"private_enabled")
  Flag("Приветствия в личке","Быстрый ответ на отдельное приветствие",s,"private_greetings")
- Flag("Приветствия в группах","От имени обычного бота, только разрешённые группы и топики",s,"group_greetings")
+ LinkTile("От чьего имени отвечать","Обычный бот отключён для личного режима"){nav("Отправитель")}
+ if(SenderPolicy.permitsBotGroup(SenderPolicy.mode(s)))Flag("Приветствия в группах","От имени обычного бота, только разрешённые группы и топики",s,"group_greetings")
  Flag("Автоматическая отправка","Шаблон или локальный ИИ по запросу собеседника",s,"auto_send")
  Flag("Локальный ИИ в Business","Вместо шаблона; только явно запрошенные ответы",s,"local_ai_reply")
  Text("Команда /amen_ai объясняет условия. /amen_ai_local вопрос — запрос на обработку одного сообщения на телефоне. ИИ не получает личную базу знаний и не отправляет переписку в облако. Для работы выбери локальную модель.")
@@ -484,6 +527,17 @@ class MainActivity:ComponentActivity(){
  private fun formatUsd(value:Double)=String.format(java.util.Locale.US,"$%.6f",value)
  private fun formatMb(bytes:Long)=String.format(java.util.Locale.getDefault(),"%.1f МБ",bytes/1048576.0)
  private fun formatNumber(n:Double)=String.format(java.util.Locale.getDefault(),"%.1f",n)
+ @Composable private fun QrImage(value:String){
+ val bitmap=remember(value){runCatching{
+ val matrix=com.google.zxing.MultiFormatWriter().encode(value,com.google.zxing.BarcodeFormat.QR_CODE,420,420)
+ android.graphics.Bitmap.createBitmap(420,420,android.graphics.Bitmap.Config.ARGB_8888).apply{
+ val pixels=IntArray(420*420){i->if(matrix[i%420,i/420])android.graphics.Color.BLACK else android.graphics.Color.WHITE}
+ setPixels(pixels,0,420,0,0,420,420)
+ }
+ }.getOrNull()}
+ if(bitmap!=null)Image(bitmap=bitmap.asImageBitmap(),contentDescription="QR для авторизации Telegram",modifier=Modifier.fillMaxWidth().height(270.dp))
+ else Text("Не удалось сформировать QR-код")
+ }
  @Composable private fun Tile(title:String,description:String){Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp)){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){Text(title,fontWeight=FontWeight.SemiBold,color=Color(0xFFEFF4FF));Text(description,color=Color(0xFFB3BBD0),fontSize=13.sp)}}}
  @Composable private fun LinkTile(title:String,description:String,action:()->Unit){Card(onClick=action,colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp)){Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.Bold);Text(description,fontSize=13.sp,color=Color(0xFFB3BBD0))};Text("›",color=cyan,fontSize=25.sp)}}}
  @Composable private fun Action(title:String,enabled:Boolean=true,onClick:()->Unit){Button(onClick=onClick,enabled=enabled,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(16.dp)){Text(title,fontWeight=FontWeight.SemiBold)}}

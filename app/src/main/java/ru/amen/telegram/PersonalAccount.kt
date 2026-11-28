@@ -1,0 +1,108 @@
+package ru.amen.telegram
+
+import android.content.Context
+import android.os.Build
+import android.util.Base64
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
+import org.json.JSONArray
+import java.io.File
+import java.security.SecureRandom
+
+internal object TdNative {
+ val available:Boolean=try{System.loadLibrary("amen_td");nativeAvailable()}catch(_:UnsatisfiedLinkError){false}catch(_:SecurityException){false}
+ private external fun nativeAvailable():Boolean
+ external fun create():Int
+ external fun send(client:Int,request:ByteArray)
+ external fun receive(timeout:Double):ByteArray?
+}
+data class AccountState(val phase:String="idle",val detail:String="",val qr:String="",val account:String="")
+object PersonalAccount {
+ private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+ private val stateMutable=MutableStateFlow(AccountState())
+ val state=stateMutable.asStateFlow()
+ val available get()=TdNative.available
+ @Volatile private var client=0
+ private var receiver:Job?=null
+ private val lock=Any()
+ private fun send(id:Int,request:JSONObject){TdNative.send(id,request.toString().toByteArray(Charsets.UTF_8))}
+ private fun request(type:String)=JSONObject().put("@type",type)
+ fun start(context:Context,s:Store){
+  synchronized(lock){
+   if(client!=0)return
+   if(!available){stateMutable.value=AccountState("unavailable","Нативная библиотека TDLib не включена в сборку.");return}
+   val apiId=s.get("td_api_id").toIntOrNull()
+   val hash=runCatching{s.secret("td_api_hash")}.getOrDefault("")
+   if(apiId==null||apiId<=0||!hash.matches(Regex("[a-fA-F0-9]{32}"))){stateMutable.value=AccountState("idle","Укажи собственные API ID и API Hash.");return}
+   val dbKey=runCatching{s.secret("td_db_key").ifBlank{
+    val data=ByteArray(32).also{SecureRandom().nextBytes(it)}
+    Base64.encodeToString(data,Base64.NO_WRAP).also{s.saveSecret("td_db_key",it)}
+   }}.getOrElse{stateMutable.value=AccountState("idle","Ошибка защищённого хранилища.");return}
+   val app=context.applicationContext
+   val root=File(app.noBackupFilesDir,"tdlib").apply{mkdirs()}
+   val id=TdNative.create();if(id<=0){stateMutable.value=AccountState("idle","Не удалось создать клиент.");return}
+   client=id;stateMutable.value=AccountState("starting","Подключение")
+   receiver=scope.launch{
+    try{
+     send(id,request("getAuthorizationState").put("@extra","auth"))
+     while(isActive&&client==id){
+      val raw=TdNative.receive(1.0)?:continue
+      val event=JSONObject(String(raw,Charsets.UTF_8))
+      if(event.optInt("@client_id")!=id)continue
+      val type=event.optString("@type")
+      if(type=="error"){
+       val code=event.optInt("code")
+       stateMutable.value=stateMutable.value.copy(detail="Telegram отклонил запрос (код "+code+"). Проверь введённые данные.")
+       continue
+      }
+      val auth=if(type=="updateAuthorizationState")event.optJSONObject("authorization_state") else if(type.startsWith("authorizationState"))event else null
+      if(auth!=null){
+       val phase=auth.optString("@type")
+       when(phase){
+        "authorizationStateWaitTdlibParameters"->{
+         stateMutable.value=AccountState("parameters","Инициализация TDLib")
+         send(id,request("setTdlibParameters").put("use_test_dc",false)
+          .put("database_directory",File(root,"db").absolutePath).put("files_directory",File(root,"files").absolutePath)
+          .put("database_encryption_key",dbKey).put("use_file_database",false)
+          .put("use_chat_info_database",true).put("use_message_database",false).put("use_secret_chats",false)
+          .put("api_id",apiId).put("api_hash",hash).put("system_language_code","ru")
+          .put("device_model",Build.MODEL.ifBlank{"Android"}).put("system_version",Build.VERSION.RELEASE)
+          .put("application_version","0.9.0"))
+        }
+        "authorizationStateWaitPhoneNumber"->stateMutable.value=AccountState("phone","Введи номер или выбери QR")
+        "authorizationStateWaitCode"->stateMutable.value=AccountState("code","Введи код Telegram")
+        "authorizationStateWaitPassword"->stateMutable.value=AccountState("password","Введите пароль двухэтапной проверки")
+        "authorizationStateWaitOtherDeviceConfirmation"->stateMutable.value=AccountState("qr","Отсканируй на другом авторизованном устройстве",auth.optString("link"))
+        "authorizationStateReady"->{stateMutable.value=AccountState("ready","Авторизация выполнена");send(id,request("getMe").put("@extra","owner"))}
+        "authorizationStateClosed"->{stateMutable.value=AccountState("idle","Клиент закрыт");break}
+        "authorizationStateClosing","authorizationStateLoggingOut"->stateMutable.value=AccountState("closing","Отключение")
+        else->stateMutable.value=AccountState("unsupported","Дополнительная проверка Telegram: "+phase+". Пока не поддерживается.")
+       }
+      }else if(type=="user"&&event.optString("@extra")=="owner"){
+       val name=listOf(event.optString("first_name"),event.optString("last_name")).filter{it.isNotBlank()}.joinToString(" ")
+       stateMutable.value=AccountState("ready","Авторизация выполнена; автоматизация групп пока не подключена.",account=name+" · ID "+event.optLong("id"))
+      }
+     }
+    }catch(e:CancellationException){throw e}
+    catch(_:Exception){stateMutable.value=AccountState("idle","Ошибка клиента TDLib; перезапусти приложение.")}
+    finally{synchronized(lock){if(client==id)client=0}}
+   }
+  }
+ }
+ private fun submit(phase:Set<String>,type:String,key:String="",value:String=""){
+  synchronized(lock){
+   val id=client
+   if(id==0||stateMutable.value.phase !in phase)return
+   val q=request(type);if(key.isNotBlank())q.put(key,value)
+   send(id,q)
+  }
+ }
+ fun phone(value:String){if(value.matches(Regex("[+]?[0-9]{7,16}")))submit(setOf("phone"),"setAuthenticationPhoneNumber","phone_number",value)}
+ fun code(value:String){if(value.isNotBlank())submit(setOf("code"),"checkAuthenticationCode","code",value)}
+ fun password(value:String){if(value.isNotBlank())submit(setOf("password"),"checkAuthenticationPassword","password",value)}
+ fun qr(){synchronized(lock){if(client!=0&&stateMutable.value.phase=="phone")send(client,request("requestQrCodeAuthentication").put("other_user_ids",JSONArray()))}}
+ fun close(){synchronized(lock){if(client!=0){stateMutable.value=AccountState("closing","Закрытие клиента");send(client,request("close"))}}}
+ fun logout(){submit(setOf("ready"),"logOut")}
+}
