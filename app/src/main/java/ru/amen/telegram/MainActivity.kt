@@ -148,7 +148,8 @@ class MainActivity:ComponentActivity(){
  }
  if(!editable&&account.phase!="closing")Action("Закрыть подключение (сохранить сессию)"){PersonalAccount.close()}
  if(confirmLogout)AlertDialog(onDismissRequest={confirmLogout=false},title={Text("Завершить сессию Telegram?")},text={Text("Для следующего входа потребуется авторизация.")},confirmButton={TextButton(onClick={confirmLogout=false;PersonalAccount.logout()}){Text("Выйти")}},dismissButton={TextButton(onClick={confirmLogout=false}){Text("Отмена")}})
- Text("Вход не включает автоматические ответы. Отправка от личного аккаунта и синхронизация контактов/групп — отдельный этап.")
+ if(account.phase=="ready")LinkTile("Контакты и группы","Выбор разрешённых чатов"){nav("Личные чаты Telegram")}
+ Text("Вход не включает автоматические ответы. Отправка от личного аккаунта — отдельный этап.")
  }
  "Главная"->{
  Tile("Твой персональный помощник","Режим: "+if(running)"фоновая служба запущена" else "остановлен")
@@ -169,6 +170,8 @@ class MainActivity:ComponentActivity(){
  LinkTile("База знаний","Память владельца"){nav("База знаний")}
  }
  "Чаты"->{
+ LinkTile("Личный аккаунт Telegram","Контакты, группы, топики"){nav("Личные чаты Telegram")}
+ Text("Отдельный список Business / обычного бота",color=violet)
  val token=runCatching{s.secret("bot")}.getOrDefault("")
  if(token.isBlank())Tile("Telegram не подключён","Добавь токен бота в настройках.")
  else{
@@ -205,6 +208,45 @@ class MainActivity:ComponentActivity(){
  }
  }
  LinkTile("Журнал действий","Полученные события"){nav("История")}
+ }
+ "Личные чаты Telegram"->{
+ val account by PersonalAccount.state.collectAsState()
+ val lists by PersonalDirectory.state.collectAsState()
+ var tab by remember{mutableIntStateOf(0)}
+ var query by remember{mutableStateOf("")}
+ var expanded by remember{mutableStateOf<Long?>(null)}
+ if(account.phase!="ready"||lists.owner<=0){
+ Tile("Личный аккаунт не подключён","Выполни авторизацию через TDLib.")
+ LinkTile("Авторизация","API ID / API Hash"){nav("Личный аккаунт")}
+ }else{
+ Text("Разрешения личного аккаунта · ID "+lists.owner,color=violet)
+ Action("Обновить контакты и чаты"){PersonalAccount.refreshLists()}
+ if(lists.note.isNotBlank())Text(lists.note)
+ Text("Основной список: "+(if(lists.mainDone)"загружен" else "загрузка")+" · архив: "+(if(lists.archiveDone)"загружен" else "загрузка"))
+ Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+ listOf("Контакты","Личные","Группы").forEachIndexed{i,label->FilterChip(selected=tab==i,onClick={tab=i},label={Text(label)})}
+ }
+ OutlinedTextField(query,{query=it},label={Text("Поиск по названию или ID")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+ val peers=(if(tab==0)lists.contacts else lists.chats.filter{it.kind==if(tab==1)"private" else "group"}).filter{it.label.contains(query,true)||it.id.toString().contains(query)}
+ Text("Найдено: "+peers.size+" · новые разрешения выключены по умолчанию")
+ if(peers.isEmpty())Tile("Нет результатов","Обнови список или измени поиск.")
+ peers.forEach{p->
+ if(p.kind=="group"&&p.forum==null)Tile(p.label,"Ожидание сведений о группе; разрешение пока недоступно")
+ else{
+ ChatToggle(p.label,"ID "+p.id+(if(p.forum==true)" · форум" else ""),PersonalPermissions.enabled(s,lists.owner,p.kind,p.id)){PersonalPermissions.set(s,lists.owner,p.kind,p.id,value=it);revision++}
+ if(p.forum==true){
+ TextButton(onClick={expanded=if(expanded==p.id)null else p.id;if(expanded==p.id)PersonalAccount.loadTopics(p.id,true)}){Text(if(expanded==p.id)"Скрыть топики" else "Показать топики")}
+ if(expanded==p.id){
+ val topics=lists.topics.filter{it.chat==p.id}
+ if(topics.isEmpty())Text("Пока нет загруженных топиков.")
+ topics.forEach{t->if(t.closed||t.hidden)Tile(t.label,"Закрыт или скрыт") else ChatToggle(t.label,"ID "+t.id,PersonalPermissions.enabled(s,lists.owner,"group",p.id,t.id)){PersonalPermissions.set(s,lists.owner,"group",p.id,t.id,it);revision++}}
+ Action("Загрузить ещё топики"){PersonalAccount.loadTopics(p.id,false)}
+ }
+ }
+ }
+ }
+ Text("Для форума нужно разрешить и группу, и топик. Разрешения не запускают отправку: транспорт личных ответов ещё не реализован.")
+ }
  }
  "Правила ответов"->{
  Flag("Личные сообщения","Разрешённые чаты Telegram Business",s,"private_enabled")

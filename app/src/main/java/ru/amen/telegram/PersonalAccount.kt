@@ -43,7 +43,7 @@ object PersonalAccount {
    val app=context.applicationContext
    val root=File(app.noBackupFilesDir,"tdlib").apply{mkdirs()}
    val id=TdNative.create();if(id<=0){stateMutable.value=AccountState("idle","Не удалось создать клиент.");return}
-   client=id;stateMutable.value=AccountState("starting","Подключение")
+   PersonalDirectory.reset();client=id;stateMutable.value=AccountState("starting","Подключение")
    receiver=scope.launch{
     try{
      send(id,request("getAuthorizationState").put("@extra","auth"))
@@ -52,6 +52,7 @@ object PersonalAccount {
       val event=JSONObject(String(raw,Charsets.UTF_8))
       if(event.optInt("@client_id")!=id)continue
       val type=event.optString("@type")
+      if(event.optString("@extra").startsWith("directory:")){PersonalDirectory.event(event){send(id,it)};continue}
       if(type=="error"){
        val code=event.optInt("code")
        stateMutable.value=stateMutable.value.copy(detail="Telegram отклонил запрос (код "+code+"). Проверь введённые данные.")
@@ -70,7 +71,7 @@ object PersonalAccount {
           .put("use_chat_info_database",true).put("use_message_database",false).put("use_secret_chats",false)
           .put("api_id",apiId).put("api_hash",hash).put("system_language_code","ru")
           .put("device_model",Build.MODEL.ifBlank{"Android"}).put("system_version",Build.VERSION.RELEASE)
-          .put("application_version","0.10.0"))
+          .put("application_version","0.11.0"))
         }
         "authorizationStateWaitPhoneNumber"->stateMutable.value=AccountState("phone","Введи номер или выбери QR")
         "authorizationStateWaitCode"->stateMutable.value=AccountState("code","Введи код Telegram")
@@ -84,11 +85,12 @@ object PersonalAccount {
       }else if(type=="user"&&event.optString("@extra")=="owner"){
        val name=listOf(event.optString("first_name"),event.optString("last_name")).filter{it.isNotBlank()}.joinToString(" ")
        stateMutable.value=AccountState("ready","Авторизация выполнена; автоматизация групп пока не подключена.",account=name+" · ID "+event.optLong("id"))
-      }
+       PersonalDirectory.bind(event.optLong("id"));PersonalDirectory.refresh{send(id,it)}
+      }else if(stateMutable.value.phase=="ready")PersonalDirectory.event(event){send(id,it)}
      }
     }catch(e:CancellationException){throw e}
     catch(_:Exception){stateMutable.value=AccountState("idle","Ошибка клиента TDLib; перезапусти приложение.")}
-    finally{synchronized(lock){if(client==id)client=0}}
+    finally{synchronized(lock){if(client==id){client=0;PersonalDirectory.reset()}}}
    }
   }
  }
@@ -105,5 +107,7 @@ object PersonalAccount {
  fun password(value:String){if(value.isNotBlank())submit(setOf("password"),"checkAuthenticationPassword","password",value)}
  fun qr(){synchronized(lock){if(client!=0&&stateMutable.value.phase=="phone")send(client,request("requestQrCodeAuthentication").put("other_user_ids",JSONArray()))}}
  fun close(){synchronized(lock){if(client!=0){stateMutable.value=AccountState("closing","Закрытие клиента");send(client,request("close"))}}}
+ fun refreshLists(){synchronized(lock){val id=client;if(id!=0&&stateMutable.value.phase=="ready")PersonalDirectory.refresh{send(id,it)}}}
+ fun loadTopics(chat:Long,restart:Boolean){synchronized(lock){val id=client;if(id!=0&&stateMutable.value.phase=="ready")PersonalDirectory.topics(chat,restart){send(id,it)}}}
  fun logout(){submit(setOf("ready"),"logOut")}
 }
