@@ -8,6 +8,36 @@ import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 import java.io.File
 object Api {
+ class HttpFailure(val status:Int):IllegalStateException(httpMessage(status))
+ private fun httpMessage(status:Int):String=when(status){
+  400,422->"HTTP "+status+": API отклонил параметры запроса"
+  401->"HTTP 401: API-ключ отклонён. Проверь ключ в кабинете провайдера"
+  402->"HTTP 402: недостаточно средств на балансе API"
+  403->"HTTP 403: доступ запрещён провайдером или сетевым шлюзом"
+  404->"HTTP 404: адрес API или модель не найдены"
+  408,504->"HTTP "+status+": истекло время ожидания API"
+  429->"HTTP 429: превышен лимит запросов провайдера"
+  in 500..599->"HTTP "+status+": ошибка сервера провайдера"
+  in 300..399->"HTTP "+status+": API вернул перенаправление"
+  else->"HTTP "+status+": запрос отклонён"
+ }
+ fun errorMessage(e:Throwable):String=when(e){
+  is HttpFailure->httpMessage(e.status)
+  is java.net.UnknownHostException->"Не удалось найти сервер (DNS). Проверь интернет, VPN и DNS"
+  is java.net.SocketTimeoutException->"Сервер не ответил вовремя. Проверь соединение и VPN"
+  is javax.net.ssl.SSLException->"Ошибка защищённого соединения TLS. Проверь сеть, дату и время"
+  is java.net.ConnectException->"Не удалось подключиться к серверу. Проверь сеть и VPN"
+  is java.io.IOException->"Сетевой сбой. Проверь подключение"
+  is org.json.JSONException->"Сервер вернул неожиданный формат JSON"
+  is java.security.GeneralSecurityException->"Не удалось прочитать сохранённый ключ. Сохрани его повторно"
+  else->"Не удалось выполнить запрос. Проверь настройки API"
+ }
+ private fun providerKey(p:String,s:Store):String {
+  val key=s.secret("key_"+p).trim()
+  require(key.isNotBlank()){"Сначала сохрани API-ключ"}
+  require(key.none{it.isWhitespace()||it.isISOControl()}){"API-ключ содержит пробелы или переносы"}
+  return key
+ }
  fun request(url:String,body:JSONObject?=null,key:String="",timeout:Int=35000):JSONObject{
  val u=URL(url);require(u.protocol=="https"&&u.userInfo==null){"Требуется HTTPS"}
  val c=u.openConnection() as HttpsURLConnection
@@ -15,7 +45,7 @@ object Api {
  c.instanceFollowRedirects=false;c.connectTimeout=12000;c.readTimeout=timeout;c.setRequestProperty("Accept","application/json")
  if(key.isNotBlank())c.setRequestProperty("Authorization","Bearer "+key)
  if(body!=null){c.requestMethod="POST";c.doOutput=true;c.setRequestProperty("Content-Type","application/json");c.outputStream.use{it.write(body.toString().toByteArray())}}
- val status=c.responseCode;check(status in 200..299){"HTTP "+status}
+ val status=c.responseCode;if(status !in 200..299)throw HttpFailure(status)
  return JSONObject(c.inputStream.bufferedReader().use{it.readText()})
  }finally{c.disconnect()}
  }
@@ -28,13 +58,14 @@ object Api {
  "OpenAI"->"https://api.openai.com/v1"
  "Groq"->"https://api.groq.com/openai/v1"
  "Grok / xAI"->"https://api.x.ai/v1"
- "DeepSeek"->"https://api.deepseek.com/v1"
+ "DeepSeek"->"https://api.deepseek.com"
  "Gemini"->"https://generativelanguage.googleapis.com/v1beta/openai"
  else->s.get("endpoint").trim().trimEnd('/')
  }
  fun models(p:String,s:Store):List<String>{
- val a=request(endpoint(p,s)+"/models",key=s.secret("key_"+p)).getJSONArray("data")
- return (0 until a.length()).map{a.getJSONObject(it).getString("id")}.distinct().sorted()
+ val key=providerKey(p,s)
+ val a=request(endpoint(p,s)+"/models",key=key).getJSONArray("data")
+ return (0 until a.length()).mapNotNull{a.optJSONObject(it)?.optString("id")?.takeIf{it.isNotBlank()}}.distinct().sorted()
  }
  fun localReply(context:Context,s:Store,prompt:String,conversation:String=""):String{
  val p="Локальная модель";val m=s.get("model_"+p)
@@ -70,7 +101,7 @@ object Api {
  }
  require(m.isNotBlank()){"Выбери модель"}
  val a=JSONArray().put(JSONObject().put("role","system").put("content",instruction)).put(JSONObject().put("role","user").put("content",prompt))
- val response=request(endpoint(p,s)+"/chat/completions",JSONObject().put("model",m).put("messages",a),s.secret("key_"+p),90000)
+ val response=request(endpoint(p,s)+"/chat/completions",JSONObject().put("model",m).put("messages",a),providerKey(p,s),90000)
  tokens=UsageMath.tokens(response.optJSONObject("usage"))
  usd=UsageMath.estimate(tokens.input,tokens.output,inputRate,outputRate)
  val answer=response.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
