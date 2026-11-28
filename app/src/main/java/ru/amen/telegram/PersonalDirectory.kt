@@ -26,6 +26,7 @@ object PersonalDirectory{
  private val users=mutableMapOf<Long,PersonalPeer>()
  private val supergroups=mutableMapOf<Long,Boolean?>()
  private val chatSuper=mutableMapOf<Long,Long>()
+ private val senders=mutableMapOf<Long,Long>()
  private val contactIds=mutableSetOf<Long>()
  private val topicMap=mutableMapOf<Pair<Long,Long>,PersonalTopic>()
  private data class Cursor(val date:Int=0,val message:Long=0,val topic:Long=0)
@@ -43,7 +44,7 @@ object PersonalDirectory{
   mutable.value=PersonalLists(owner,contactIds.mapNotNull{users[it]}.filter{it.id!=owner}.sortedBy{it.label.lowercase()},
    chats.values.filter{it.userId!=owner}.sortedBy{it.label.lowercase()},topicMap.values.sortedWith(compareBy({it.chat},{it.id})),note,mainDone,archiveDone)
  }
- @Synchronized fun reset(){owner=0;chats.clear();users.clear();supergroups.clear();chatSuper.clear();contactIds.clear();topicMap.clear();cursors.clear();topicBusy.clear();topicDone.clear();loading.clear();pendingUsers.clear();userBusy=false;mainDone=false;archiveDone=false;note="";publish()}
+ @Synchronized fun reset(){owner=0;chats.clear();users.clear();supergroups.clear();chatSuper.clear();senders.clear();contactIds.clear();topicMap.clear();cursors.clear();topicBusy.clear();topicDone.clear();loading.clear();pendingUsers.clear();userBusy=false;mainDone=false;archiveDone=false;note="";publish()}
  @Synchronized fun bind(id:Long){if(id<=0)return;if(owner!=0L&&owner!=id)reset();owner=id;publish()}
  private fun req(type:String,tag:String)=JSONObject().put("@type",type).put("@extra","directory:"+tag)
  private fun load(list:String,send:(JSONObject)->Unit){
@@ -77,12 +78,16 @@ object PersonalDirectory{
   val name=listOf(u.optString("first_name"),u.optString("last_name")).filter{it.isNotBlank()}.joinToString(" ")
   users[id]=PersonalPeer(id,name.ifBlank{id.toString()},"contact",userId=id)
  }
+ @Synchronized fun isRegularUser(id:Long)=users.containsKey(id)
+ @Synchronized fun ownerIsSender(chat:Long,owner:Long)=senders[chat]?.let{it==0L||it==owner}==true
+ private fun updateSender(id:Long,info:JSONObject?){senders[id]=if(info==null)0L else if(info.optString("@type")=="messageSenderUser")info.optLong("user_id",-1L) else -1L}
  private fun addChat(c:JSONObject,send:(JSONObject)->Unit){
   val id=c.optLong("id");if(id==0L)return
+ updateSender(id,c.optJSONObject("message_sender_id"))
   val t=c.optJSONObject("type")?:return
   val label=c.optString("title").ifBlank{id.toString()}
   when(t.optString("@type")){
-   "chatTypePrivate"->{val uid=t.optLong("user_id");if(uid>0)chats[id]=PersonalPeer(id,label,"private",userId=uid)}
+   "chatTypePrivate"->{val uid=t.optLong("user_id");if(uid>0)chats[id]=PersonalPeer(id,label,"private",false,userId=uid)}
    "chatTypeBasicGroup"->chats[id]=PersonalPeer(id,label,"group",false)
    "chatTypeSupergroup"->{
     if(t.optBoolean("is_channel"))return
@@ -107,6 +112,7 @@ object PersonalDirectory{
   // Only metadata is projected; message content and last_message are never stored.
   when(type){
    "updateNewChat"->e.optJSONObject("chat")?.let{addChat(it,send)}
+   "updateChatMessageSender"->updateSender(e.optLong("chat_id"),e.optJSONObject("message_sender_id"))
    "updateChatTitle"->{val id=e.optLong("chat_id");chats[id]?.let{chats[id]=it.copy(label=e.optString("title"))}}
    "updateSupergroup"->e.optJSONObject("supergroup")?.let{addSuper(it)}
    "updateUser"->e.optJSONObject("user")?.let{addUser(it)}

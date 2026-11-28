@@ -114,7 +114,7 @@ class MainActivity:ComponentActivity(){
  Text("По умолчанию обычный бот не отправляет сообщения в группах.")
  SenderMode.entries.forEach{item->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){RadioButton(sender==item,onClick={sender=item;s.put("sender_mode",item.name)});Text(item.title)}}
  Tile("Личные сообщения","Telegram Business может отвечать от имени аккаунта в разрешённых личных чатах.")
- Tile("Группы","Автоматизация личного аккаунта ещё не подключена; обычный бот не заменяет личный режим.")
+ Tile("Группы","Личный транспорт экспериментальный; обычный бот не заменяет личный режим.")
  LinkTile("Личный аккаунт","Настроить API ID / API Hash"){nav("Личный аккаунт")}
  }
  "Личный аккаунт"->{
@@ -149,7 +149,7 @@ class MainActivity:ComponentActivity(){
  if(!editable&&account.phase!="closing")Action("Закрыть подключение (сохранить сессию)"){PersonalAccount.close()}
  if(confirmLogout)AlertDialog(onDismissRequest={confirmLogout=false},title={Text("Завершить сессию Telegram?")},text={Text("Для следующего входа потребуется авторизация.")},confirmButton={TextButton(onClick={confirmLogout=false;PersonalAccount.logout()}){Text("Выйти")}},dismissButton={TextButton(onClick={confirmLogout=false}){Text("Отмена")}})
  if(account.phase=="ready")LinkTile("Контакты и группы","Выбор разрешённых чатов"){nav("Личные чаты Telegram")}
- Text("Вход не включает автоматические ответы. Отправка от личного аккаунта — отдельный этап.")
+ Text("Вход сам по себе не включает автоматические ответы. Настрой разрешения, личный транспорт и запусти службу.")
  }
  "Главная"->{
  Tile("Твой персональный помощник","Режим: "+if(running)"фоновая служба запущена" else "остановлен")
@@ -157,7 +157,8 @@ class MainActivity:ComponentActivity(){
  Box(Modifier.fillMaxWidth().height(170.dp).background(Brush.radialGradient(listOf(Color(0xFF34306A),bg)),RoundedCornerShape(28.dp)),contentAlignment=Alignment.Center){
  Button(onClick={
  if(running){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
- else if(s.secret("bot").isBlank()){nav("Подключение Telegram")}
+ else if(s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase!="ready"){nav("Личный аккаунт")}
+ else if(!(s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL)&&s.secret("bot").isBlank()){nav("Подключение Telegram")}
  else{if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS);startForegroundService(Intent(this@MainActivity,AssistantService::class.java))}
  },modifier=Modifier.size(120.dp),shape=RoundedCornerShape(60.dp),colors=ButtonDefaults.buttonColors(containerColor=if(running)Color(0xFF125B58) else Color(0xFF433C8A))){Text(if(running)"Стоп" else "Запуск",color=Color.White,fontSize=18.sp)}
  }
@@ -245,10 +246,14 @@ class MainActivity:ComponentActivity(){
  }
  }
  }
- Text("Для форума нужно разрешить и группу, и топик. Разрешения не запускают отправку: транспорт личных ответов ещё не реализован.")
+ Text("Для форума разреши группу и конкретный открытый топик. Автоответы начнутся только после включения личного режима и запуска службы.")
  }
  }
  "Правила ответов"->{
+ Flag("Личный аккаунт (TDLib)","Экспериментальный транспорт; останови службу перед переключением",s,"personal_transport")
+ Flag("Приветствия от моего аккаунта","Только выбранные чаты и топики, с пометкой Amen AI",s,"personal_greetings",true)
+ Flag("Локальный ИИ от моего аккаунта","Только /amen_ai_local по явному запросу собеседника",s,"personal_local_ai")
+ Text("Личный режим работает отдельно от Business. Автоответы по обычному тексту пока ограничены приветствиями; для ИИ нужна явная команда. Старые сообщения не обрабатываются.")
  Flag("Личные сообщения","Разрешённые чаты Telegram Business",s,"private_enabled")
  Flag("Приветствия в личке","Быстрый ответ на отдельное приветствие",s,"private_greetings")
  LinkTile("От чьего имени отвечать","Обычный бот отключён для личного режима"){nav("Отправитель")}
@@ -260,7 +265,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Манера общения","Адаптивный тон, конфликтные и серьёзные ситуации"){nav("Манера общения")}
  Tile("Защита от повторов","Групповые приветствия — не чаще одного в минуту на топик. В личке: шаблон 2 минуты, локальный ИИ 5 секунд. После ручного ответа — пауза 10 минут.")
  Field("Шаблон ответа",s,"template",minLines=3)
- Text("Настройки будущего группового режима (сейчас не действуют)",color=violet)
+ Text("Будущие триггеры расширенного ИИ (сейчас не действуют)",color=violet)
  Flag("При @упоминании","MTProto",s,"mention",true)
  Flag("При ответе на моё сообщение","MTProto",s,"reply",true)
  Flag("При обращении по имени","MTProto",s,"name",true)

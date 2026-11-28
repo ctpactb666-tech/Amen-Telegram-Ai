@@ -13,11 +13,13 @@ class AssistantService:Service(){
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onCreate(){super.onCreate();s=Store(this);getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("assistant","Amen Telegram AI",NotificationManager.IMPORTANCE_LOW))}
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
- if(intent?.action=="STOP"){running=false;job?.cancel();stopSelf();return START_NOT_STICKY}
+ if(intent?.action=="STOP"){running=false;personalRunning=false;job?.cancel();stopSelf();return START_NOT_STICKY}
  val stop=PendingIntent.getService(this,2,Intent(this,AssistantService::class.java).setAction("STOP"),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
  val open=PendingIntent.getActivity(this,1,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
- val n=Notification.Builder(this,"assistant").setSmallIcon(R.drawable.ic_amen).setContentTitle("Amen Telegram AI").setContentText("Telegram Business: фоновый режим").setOngoing(true).setContentIntent(open).addAction(Notification.Action.Builder(null,"Остановить",stop).build()).build()
- startForeground(10,n);if(job?.isActive!=true){running=true;job=scope.launch{poll()}}
+ val usePersonal=s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL
+ if(usePersonal&&PersonalAccount.state.value.phase!="ready"){stopSelf();return START_NOT_STICKY}
+ val n=Notification.Builder(this,"assistant").setSmallIcon(R.drawable.ic_amen).setContentTitle("Amen Telegram AI").setContentText(if(usePersonal)"Личный аккаунт: автоматизация" else "Telegram Business: фоновый режим").setOngoing(true).setContentIntent(open).addAction(Notification.Action.Builder(null,"Остановить",stop).build()).build()
+ startForeground(10,n);if(job?.isActive!=true){running=true;personalRunning=usePersonal;personalStartedAt=System.currentTimeMillis();job=scope.launch{if(usePersonal){while(isActive&&running&&s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase=="ready")delay(500);personalRunning=false;running=false;stopSelf()}else poll()}}
  if(metricsJob?.isActive!=true)metricsJob=scope.launch{
  val monitor=ResourceMonitor(applicationContext)
  while(isActive&&running){
@@ -125,6 +127,8 @@ class AssistantService:Service(){
  s.put(k,now.toString());Api.telegram(token,"sendMessage",data)
  s.log("Приветствие обычного бота: группа "+id+", топик "+topic)
  }
- override fun onDestroy(){running=false;scope.cancel();super.onDestroy()}
- companion object{@Volatile var running=false;private set}
+ override fun onDestroy(){running=false;personalRunning=false;scope.cancel();super.onDestroy()}
+ companion object{@Volatile var running=false;private set
+ @Volatile var personalRunning=false;private set
+ @Volatile var personalStartedAt=0L;private set}
 }

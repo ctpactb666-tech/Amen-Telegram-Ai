@@ -1,0 +1,138 @@
+package ru.amen.telegram
+
+import android.content.Context
+import org.json.JSONObject
+import org.json.JSONArray
+import kotlinx.coroutines.*
+import java.util.UUID
+
+/** Only acts on newly delivered text in explicitly permitted chats. */
+class PersonalReplies(private val context:Context,private val s:Store,private val scope:CoroutineScope,
+ private val ready:()->Boolean,private val transmit:(JSONObject)->Unit){
+ private val seen=LinkedHashSet<Pair<Long,Long>>()
+ private val pending=mutableMapOf<String,Pair<Long,Long>>()
+ private val outgoing=mutableSetOf<Pair<Long,Long>>()
+ private var work:Job?=null
+ private var enabledSince=0L
+ private var globalLast=0L
+ private var connected=false
+ private fun enabled()=ready()&&connected&&AssistantService.personalRunning&&s.flag("personal_transport")&&s.flag("auto_send")&&SenderPolicy.mode(s)==SenderMode.PERSONAL
+ @Synchronized fun event(e:JSONObject){
+  val type=e.optString("@type")
+  if(type=="updateConnectionState"){
+   connected=e.optJSONObject("state")?.optString("@type")=="connectionStateReady"
+   if(!connected)enabledSince=0
+   return
+  }
+  val tag=e.optString("@extra")
+  if(tag.startsWith("personal-send:")){
+   val p=pending.remove(tag)?:return
+   if(type=="message"){
+    val id=e.optLong("id")
+    if(id!=0L)outgoing.add(p.first to id)
+    if(e.isNull("sending_state"))s.log("Личный аккаунт: сообщение принято Telegram")
+    else s.log("Личный аккаунт: сообщение поставлено на отправку")
+   }else if(type=="error")s.log("Личный аккаунт: отправка отклонена, код "+e.optInt("code"))
+   return
+  }
+  if(type=="updateMessageSendSucceeded"||type=="updateMessageSendFailed"){
+   val m=e.optJSONObject("message")?:return
+   val key=m.optLong("chat_id") to e.optLong("old_message_id")
+   if(outgoing.remove(key))s.log(if(type=="updateMessageSendSucceeded")"Личный аккаунт: доставка подтверждена" else "Личный аккаунт: отправка не удалась; без повтора")
+   return
+  }
+  if(!enabled()){enabledSince=0;return}
+  if(enabledSince==0L){enabledSince=AssistantService.personalStartedAt.coerceAtLeast(System.currentTimeMillis()-5000L)}
+  if(type!="updateNewMessage")return
+  val m=e.optJSONObject("message")?:return
+  val chat=m.optLong("chat_id");val mid=m.optLong("id")
+  val owner=PersonalDirectory.state.value.owner
+  if(owner<=0||chat==0L||mid<=0)return
+  val stamp=m.optLong("date")*1000L
+  val now=System.currentTimeMillis()
+  if(stamp<enabledSince-1000L||stamp>now+1000L||now-stamp>30000L)return
+  val peer=PersonalDirectory.state.value.chats.find{it.id==chat}?:return
+  val topic=topic(m,peer.forum)?:return
+  val pauseKey="personal_manual_"+owner+"_"+chat
+  if(m.optBoolean("is_outgoing")){
+   if((chat to mid) !in outgoing)s.put(pauseKey,now.toString())
+   return
+  }
+  val sender=m.optJSONObject("sender_id")?:return
+  if(sender.optString("@type")!="messageSenderUser")return
+  val uid=sender.optLong("user_id")
+  if(uid<=0||uid==owner||!PersonalDirectory.isRegularUser(uid))return
+  if(m.optBoolean("is_channel_post")||m.optLong("via_bot_user_id")!=0L||m.optLong("sender_business_bot_user_id")!=0L)return
+  val content=m.optJSONObject("content")?:return
+  if(content.optString("@type")!="messageText")return
+  val text=content.optJSONObject("text")?.optString("text")?:return
+  val key=chat to mid
+  if(!seen.add(key))return
+  if(seen.size>1024)seen.remove(seen.first())
+  if(!permitted(owner,peer,topic,uid))return
+  val hello=if(s.flag("personal_greetings",true))GreetingPolicy.reply(text) else null
+  val help=text.trim()==LocalReplyProtocol.HELP&&s.flag("personal_local_ai")
+  val query=if(s.flag("personal_local_ai"))LocalReplyProtocol.query(text) else null
+  if(hello==null&&!help&&query==null)return
+  val interval=if(hello!=null)60000L else 5000L
+  val lastKey="personal_last_"+owner+"_"+chat+"_"+topic
+  fun stillAllowed():Boolean{
+   val t=System.currentTimeMillis()
+   return enabled()&&PersonalDirectory.state.value.owner==owner&&permitted(owner,peer,topic,uid)&&
+    t-stamp<=30000L&&t>=stamp-1000L&&t-globalLast>=2000L&&
+    ReplyPolicy.eligible(t,stamp,s.get(lastKey).toLongOrNull()?:0,s.get(pauseKey).toLongOrNull()?:0,true,true,true,interval)&&
+    (if(hello!=null)s.flag("personal_greetings",true) else s.flag("personal_local_ai"))
+  }
+  if(!stillAllowed()||work?.isActive==true||pending.size>=20)return
+  if(hello!=null||help){
+   dispatch(owner,chat,mid,topic,if(hello!=null)"Amen AI: "+hello else LocalReplyProtocol.NOTICE,lastKey,::stillAllowed)
+   return
+  }
+  if(ModelPolicy.provider(s)!="Локальная модель"||query==null)return
+  work=scope.launch(Dispatchers.IO){
+   val answer=try{Api.localReply(context,s,query)}catch(e:CancellationException){throw e}catch(_:Exception){s.log("Личный аккаунт: локальная модель не ответила");return@launch}
+   synchronized(this@PersonalReplies){dispatch(owner,chat,mid,topic,answer,lastKey){stillAllowed()&&ModelPolicy.provider(s)=="Локальная модель"}}
+  }
+ }
+ private fun permitted(owner:Long,peer:PersonalPeer,topic:Long,uid:Long):Boolean{
+  val current=PersonalDirectory.state.value.chats.find{it.id==peer.id}?:return false
+  if(!PersonalDirectory.ownerIsSender(peer.id,owner))return false
+  return when(current.kind){
+   "private"->current.userId==uid&&(
+    PersonalPermissions.enabled(s,owner,"private",peer.id)||
+    (PersonalDirectory.state.value.contacts.any{it.id==uid}&&PersonalPermissions.enabled(s,owner,"contact",uid)))
+   "group"->PersonalPermissions.groupAllowed(s,owner,peer.id,current.forum,topic)&&
+    (current.forum!=true||PersonalDirectory.state.value.topics.any{it.chat==peer.id&&it.id==topic&&!it.closed&&!it.hidden})
+   else->false
+  }
+ }
+ private fun dispatch(owner:Long,chat:Long,mid:Long,topic:Long,text:String,lastKey:String,check:()->Boolean){
+  if(text.isBlank()||!check())return
+  val tag="personal-send:"+UUID.randomUUID()
+  val request=PersonalSendPolicy.request(chat,mid,topic,text,tag)
+  val now=System.currentTimeMillis()
+  s.put(lastKey,now.toString());globalLast=now
+  pending[tag]=chat to mid
+  transmit(request)
+ }
+ @Synchronized fun stop(){work?.cancel();work=null;enabledSince=0;connected=false;pending.clear();outgoing.clear();seen.clear()}
+ private fun topic(m:JSONObject,forum:Boolean?):Long?{
+  if(forum==null)return null
+  val t=m.optJSONObject("topic_id")
+  if(!forum)return if(t==null)0L else null
+  if(t?.optString("@type")!="messageTopicForum")return null
+  return t.optLong("forum_topic_id").takeIf{it>0}
+ }
+}
+object PersonalSendPolicy{
+ fun request(chat:Long,mid:Long,topic:Long,text:String,tag:String):JSONObject{
+  require(chat!=0L&&mid>0&&topic>=0&&text.isNotBlank())
+  val formatted=JSONObject().put("@type","formattedText").put("text",text.take(3500)).put("entities",JSONArray())
+  val r=JSONObject().put("@type","sendMessage").put("@extra",tag).put("chat_id",chat)
+   .put("reply_to",JSONObject().put("@type","inputMessageReplyToMessage").put("message_id",mid))
+   .put("options",JSONObject().put("@type","messageSendOptions").put("paid_message_star_count",0).put("allow_paid_broadcast",false))
+   .put("input_message_content",JSONObject().put("@type","inputMessageText").put("text",formatted).put("clear_draft",false))
+  if(topic>0)r.put("topic_id",JSONObject().put("@type","messageTopicForum").put("forum_topic_id",topic))
+  return r
+ }
+}
