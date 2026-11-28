@@ -33,6 +33,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ''
       - name: Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -41,6 +45,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gperf php-cli perl ninja-build build-essential
+          command -v sdkmanager
+          sdkmanager --version
           sdkmanager "platforms;android-34" "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
       - name: Test build verifier
         run: python3 scripts/test_elf_alignment.py
