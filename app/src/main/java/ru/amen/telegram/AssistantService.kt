@@ -10,14 +10,16 @@ class AssistantService:Service(){
  private lateinit var s:Store
  private var job:Job?=null
  private var metricsJob:Job?=null
+ @Volatile private var scanOnly=false
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onCreate(){super.onCreate();s=Store(this);getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("assistant","Amen Telegram AI",NotificationManager.IMPORTANCE_LOW))}
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
  if(intent?.action=="STOP"){running=false;personalRunning=false;runEpoch++;job?.cancel();stopSelf();return START_NOT_STICKY}
+ if(job?.isActive!=true){scanOnly=intent?.action=="DISCOVER";botDiscoveryOnly=scanOnly;botStatus="Подключение…";businessStatus=""}
  val stop=PendingIntent.getService(this,2,Intent(this,AssistantService::class.java).setAction("STOP"),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
  val open=PendingIntent.getActivity(this,1,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
  val usePersonal=s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL
-  val n=Notification.Builder(this,"assistant").setSmallIcon(R.drawable.ic_amen).setContentTitle("Amen Telegram AI").setContentText(if(usePersonal)"Личный аккаунт: автоматизация" else "Telegram Business: фоновый режим").setOngoing(true).setContentIntent(open).addAction(Notification.Action.Builder(null,"Остановить",stop).build()).build()
+  val n=Notification.Builder(this,"assistant").setSmallIcon(R.drawable.ic_amen).setContentTitle("Amen Telegram AI").setContentText(if(usePersonal)"Личный аккаунт: автоматизация" else if(scanOnly)"Telegram: поиск чатов без ответов" else "Telegram Business: фоновый режим").setOngoing(true).setContentIntent(open).addAction(Notification.Action.Builder(null,"Остановить",stop).build()).build()
  startForeground(10,n)
  if((usePersonal&&PersonalAccount.state.value.phase!="ready")||(!usePersonal&&SenderPolicy.mode(s)==SenderMode.PERSONAL)){stopSelf();return START_NOT_STICKY}
  if(job?.isActive!=true){runEpoch++;running=true;personalRunning=usePersonal;personalStartedAt=System.currentTimeMillis();job=scope.launch{if(usePersonal){while(isActive&&running&&s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase=="ready")delay(2000);personalRunning=false;running=false;stopSelf()}else poll()}}
@@ -32,45 +34,53 @@ class AssistantService:Service(){
  return START_NOT_STICKY
  }
  private suspend fun poll(){
- var backoff=1000L;var lastErrorLog=0L;var identity="";var activeToken="";var bot=""
+ var backoff=1000L;var lastErrorLog=0L;var activeToken="";var bot="";var initialSync=true
  while(currentCoroutineContext().isActive&&running){
  try{
  if(SenderPolicy.mode(s)!=SenderMode.BOT){running=false;stopSelf();return}
  val token=s.secret("bot");if(token.isBlank()){s.log("Нет Bot Token");stopSelf();return}
  if(activeToken!=token){
- bot=Api.telegram(token,"getMe").getJSONObject("result").getLong("id").toString()
+ val me=Api.telegram(token,"getMe").getJSONObject("result")
+ bot=me.getLong("id").toString();botStatus="Бот @"+me.optString("username")+" проверен";initialSync=true
  val webhook=Api.telegram(token,"getWebhookInfo").getJSONObject("result").optString("url")
- if(webhook.isNotBlank()){s.log("У бота активен webhook. Отключите его вручную или используйте отдельного бота.");running=false;stopSelf();return}
+ if(webhook.isNotBlank()){botStatus="У бота активен webhook; получение событий через приложение невозможно";s.log(botStatus);running=false;stopSelf();return}
  activeToken=token
  }
  val k="offset_"+bot;var offset=s.get(k).toLongOrNull()?:0L
  val allowed=JSONArray().put("business_connection").put("business_message").put("message").put("my_chat_member")
- if(identity!=bot&&offset==0L){
- val a=Api.telegram(token,"getUpdates",JSONObject().put("offset",-1).put("limit",1).put("timeout",0).put("allowed_updates",allowed)).getJSONArray("result")
- if(a.length()>0){offset=a.getJSONObject(0).getLong("update_id")+1;s.putDurable(k,offset.toString())}
- };identity=bot
- val a=Api.telegram(token,"getUpdates",JSONObject().put("offset",offset).put("timeout",45).put("allowed_updates",allowed)).getJSONArray("result")
+ val metadataOnly=initialSync||scanOnly
+ val a=Api.telegram(token,"getUpdates",JSONObject().put("offset",offset).put("timeout",if(initialSync)0 else 45).put("allowed_updates",allowed)).getJSONArray("result")
+ botStatus=if(scanOnly)"Поиск чатов активен · без автоответов" else "Получение событий активно"
+ if(initialSync&&a.length()==0)initialSync=false
  for(i in 0 until a.length()){
  currentCoroutineContext().ensureActive();if(!running||SenderPolicy.mode(s)!=SenderMode.BOT||s.secret("bot")!=token)break
  val u=a.getJSONObject(i);s.putDurable(k,(u.getLong("update_id")+1).toString())
- try{handle(token,u)}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Событие пропущено: ошибка обработки; повторная отправка отключена")}
+ try{handle(token,u,metadataOnly)}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Событие пропущено: ошибка обработки; повторная отправка отключена")}
  }
  backoff=1000
- }catch(e:CancellationException){throw e}catch(e:Exception){val now=android.os.SystemClock.elapsedRealtime();if(lastErrorLog==0L||now-lastErrorLog>=60000L){s.log("Telegram: ошибка запроса или подключения");lastErrorLog=now};delay(backoff+kotlin.random.Random.nextLong(0,500));backoff=(backoff*2).coerceAtMost(60000)}
+ }catch(e:CancellationException){throw e}catch(e:Exception){val now=android.os.SystemClock.elapsedRealtime();if(lastErrorLog==0L||now-lastErrorLog>=60000L){botStatus=if(e is Api.HttpFailure&&e.status==409)"HTTP 409: токен используется другим получателем getUpdates или webhook" else Api.errorMessage(e);s.log("Telegram: "+botStatus);lastErrorLog=now};delay(backoff+kotlin.random.Random.nextLong(0,500));backoff=(backoff*2).coerceAtMost(60000)}
  }
  }
- private suspend fun handle(token:String,u:JSONObject){
- if(u.has("business_connection")){s.log("Обновлено подключение Business");return}
+ private suspend fun handle(token:String,u:JSONObject,metadataOnly:Boolean){
+ val connection=u.optJSONObject("business_connection")
+ if(connection!=null){
+  val enabled=connection.optBoolean("is_enabled")
+  val reply=connection.optJSONObject("rights")?.optBoolean("can_reply")?:connection.optBoolean("can_reply")
+  businessStatus=if(!enabled)"Business отключён" else if(reply)"Business подключён · ответы разрешены" else "Business подключён · ответы запрещены"
+  s.log(businessStatus);return
+ }
  val directory=ChatDirectory(s,token)
  val membership=u.optJSONObject("my_chat_member")
  if(membership!=null){val ch=membership.optJSONObject("chat")?:return;val kind=ch.optString("type");if(kind=="group"||kind=="supergroup"){val entry=KnownChat(ch.getLong("id"),ch.optString("title"),true,ch.optBoolean("is_forum"));directory.remember(entry);val state=membership.optJSONObject("new_chat_member")?.optString("status");if(state=="left"||state=="kicked")directory.set(entry,false)};return}
  val ordinary=u.optJSONObject("message")
- if(ordinary!=null){handleGroup(token,directory,ordinary);return}
+ if(ordinary!=null){handleGroup(token,directory,ordinary,metadataOnly);return}
  val m=u.optJSONObject("business_message")?:return
  val chat=m.optJSONObject("chat")?:return;if(chat.optString("type")!="private")return
  val id=chat.optLong("id").toString();val from=m.optJSONObject("from")?:return
  val label=listOf(chat.optString("first_name"),chat.optString("last_name")).filter{it.isNotBlank()}.joinToString(" ")+chat.optString("username").let{if(it.isBlank())"" else " @"+it}
  directory.remember(KnownChat(chat.getLong("id"),label.ifBlank{id},false,false))
+ if(businessStatus.isBlank())businessStatus="Получено событие Business-чата; права ответов ещё не проверены"
+ if(metadataOnly)return
  fun permitted()=directory.privateAllowed(chat.getLong("id"))
  if(from.optBoolean("is_bot")||m.has("sender_business_bot"))return
  if(from.optLong("id").toString()!=id){
@@ -104,7 +114,7 @@ class AssistantService:Service(){
  s.putDurable(k,sendAt.toString());if(!ActivityGate.allowed(s))return;Api.telegram(token,"sendMessage",JSONObject().put("business_connection_id",cid).put("chat_id",chat.getLong("id")).put("text",text).put("reply_parameters",JSONObject().put("message_id",m.getLong("message_id"))))
  s.log((if(greeting!=null)"Отправлено приветствие" else if(query!=null)"Отправлен локальный ИИ-ответ" else if(help)"Отправлено описание ИИ" else "Отправлен шаблон")+" в личный чат "+id)
  }
- private suspend fun handleGroup(token:String,directory:ChatDirectory,m:JSONObject){
+ private suspend fun handleGroup(token:String,directory:ChatDirectory,m:JSONObject,metadataOnly:Boolean){
  val chat=m.optJSONObject("chat")?:return
  if(chat.optString("type") !in listOf("group","supergroup"))return
  val id=chat.getLong("id");val forum=chat.optBoolean("is_forum")
@@ -115,6 +125,7 @@ class AssistantService:Service(){
  val name=m.optJSONObject("forum_topic_created")?.optString("name")?:m.optJSONObject("forum_topic_edited")?.optString("name")?:if(topic==1L)"Общий" else ""
  directory.remember(entry.copy(topic=topic,topicLabel=name))
  }
+ if(metadataOnly)return
  val from=m.optJSONObject("from")?:return
  if(from.optBoolean("is_bot")||m.has("sender_chat")||m.has("via_bot"))return
  if(!SenderPolicy.permitsBotGroup(SenderPolicy.mode(s))||!s.flag("group_greetings")||!s.flag("auto_send")||!directory.groupAllowed(id,forum,topic))return
@@ -131,7 +142,10 @@ class AssistantService:Service(){
  s.log("Приветствие обычного бота: группа "+id+", топик "+topic)
  }
  override fun onDestroy(){running=false;personalRunning=false;runEpoch++;PersonalMemory.sessions.clear();scope.cancel();super.onDestroy()}
- companion object{@Volatile var running=false;private set
+ companion object{@Volatile var botStatus="Ожидает подключения";private set
+ @Volatile var businessStatus="";private set
+ @Volatile var botDiscoveryOnly=false;private set
+ @Volatile var running=false;private set
  @Volatile var personalRunning=false;private set
  @Volatile var personalStartedAt=0L;private set
  @Volatile var runEpoch=0L;private set}
