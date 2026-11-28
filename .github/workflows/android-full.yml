@@ -1,0 +1,76 @@
+name: Android full native build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/android-full.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-full-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  full:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      TDLIB_COMMIT: fb93d53452290a7d3baa471e0e527e2a81e3411d
+      OPENSSL_TAG: openssl-3.5.9
+      LLAMA_COMMIT: 115deee8ecfbbacb1ab8a6137b62aac1f2f0724d
+      CMAKE_BUILD_PARALLEL_LEVEL: '2'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gperf php-cli perl ninja-build build-essential
+          sdkmanager "platforms;android-34" "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+      - name: Test build verifier
+        run: python3 scripts/test_elf_alignment.py
+      - name: Fetch and build pinned official TDLib
+        run: bash scripts/build-tdlib.sh "$TDLIB_COMMIT" "$OPENSSL_TAG"
+      - name: Fetch pinned llama.cpp
+        run: |
+          git init app/src/main/cpp/llama.cpp
+          git -C app/src/main/cpp/llama.cpp remote add origin https://github.com/ggml-org/llama.cpp.git
+          git -C app/src/main/cpp/llama.cpp fetch --depth 1 origin "$LLAMA_COMMIT"
+          git -C app/src/main/cpp/llama.cpp checkout --detach FETCH_HEAD
+          test "$(git -C app/src/main/cpp/llama.cpp rev-parse HEAD)" = "$LLAMA_COMMIT"
+      - name: Build native APK and verify
+        run: python3 scripts/local-build.py --full --build
+      - name: Upload full debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: amen-debug-full-arm64
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/src/main/jniLibs/arm64-v8a/tdlib-build-info.txt
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload test and lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-native-reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
