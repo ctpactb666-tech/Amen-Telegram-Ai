@@ -32,13 +32,20 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ''
       - name: Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
       - name: Android SDK
         shell: bash
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: |
+          command -v sdkmanager
+          sdkmanager --version
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Test build verifier
         run: python3 scripts/test_elf_alignment.py
       - name: Compile Android and tests
