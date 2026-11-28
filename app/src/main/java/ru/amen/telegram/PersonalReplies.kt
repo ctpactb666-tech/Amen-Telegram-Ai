@@ -13,6 +13,16 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
  private val pending=mutableMapOf<String,Pair<Long,Long>>()
  private val pendingTime=mutableMapOf<String,Long>()
  private val outgoing=mutableSetOf<Pair<Long,Long>>()
+ private val ownerMessages=LinkedHashSet<Triple<Long,Long,Long>>()
+ private fun observeOwn(m:JSONObject){
+  val owner=PersonalDirectory.state.value.owner
+  val sender=m.optJSONObject("sender_id")?:return
+  if(owner<=0||!m.optBoolean("is_outgoing")||sender.optString("@type")!="messageSenderUser"||sender.optLong("user_id")!=owner)return
+  val chat=m.optLong("chat_id");val mid=m.optLong("id");if(chat==0L||mid<=0)return
+  val peer=PersonalDirectory.state.value.chats.find{it.id==chat}?:return
+  val topic=topic(m,peer.forum)?:return
+  ownerMessages.add(Triple(chat,topic,mid));while(ownerMessages.size>1024)ownerMessages.remove(ownerMessages.first())
+ }
  private var work:Job?=null
  private var enabledSince=0L
  private var serviceEpoch=-1L
@@ -21,6 +31,7 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
  private fun enabled()=ready()&&connected&&AssistantService.personalRunning&&s.flag("personal_transport")&&s.flag("auto_send")&&SenderPolicy.mode(s)==SenderMode.PERSONAL
  @Synchronized fun event(e:JSONObject){
   val type=e.optString("@type")
+  if(ready()&&(type=="updateNewMessage"||type=="updateMessageSendSucceeded"))e.optJSONObject("message")?.let{observeOwn(it)}
   if(type=="updateConnectionState"){
    connected=e.optJSONObject("state")?.optString("@type")=="connectionStateReady"
    if(!connected){enabledSince=0;work?.cancel()}
@@ -82,7 +93,8 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
   if(m.optBoolean("is_channel_post")||m.optLong("via_bot_user_id")!=0L||m.optLong("sender_business_bot_user_id")!=0L)return
   val content=m.optJSONObject("content")?:return
   if(content.optString("@type")!="messageText")return
-  val text=content.optJSONObject("text")?.optString("text")?:return
+  val formatted=content.optJSONObject("text")?:return
+  val text=formatted.optString("text")
   val memoryKey=ConversationKey(owner,chat,topic,uid)
   val key=chat to mid
   if(!seen.add(key))return
@@ -92,21 +104,31 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
   val help=text.trim()==LocalReplyProtocol.HELP&&s.flag("personal_local_ai")
   val contextQuery=if(s.flag("personal_local_ai")&&s.flag("personal_context",false))LocalReplyProtocol.contextQuery(text) else null
   val query=if(s.flag("personal_local_ai"))LocalReplyProtocol.query(text)?:contextQuery else null
-  if(hello==null&&!help&&query==null)return
-  val interval=if(hello!=null)60000L else 5000L
+  fun addressTrigger():AddressTrigger?{
+   if(peer.kind!="group"||!s.flag("personal_address",false)||text.isBlank()||text.length>1000||text.startsWith("/")||m.optJSONObject("forward_info")!=null)return null
+   val signals=AddressSignals(AddressMetadata.mention(formatted,owner,PersonalDirectory.usernames()),
+    Triple(chat,topic,AddressMetadata.replyId(m,chat)) in ownerMessages,
+    AddressPolicy.byName(text,s.get("aliases_"+owner)),AddressPolicy.question(text))
+   val flags=AddressTrigger.entries.filter{s.flag("address_"+it.name,false)}.toSet()
+   return AddressPolicy.choose(signals,flags)
+  }
+  val addressed=if(hello==null&&!help&&query==null)addressTrigger() else null
+  if(hello==null&&!help&&query==null&&addressed==null)return
+  val interval=if(addressed!=null)120000L else if(hello!=null)60000L else 5000L
   val lastKey="personal_last_"+owner+"_"+chat+"_"+topic
   fun stillAllowed():Boolean{
    val t=System.currentTimeMillis()
    return enabled()&&AssistantService.runEpoch==epoch&&PersonalDirectory.state.value.owner==owner&&permitted(owner,peer,topic,uid)&&
     t-stamp<=30000L&&t>=stamp-1000L&&t-globalLast>=2000L&&
     ReplyPolicy.eligible(t,stamp,s.get(lastKey).toLongOrNull()?:0,s.get(pauseKey).toLongOrNull()?:0,true,true,true,interval)&&
-    (if(hello!=null)s.flag("personal_greetings",true) else s.flag("personal_local_ai"))&&
+    (if(addressed!=null)addressTrigger()==addressed else if(hello!=null)s.flag("personal_greetings",true) else s.flag("personal_local_ai"))&&
     (contextQuery==null||s.flag("personal_context",false))
   }
   val expired=pendingTime.filterValues{now-it>120000L}.keys.toList();expired.forEach{pendingTime.remove(it);pending.remove(it)}
   if(!stillAllowed()||pending.size>=20)return
-  if(hello!=null||help){
-   dispatch(owner,chat,mid,topic,if(hello!=null)"Amen AI: "+hello else LocalReplyProtocol.PERSONAL_NOTICE,lastKey,::stillAllowed)
+  if(hello!=null||help||addressed!=null){
+   val response=if(hello!=null)"Amen AI: "+hello else if(help)LocalReplyProtocol.PERSONAL_NOTICE else AddressPolicy.acknowledgment(s.flag("personal_local_ai")&&ModelPolicy.provider(s)=="Локальная модель",s.flag("personal_context",false))
+   dispatch(owner,chat,mid,topic,response,lastKey,::stillAllowed)
    return
   }
   if(work?.isActive==true||ModelPolicy.provider(s)!="Локальная модель"||query==null)return
@@ -142,7 +164,7 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
   transmit(request)
   return true
  }
- @Synchronized fun stop(){PersonalMemory.sessions.clear();work?.cancel();work=null;enabledSince=0;connected=false;pending.clear();pendingTime.clear();outgoing.clear();seen.clear()}
+ @Synchronized fun stop(){PersonalMemory.sessions.clear();work?.cancel();work=null;enabledSince=0;connected=false;pending.clear();pendingTime.clear();outgoing.clear();ownerMessages.clear();seen.clear()}
  private fun topic(m:JSONObject,forum:Boolean?):Long?{
   if(forum==null)return null
   val t=m.optJSONObject("topic_id")

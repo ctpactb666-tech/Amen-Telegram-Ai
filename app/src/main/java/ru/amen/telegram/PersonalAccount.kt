@@ -75,7 +75,7 @@ object PersonalAccount {
           .put("use_chat_info_database",true).put("use_message_database",false).put("use_secret_chats",false)
           .put("api_id",apiId).put("api_hash",hash).put("system_language_code","ru")
           .put("device_model",Build.MODEL.ifBlank{"Android"}).put("system_version",Build.VERSION.RELEASE)
-          .put("application_version","0.24.0"))
+          .put("application_version","0.25.0"))
         }
         "authorizationStateWaitPhoneNumber"->stateMutable.value=AccountState("phone","Введи номер или выбери QR")
         "authorizationStateWaitCode"->stateMutable.value=AccountState("code","Введи код Telegram")
@@ -89,7 +89,7 @@ object PersonalAccount {
       }else if(type=="user"&&event.optString("@extra")=="owner"){
        val name=listOf(event.optString("first_name"),event.optString("last_name")).filter{it.isNotBlank()}.joinToString(" ")
        val owner=event.optLong("id");check(owner>0){"Не удалось подтвердить аккаунт"}
-       PersonalDirectory.bind(owner);stateMutable.value=AccountState("ready","Авторизация выполнена; личный режим доступен экспериментально.",account=name+" · ID "+owner)
+       PersonalDirectory.bind(owner,AddressMetadata.usernames(event));stateMutable.value=AccountState("ready","Авторизация выполнена; личный режим доступен экспериментально.",account=name+" · ID "+owner)
        PersonalDirectory.refresh{send(id,it)}
       }else if(stateMutable.value.phase in setOf("ready","identifying","parameters","starting"))PersonalDirectory.event(event){send(id,it)}
      }

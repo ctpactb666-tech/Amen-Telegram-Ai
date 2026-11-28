@@ -37,6 +37,8 @@ object PersonalDirectory{
  private val pendingUsers=ArrayDeque<Long>()
  private var userBusy=false
  private var owner=0L
+ private var ownerNames=emptySet<String>()
+ @Synchronized fun usernames()=ownerNames
  private var mainDone=false
  private var archiveDone=false
  private var note=""
@@ -44,8 +46,8 @@ object PersonalDirectory{
   mutable.value=PersonalLists(owner,contactIds.mapNotNull{users[it]}.filter{it.id!=owner}.sortedBy{it.label.lowercase()},
    chats.values.filter{it.userId!=owner}.sortedBy{it.label.lowercase()},topicMap.values.sortedWith(compareBy({it.chat},{it.id})),note,mainDone,archiveDone)
  }
- @Synchronized fun reset(){owner=0;chats.clear();users.clear();supergroups.clear();chatSuper.clear();senders.clear();contactIds.clear();topicMap.clear();cursors.clear();topicBusy.clear();topicDone.clear();loading.clear();pendingUsers.clear();userBusy=false;mainDone=false;archiveDone=false;note="";publish()}
- @Synchronized fun bind(id:Long){if(id<=0)return;if(owner!=0L&&owner!=id)reset();owner=id;publish()}
+ @Synchronized fun reset(){owner=0;ownerNames=emptySet();chats.clear();users.clear();supergroups.clear();chatSuper.clear();senders.clear();contactIds.clear();topicMap.clear();cursors.clear();topicBusy.clear();topicDone.clear();loading.clear();pendingUsers.clear();userBusy=false;mainDone=false;archiveDone=false;note="";publish()}
+ @Synchronized fun bind(id:Long,names:Set<String> = emptySet()){if(id<=0)return;if(owner!=0L&&owner!=id)reset();owner=id;ownerNames=names;publish()}
  private fun req(type:String,tag:String)=JSONObject().put("@type",type).put("@extra","directory:"+tag)
  private fun load(list:String,send:(JSONObject)->Unit){
   if(owner==0L||list in loading||(list=="main"&&mainDone)||(list=="archive"&&archiveDone))return
@@ -74,6 +76,7 @@ object PersonalDirectory{
  }
  private fun addUser(u:JSONObject){
   val id=u.optLong("id");if(id<=0)return
+  if(id==owner)ownerNames=AddressMetadata.usernames(u)
   if(u.optJSONObject("type")?.optString("@type")!="userTypeRegular"){users.remove(id);return}
   val name=listOf(u.optString("first_name"),u.optString("last_name")).filter{it.isNotBlank()}.joinToString(" ")
   users[id]=PersonalPeer(id,name.ifBlank{id.toString()},"contact",userId=id,photoId=photoId(u.optJSONObject("profile_photo")))
