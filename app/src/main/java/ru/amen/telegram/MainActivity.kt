@@ -818,6 +818,7 @@ class MainActivity:ComponentActivity(){
  var format by rememberSaveable{mutableStateOf("Все")}
  var url by remember{mutableStateOf("")}
  var checksum by remember{mutableStateOf("")}
+ var accessEntry by remember{mutableStateOf<CatalogEntry?>(null)}
  var deleteCandidate by remember{mutableStateOf<File?>(null)}
  val installed=remember(revision){ModelFiles.list(this@MainActivity)}
  val currentModel=s.get("model_"+ModelPolicy.provider(s))
@@ -826,7 +827,7 @@ class MainActivity:ComponentActivity(){
   if(file.extension.equals("gguf",true)&&!GgufEngine.available){status="Нужна полная сборка с GGUF";return}
   s.put("provider","Локальная модель");s.put("model_Локальная модель",file.name);p="Локальная модель";revision++;status="Выбрана: "+file.name
  }
- fun download(source:String,hash:String,label:String){
+ fun download(source:String,hash:String,label:String,useToken:Boolean=true){
   if(busy||source.isBlank())return
   busy=true;status="";transfer="Подключение…";transferFraction=null;downloadingModel=label
   val task=scope.launch(start=CoroutineStart.LAZY){
@@ -834,7 +835,7 @@ class MainActivity:ComponentActivity(){
    try{
     val file=withContext(Dispatchers.IO){
      var last=0L
-     ModelFiles.download(this@MainActivity,source,hash,s.secret("hf")){n,total->
+     ModelFiles.download(this@MainActivity,source,hash,if(useToken)s.secret("hf") else ""){n,total->
       if(n-last>=1024*1024||n==total){last=n;scope.launch{
        if(downloadJob==job){transfer=if(total>0)(n*100/total).toString()+"% · "+(n/1048576)+" / "+(total/1048576)+" МБ" else (n/1048576).toString()+" МБ";transferFraction=if(total>0)(n.toDouble()/total).toFloat().coerceIn(0f,1f) else null}
       }}
@@ -843,7 +844,7 @@ class MainActivity:ComponentActivity(){
     if(file.extension.equals("gguf",true)&&!GgufEngine.available){revision++;status="Файл сохранён. Для запуска нужна полная сборка."}
     else{activateLocal(file);status="Скачана и выбрана: "+file.name}
    }catch(e:CancellationException){status="Загрузка отменена";throw e}
-   catch(e:Exception){status="Ошибка загрузки: "+(e.message?.take(160)?:"неизвестно")}
+   catch(e:Exception){status="Ошибка загрузки: "+(if(e is IllegalStateException||e is IllegalArgumentException)e.message?.take(200).orEmpty() else Api.errorMessage(e))}
    finally{busy=false;transfer="";transferFraction=null;downloadingModel="";downloadJob=null}
   }
   downloadJob=task;task.start()
@@ -868,7 +869,7 @@ class MainActivity:ComponentActivity(){
   Text("Каталог локальных моделей",fontSize=17.sp,fontWeight=FontWeight.Bold)
   Text("Выбери модель и скачай прямо в приложение.",fontSize=12.sp,color=AmenMuted,lineHeight=16.sp)
   FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("Все",".task","GGUF").forEach{item->FilterChip(format==item,{format=item},label={Text(item,fontSize=12.sp)})}}
-  val entries=ModelCatalog.entries.filter{entry->format=="Все"||(format==".task"&&entry.file.endsWith(".task"))||(format=="GGUF"&&entry.file.endsWith(".gguf"))}.sortedBy{if(it.file.endsWith(".gguf")&&!GgufEngine.available)1 else 0}
+  val entries=ModelCatalog.entries.filter{entry->format=="Все"||(format==".task"&&entry.file.endsWith(".task"))||(format=="GGUF"&&entry.file.endsWith(".gguf"))}.sortedBy{(if(it.file.endsWith(".gguf")&&!GgufEngine.available)2 else 0)+(if(it.requiresAccess)1 else 0)}
   entries.forEach{entry->
    val file=installed.firstOrNull{it.name==entry.file}
    val compatible=!entry.file.endsWith(".gguf")||GgufEngine.available
@@ -881,15 +882,30 @@ class MainActivity:ComponentActivity(){
       Column(Modifier.weight(1f)){Text(entry.title,fontSize=14.sp,fontWeight=FontWeight.Bold,lineHeight=18.sp);Text(entry.size+" · "+if(entry.file.endsWith(".gguf"))"GGUF" else "MediaPipe",fontSize=11.sp,color=AmenMuted)}
      }
      Text(entry.notes,fontSize=12.sp,color=AmenMuted,lineHeight=16.sp)
+     Text(if(entry.requiresAccess)"Требуется лицензия и HF-токен" else "Открытая загрузка · без ключа",fontSize=11.sp,color=if(entry.requiresAccess)violet else AmenGreen)
      Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
       TextButton(onClick={runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(entry.page)))}.onFailure{status="Не удалось открыть страницу модели"}},contentPadding=PaddingValues(horizontal=4.dp)){Text("Лицензия",fontSize=12.sp)}
       Spacer(Modifier.weight(1f))
-      Button(enabled=!busy&&compatible&&!active,onClick={if(file!=null)activateLocal(file) else download(entry.download,"",entry.title)},contentPadding=PaddingValues(horizontal=12.dp,vertical=6.dp)){
-       Text(when{loading->"Загрузка…";!compatible->"Нужна Full";active->"Активна";file!=null->"Выбрать";else->"Скачать"},fontSize=12.sp)
+      Button(enabled=!busy&&compatible&&!active,onClick={if(file!=null)activateLocal(file) else if(entry.requiresAccess)accessEntry=entry else download(entry.download,"",entry.title,false)},contentPadding=PaddingValues(horizontal=12.dp,vertical=6.dp)){
+       Text(when{loading->"Загрузка…";!compatible->"Нужна Full";active->"Активна";file!=null->"Выбрать";entry.requiresAccess->"Доступ / скачать";else->"Скачать"},fontSize=12.sp)
       }
      }
     }
    }
+  }
+  accessEntry?.let{entry->
+   AlertDialog(onDismissRequest={accessEntry=null},title={Text("Доступ к "+entry.title,fontSize=17.sp)},text={
+    Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+     Text("Hugging Face требует согласия с условиями Gemma. Войди в свой аккаунт, прими условия и создай токен с правом чтения этой модели.",fontSize=13.sp,lineHeight=18.sp)
+     TextButton(onClick={runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(entry.page)))}}){Text("Открыть лицензию")}
+     TextButton(onClick={runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://huggingface.co/settings/tokens")))}}){Text("Создать HF-токен")}
+     SecretField("HF-токен (hf_…)",s,"hf")
+    }
+   },confirmButton={TextButton(onClick={
+    val token=runCatching{s.secret("hf")}.getOrDefault("")
+    if(!token.matches(Regex("hf_[A-Za-z0-9]+"))){status="Ошибка: сохрани действительный HF-токен";accessEntry=null}
+    else{accessEntry=null;download(entry.download,"",entry.title,true)}
+   }){Text("Скачать")}},dismissButton={TextButton(onClick={accessEntry=null}){Text("Отмена")}})
   }
   if(!GgufEngine.available)Tile("GGUF","Для запуска GGUF установи полную сборку. Модели .task доступны в обычной версии.")
   TextButton(onClick={advanced=!advanced},modifier=Modifier.fillMaxWidth()){Text(if(advanced)"Скрыть настройки" else "Импорт и настройки");Icon(if(advanced)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
