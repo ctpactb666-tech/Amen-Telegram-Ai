@@ -252,7 +252,8 @@ class MainActivity:ComponentActivity(){
  "Правила ответов"->{
  Flag("Личный аккаунт (TDLib)","Экспериментальный транспорт; останови службу перед переключением",s,"personal_transport")
  Flag("Приветствия от моего аккаунта","Только выбранные чаты и топики, с пометкой Amen AI",s,"personal_greetings",true)
- Flag("Локальный ИИ от моего аккаунта","Только /amen_ai_local по явному запросу собеседника",s,"personal_local_ai")
+ Flag("Локальный ИИ от моего аккаунта","Только явный запрос собеседника",s,"personal_local_ai")
+ LinkTile("Контекстная память","Сеансы, разрешения и очистка"){nav("Контекстная память")}
  Text("Личный режим работает отдельно от Business. Автоответы по обычному тексту пока ограничены приветствиями; для ИИ нужна явная команда. Старые сообщения не обрабатываются.")
  Flag("Личные сообщения","Разрешённые чаты Telegram Business",s,"private_enabled")
  Flag("Приветствия в личке","Быстрый ответ на отдельное приветствие",s,"private_greetings")
@@ -399,6 +400,26 @@ class MainActivity:ComponentActivity(){
  }
  LinkTile("Черновики","Проверить реальную генерацию выбранной модели"){nav("Черновики")}
  Text("Распознавание по ключевым фразам не гарантирует понимание иронии или сложного контекста. Примеры на этом экране не отправляются в Telegram.")
+ }
+ "Контекстная память"->{
+ val lists by PersonalDirectory.state.collectAsState()
+ var on by remember{mutableStateOf(s.flag("personal_context",false))}
+ var confirm by remember{mutableStateOf(false)}
+ ChatToggle("Контекстная память","По явной команде собеседника, только в ОЗУ",on){on=it;s.setFlag("personal_context",it);if(!it)PersonalMemory.sessions.clear();revision++}
+ Text("Собеседник: /amen_ai_context вопрос. Разовый запрос /amen_ai_local не использует и не пополняет память. /amen_ai_forget удаляет собственный контекст в текущем чате и топике.")
+ Text("До 4 пар вопрос/ответ, 30 минут после последней записи, не более 100 сеансов. Последние 2 пары ограничиваются по длине перед передачей локальной модели. Никакого облачного ИИ или обучения на переписке.")
+ val sessions=remember(revision,lists.owner){PersonalMemory.sessions.info(lists.owner)}
+ Tile("Активные сеансы",sessions.size.toString())
+ sessions.forEach{session->
+ val key=session.key
+ val chat=lists.chats.find{it.id==key.chat}?.label?:key.chat.toString()
+ val person=lists.contacts.find{it.id==key.user}?.label?:key.user.toString()
+ Tile(chat+" · "+person,"Топик "+key.topic+" · "+session.turns+" пар · ещё примерно "+session.remainingMinutes+" мин")
+ TextButton(onClick={PersonalMemory.sessions.forget(key);revision++}){Text("Очистить этот сеанс")}
+ }
+ Action("Очистить всю контекстную память"){confirm=true}
+ if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Очистить все сеансы?")},text={Text("Удаляются только временные данные помощника, не сообщения Telegram.")},confirmButton={TextButton(onClick={PersonalMemory.sessions.clear();confirm=false;revision++}){Text("Очистить")}},dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
+ Text("При остановке службы, отключении аккаунта или завершении процесса контекст сбрасывается.")
  }
  "Черновики"->{
  var question by remember{mutableStateOf("")}

@@ -41,6 +41,18 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
    if(outgoing.remove(key))s.log(if(type=="updateMessageSendSucceeded")"Личный аккаунт: доставка подтверждена" else "Личный аккаунт: отправка не удалась; без повтора")
    return
   }
+  if(type=="updateNewMessage"&&ready()){
+   val m=e.optJSONObject("message")
+   if(m!=null&&!m.optBoolean("is_outgoing")){
+    val content=m.optJSONObject("content");val sender=m.optJSONObject("sender_id")
+    if(content?.optString("@type")=="messageText"&&content.optJSONObject("text")?.optString("text")?.trim()==LocalReplyProtocol.FORGET&&sender?.optString("@type")=="messageSenderUser"){
+     val owner=PersonalDirectory.state.value.owner;val uid=sender.optLong("user_id");val chat=m.optLong("chat_id")
+     val peer=PersonalDirectory.state.value.chats.find{it.id==chat};val topic=topic(m,peer?.forum)
+     if(owner>0&&uid>0&&topic!=null)PersonalMemory.sessions.forget(ConversationKey(owner,chat,topic,uid))
+     return
+    }
+   }
+  }
   if(!enabled()){enabledSince=0;return}
   if(enabledSince==0L){enabledSince=AssistantService.personalStartedAt.coerceAtLeast(System.currentTimeMillis()-5000L)}
   if(type!="updateNewMessage")return
@@ -66,13 +78,15 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
   val content=m.optJSONObject("content")?:return
   if(content.optString("@type")!="messageText")return
   val text=content.optJSONObject("text")?.optString("text")?:return
+  val memoryKey=ConversationKey(owner,chat,topic,uid)
   val key=chat to mid
   if(!seen.add(key))return
   if(seen.size>1024)seen.remove(seen.first())
   if(!permitted(owner,peer,topic,uid))return
   val hello=if(s.flag("personal_greetings",true))GreetingPolicy.reply(text) else null
   val help=text.trim()==LocalReplyProtocol.HELP&&s.flag("personal_local_ai")
-  val query=if(s.flag("personal_local_ai"))LocalReplyProtocol.query(text) else null
+  val contextQuery=if(s.flag("personal_local_ai")&&s.flag("personal_context",false))LocalReplyProtocol.contextQuery(text) else null
+  val query=if(s.flag("personal_local_ai"))LocalReplyProtocol.query(text)?:contextQuery else null
   if(hello==null&&!help&&query==null)return
   val interval=if(hello!=null)60000L else 5000L
   val lastKey="personal_last_"+owner+"_"+chat+"_"+topic
@@ -81,17 +95,22 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
    return enabled()&&PersonalDirectory.state.value.owner==owner&&permitted(owner,peer,topic,uid)&&
     t-stamp<=30000L&&t>=stamp-1000L&&t-globalLast>=2000L&&
     ReplyPolicy.eligible(t,stamp,s.get(lastKey).toLongOrNull()?:0,s.get(pauseKey).toLongOrNull()?:0,true,true,true,interval)&&
-    (if(hello!=null)s.flag("personal_greetings",true) else s.flag("personal_local_ai"))
+    (if(hello!=null)s.flag("personal_greetings",true) else s.flag("personal_local_ai"))&&
+    (contextQuery==null||s.flag("personal_context",false))
   }
   if(!stillAllowed()||work?.isActive==true||pending.size>=20)return
   if(hello!=null||help){
-   dispatch(owner,chat,mid,topic,if(hello!=null)"Amen AI: "+hello else LocalReplyProtocol.NOTICE,lastKey,::stillAllowed)
+   dispatch(owner,chat,mid,topic,if(hello!=null)"Amen AI: "+hello else LocalReplyProtocol.PERSONAL_NOTICE,lastKey,::stillAllowed)
    return
   }
   if(ModelPolicy.provider(s)!="Локальная модель"||query==null)return
+  val snapshot=if(contextQuery!=null)PersonalMemory.sessions.snapshot(memoryKey) else null
   work=scope.launch(Dispatchers.IO){
-   val answer=try{Api.localReply(context,s,query)}catch(e:CancellationException){throw e}catch(_:Exception){s.log("Личный аккаунт: локальная модель не ответила");return@launch}
-   synchronized(this@PersonalReplies){dispatch(owner,chat,mid,topic,answer,lastKey){stillAllowed()&&ModelPolicy.provider(s)=="Локальная модель"}}
+   val answer=try{Api.localReply(context,s,query,snapshot?.context.orEmpty())}catch(e:CancellationException){throw e}catch(_:Exception){s.log("Личный аккаунт: локальная модель не ответила");return@launch}
+   synchronized(this@PersonalReplies){
+    val sent=dispatch(owner,chat,mid,topic,answer,lastKey){stillAllowed()&&ModelPolicy.provider(s)=="Локальная модель"&&(snapshot==null||PersonalMemory.sessions.current(snapshot))}
+    if(sent&&snapshot!=null&&s.flag("personal_context",false))PersonalMemory.sessions.remember(memoryKey,snapshot,query,answer)
+   }
   }
  }
  private fun permitted(owner:Long,peer:PersonalPeer,topic:Long,uid:Long):Boolean{
@@ -106,16 +125,17 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
    else->false
   }
  }
- private fun dispatch(owner:Long,chat:Long,mid:Long,topic:Long,text:String,lastKey:String,check:()->Boolean){
-  if(text.isBlank()||!check())return
+ private fun dispatch(owner:Long,chat:Long,mid:Long,topic:Long,text:String,lastKey:String,check:()->Boolean):Boolean{
+  if(text.isBlank()||!check())return false
   val tag="personal-send:"+UUID.randomUUID()
   val request=PersonalSendPolicy.request(chat,mid,topic,text,tag)
   val now=System.currentTimeMillis()
   s.put(lastKey,now.toString());globalLast=now
   pending[tag]=chat to mid
   transmit(request)
+  return true
  }
- @Synchronized fun stop(){work?.cancel();work=null;enabledSince=0;connected=false;pending.clear();outgoing.clear();seen.clear()}
+ @Synchronized fun stop(){PersonalMemory.sessions.clear();work?.cancel();work=null;enabledSince=0;connected=false;pending.clear();outgoing.clear();seen.clear()}
  private fun topic(m:JSONObject,forum:Boolean?):Long?{
   if(forum==null)return null
   val t=m.optJSONObject("topic_id")

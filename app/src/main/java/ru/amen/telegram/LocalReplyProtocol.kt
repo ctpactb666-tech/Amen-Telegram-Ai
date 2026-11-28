@@ -3,5 +3,9 @@ object LocalReplyProtocol{
  const val HELP="/amen_ai"
  const val PREFIX="/amen_ai_local "
  const val NOTICE="Это автоматический помощник Amen AI. Для добровольной обработки одного твоего вопроса локальной моделью на телефоне владельца отправь /amen_ai_local и свой вопрос. Вопрос не передаётся облачному ИИ и не используется для обучения; приложение не сохраняет его текст. Без этой команды ИИ не отвечает. В любой момент можно не пользоваться командой. Ответ может быть неточным."
+ const val CONTEXT_PREFIX="/amen_ai_context "
+ const val FORGET="/amen_ai_forget"
+ const val PERSONAL_NOTICE="Amen AI — автоматический помощник. /amen_ai_local вопрос: разовый локальный ответ без памяти. /amen_ai_context вопрос: добровольное использование и сохранение только твоих явно отправленных контекстных вопросов и ответов в ОЗУ до 30 минут после последнего запроса (если владелец включил эту функцию); ответ виден в этом же чате. /amen_ai_forget очищает твою память здесь. Без облака и обучения. Не отправляй чужие данные или секреты."
+ fun contextQuery(text:String):String?=text.takeIf{it.startsWith(CONTEXT_PREFIX)}?.removePrefix(CONTEXT_PREFIX)?.trim()?.takeIf{it.isNotBlank()&&it.length<=500}
  fun query(text:String):String?=text.takeIf{it.startsWith(PREFIX)}?.removePrefix(PREFIX)?.trim()?.takeIf{it.isNotBlank()&&it.length<=500}
 }

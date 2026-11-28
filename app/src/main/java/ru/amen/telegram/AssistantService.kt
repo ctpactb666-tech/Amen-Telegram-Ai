@@ -127,7 +127,7 @@ class AssistantService:Service(){
  s.put(k,now.toString());Api.telegram(token,"sendMessage",data)
  s.log("Приветствие обычного бота: группа "+id+", топик "+topic)
  }
- override fun onDestroy(){running=false;personalRunning=false;scope.cancel();super.onDestroy()}
+ override fun onDestroy(){running=false;personalRunning=false;PersonalMemory.sessions.clear();scope.cancel();super.onDestroy()}
  companion object{@Volatile var running=false;private set
  @Volatile var personalRunning=false;private set
  @Volatile var personalStartedAt=0L;private set}
