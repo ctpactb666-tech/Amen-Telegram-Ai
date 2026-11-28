@@ -65,6 +65,7 @@ class MainActivity:ComponentActivity(){
  var loginPreference by rememberSaveable{mutableStateOf("phone")}
  var knowledgeFolder by rememberSaveable{mutableStateOf(KnowledgeFolder.GENERAL.name)}
  var running by remember{mutableStateOf(AssistantService.running)}
+ var showMore by rememberSaveable{mutableStateOf(false)}
  var busy by remember{mutableStateOf(false)}
  var status by remember{mutableStateOf("")}
  var revision by remember{mutableIntStateOf(0)}
@@ -141,11 +142,11 @@ class MainActivity:ComponentActivity(){
  if(page!="Добро пожаловать")Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
  if(page !in tabs && page!="Добро пожаловать")IconButton(onClick={nav(LayoutPolicy.parent(page))}){Icon(Icons.Outlined.ArrowBack,contentDescription="Назад",tint=cyan)}
  if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(40.dp));Column{Text("AMEN",fontSize=20.sp,fontWeight=FontWeight.Bold);Text("TELEGRAM AI",fontSize=10.sp,color=cyan)}}}else Text(page,fontSize=if(maxWidth<360.dp)18.sp else 22.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
- if(running&&!width)Box(Modifier.padding(4.dp)){Text("●",color=Color(0xFF5CE3AA),fontSize=16.sp)}
+ if(page=="Главная"&&!width)AmenStatus(running,activeText="Активен",inactiveText="Стоп")
  if(!width)IconButton(onClick={nav("Настройки")}){Icon(Icons.Outlined.Settings,contentDescription="Настройки",tint=cyan)}
  }
  Box(Modifier.weight(1f).fillMaxWidth()){
- Column(Modifier.widthIn(max=760.dp).fillMaxWidth().align(Alignment.TopCenter).graphicsLayer{alpha=transition.value}.verticalScroll(pageScroll).padding(horizontal=if(maxWidth<360.dp)12.dp else 16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+ Column(Modifier.widthIn(max=760.dp).fillMaxWidth().align(Alignment.TopCenter).graphicsLayer{alpha=transition.value}.verticalScroll(pageScroll).padding(horizontal=if(maxWidth<360.dp)12.dp else 16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(if(page=="Главная")8.dp else 10.dp)){
  when(page){
  "Добро пожаловать"->{
  Spacer(Modifier.height(8.dp));AmenMark(Modifier.fillMaxWidth().widthIn(max=320.dp).aspectRatio(1f).align(Alignment.CenterHorizontally))
@@ -221,16 +222,17 @@ class MainActivity:ComponentActivity(){
  val knowledgeCount=remember(revision){KnowledgeFolders.count(s)+runCatching{LearningStore(s).examples().count{it.enabled}}.getOrDefault(0)}
  AmenHero(running)
  AmenMetrics(s.repliesToday(),allowedGroups,knowledgeCount)
- AmenPower(running,animate=motion,onClick={
+ AmenPower(running,autoReply=s.flag("auto_send"),animate=motion,onClick={
  if(running){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
  else if(SenderPolicy.mode(s)==SenderMode.PERSONAL&&!s.flag("personal_transport")){nav("Правила ответов")}
  else if(SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase!="ready"){nav("Личный аккаунт")}
  else if(SenderPolicy.mode(s)==SenderMode.BOT&&runCatching{s.secret("bot")}.getOrDefault("").isBlank()){nav("Подключение Telegram")}
  else{if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS);startForegroundService(Intent(this@MainActivity,AssistantService::class.java))}
  })
+ AmenShortcuts(listOf(AmenShortcut("Чаты и группы","Разрешения и топики","Чаты"),AmenShortcut("Правила ответов","Автоматизация","Правила ответов"),AmenShortcut("Обучение ИИ","Стиль и примеры","Обучение"),AmenShortcut("База знаний","Память владельца","База знаний")),compact=true,nav=nav)
  LinkTile("Личный аккаунт",if(account.phase=="ready")account.account.ifBlank{"Подключён"} else "Не подключён · Настроить Telegram"){nav("Личный аккаунт")}
- Text("Управление",fontSize=18.sp,fontWeight=FontWeight.Bold)
- AmenShortcuts(listOf(AmenShortcut("Чаты и группы","Разрешения и топики","Чаты"),AmenShortcut("Правила ответов","Автоматизация","Правила ответов"),AmenShortcut("Обучение ИИ","Стиль и примеры","Обучение"),AmenShortcut("База знаний","Память владельца","База знаний"),AmenShortcut("Модели",ModelPolicy.provider(s),"Модели"),AmenShortcut("Поручения","Задания и сроки","Поручения"),AmenShortcut("Ресурсы","ОЗУ и батарея","Ресурсы"),AmenShortcut("История","Журнал событий","История"),AmenShortcut("Статистика ИИ","Задержка и токены","Статистика ИИ"),AmenShortcut("Черновики","Редактор ответов","Черновики")),nav)
+ TextButton(onClick={showMore=!showMore},modifier=Modifier.fillMaxWidth()){Text(if(showMore)"Скрыть дополнительные инструменты" else "Все инструменты");Icon(if(showMore)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
+ if(showMore)AmenShortcuts(listOf(AmenShortcut("Модели",ModelPolicy.provider(s),"Модели"),AmenShortcut("Поручения","Задания и сроки","Поручения"),AmenShortcut("Ресурсы","ОЗУ и батарея","Ресурсы"),AmenShortcut("История","Журнал событий","История"),AmenShortcut("Статистика ИИ","Задержка и токены","Статистика ИИ"),AmenShortcut("Черновики","Редактор ответов","Черновики")),nav=nav)
  }
  "Чаты"->{
  AmenSection("Чаты","Выбери, где разрешены ответы")
@@ -251,7 +253,7 @@ class MainActivity:ComponentActivity(){
  AmenFilter(selected=selectedTab==0,onClick={selectedTab=0},label={Text("Личные")})
  AmenFilter(selected=selectedTab==1,onClick={selectedTab=1},label={Text("Группы")})
  }
- OutlinedTextField(query,{query=it},label={Text("Имя, группа или ID")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+ AmenSearch(query){query=it}
  Text("Никому не отвечаем без явного разрешения.",color=violet)
  if(selectedTab==0){
  Text("Здесь появляются собеседники из доступных боту Business-чатов. Полный список контактов Telegram пока недоступен.")
@@ -296,7 +298,7 @@ class MainActivity:ComponentActivity(){
  FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){
  listOf("Контакты","Личные","Группы").forEachIndexed{i,label->AmenFilter(selected=tab==i,onClick={tab=i},label={Text(label)})}
  }
- OutlinedTextField(query,{query=it},label={Text("Поиск по названию или ID")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+ AmenSearch(query){query=it}
  val basePeers=if(tab==0)lists.contacts else lists.chats.filter{it.kind==if(tab==1)"private" else "group"}
  fun allowed(p:PersonalPeer)=PersonalPermissions.enabled(s,lists.owner,p.kind,p.id)
  FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Все ("+basePeers.size+")","Активные ("+basePeers.count{allowed(it)}+")","Выключены ("+basePeers.count{!allowed(it)}+")").forEachIndexed{i,label->AmenFilter(permissionFilter==i,onClick={permissionFilter=i},label={Text(label)})}}
@@ -362,7 +364,7 @@ class MainActivity:ComponentActivity(){
  OutlinedTextField(feedback,{feedback=it},label={Text("Исправление / новое правило")},modifier=Modifier.fillMaxWidth(),minLines=3)
  Action("Сохранить в память",feedback.isNotBlank()&&feedback.length<=4000){runCatching{KnowledgeFolders.append(s,KnowledgeFolder.GENERAL,feedback)}.onSuccess{feedback="";revision++}.onFailure{status=it.message?:"Ошибка сохранения"}}
  val examples=remember(revision){runCatching{LearningStore(s).examples()}.getOrDefault(emptyList())}
- Tile("Прогресс обучения",KnowledgeFolders.count(s).toString()+" записей · "+examples.count{it.enabled}+" активных примеров. Процент адаптации не измеряется.")
+ AmenLearningProgress(examples.count{it.enabled},examples.size,KnowledgeFolders.count(s))
  Action("Посмотреть, что я уже знаю"){nav("База знаний")}
  LinkTile("История обучения","Журнал изменений"){nav("История")}
  LinkTile("Примеры ответов","Обучение на твоих примерах"){nav("Примеры ответов")}
@@ -597,7 +599,7 @@ class MainActivity:ComponentActivity(){
  var confirmImport by remember{mutableStateOf(false)}
  FlowRow(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("Мои знания","Документы","Правила").forEachIndexed{i,t->AmenFilter(tab==i,onClick={tab=i},label={Text(t)})}}
  if(tab==0){
- KnowledgeFolder.entries.forEach{f->LinkTile(f.label,KnowledgeFolders.count(s,f).toString()+" записей"){knowledgeFolder=f.name;nav("Папка знаний")}}
+ KnowledgeFolder.entries.forEach{f->AmenFolderRow(f,KnowledgeFolders.count(s,f)){knowledgeFolder=f.name;nav("Папка знаний")}}
  Action("+ Добавить знания"){add=true}
  }else if(tab==1){
  Tile("Документы","Поддерживается импорт и экспорт TXT общей папки. PDF и DOCX пока не разбираются автоматически.")
@@ -823,7 +825,7 @@ class MainActivity:ComponentActivity(){
  }
  }
  if(busy||status.isNotBlank())Box(Modifier.padding(horizontal=12.dp,vertical=4.dp)){AmenResult(status,busy){status=""}}
- if(page!="Добро пожаловать"&&!width)NavigationBar(containerColor=panel){
+ if(page!="Добро пожаловать"&&!width)NavigationBar(containerColor=panel,modifier=Modifier.height(64.dp),windowInsets=WindowInsets(0,0,0,0)){
  tabs.forEachIndexed{i,t->NavigationBarItem(selected=LayoutPolicy.tab(page)==t,onClick={nav(t)},icon={Icon(amenIcon(t),contentDescription=null,modifier=Modifier.size(23.dp))},colors=NavigationBarItemDefaults.colors(selectedIconColor=cyan,selectedTextColor=cyan,indicatorColor=Color(0xFF25284B),unselectedIconColor=AmenMuted,unselectedTextColor=AmenMuted),label={Text(t,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)})}
  }
  }
