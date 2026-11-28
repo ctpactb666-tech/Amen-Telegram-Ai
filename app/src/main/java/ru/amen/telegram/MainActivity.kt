@@ -182,11 +182,40 @@ class MainActivity:ComponentActivity(){
  if(security)Tile("Безопасность","API-ключи зашифрованы Android Keystore. Личная сессия сохраняется на устройстве. Для входа нужны собственные API ID и API Hash.")
  }
  "Telegram Business"->ScreenContent {
- AmenSection("Telegram Business","Подключение одного бота")
+ AmenSection("Подключение бота","Один бот · группы и Telegram Business")
  SecretField("Bot Token",s,"bot")
- Action("Проверить бота",!busy){work{val bot=Api.telegram(s.secret("bot"),"getMe").getJSONObject("result");"Бот: @"+bot.optString("username")}}
- Text("В Telegram: Настройки → Telegram Business → Чат-боты. Подключи бота и разреши нужные личные чаты. Не подключай токен одновременно к другому getUpdates/webhook.")
- Action("Перейти на главную"){nav("Главная")}
+ val token=runCatching{s.secret("bot")}.getOrDefault("")
+ val count=remember(revision,token){if(token.isBlank())0 else ChatDirectory(s,token).all().count{it.group&&it.topic==0L}}
+ Tile("Состояние",if(running&&SenderPolicy.mode(s)==SenderMode.BOT)AssistantService.botStatus else "Служба не запущена · "+AssistantService.botStatus)
+ if(AssistantService.businessStatus.isNotBlank())Tile("Личный Business",AssistantService.businessStatus)
+ Action("Проверить токен и права",!busy&&token.isNotBlank()){work{
+  val me=Api.telegram(token,"getMe").getJSONObject("result")
+  val webhook=Api.telegram(token,"getWebhookInfo").getJSONObject("result").optString("url")
+  "Бот @"+me.optString("username")+" · группы: "+(if(me.optBoolean("can_join_groups"))"да" else "нет")+" · Business: "+(if(me.optBoolean("can_connect_to_business"))"да" else "нет")+(if(webhook.isNotBlank())" · активен webhook" else "")
+ }}
+ Action("Подключить бота и искать чаты",!busy&&!running&&token.isNotBlank()){
+  work{
+   Api.telegram(token,"getMe")
+   check(Api.telegram(token,"getWebhookInfo").getJSONObject("result").optString("url").isBlank()){"У бота активен webhook. Отключи его у прежнего сервиса вручную."}
+   withContext(Dispatchers.Main){
+    s.put("sender_mode",SenderMode.BOT.name)
+    startForegroundService(Intent(this@MainActivity,AssistantService::class.java).setAction("DISCOVER"))
+    if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS)
+   }
+   "Запущено обнаружение чатов. Автоответы в этом режиме не отправляются."
+  }
+ }
+ if(running)Action("Остановить службу"){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
+ Action("Добавить бота в группу",!busy&&token.isNotBlank()){work{
+  val username=Api.telegram(token,"getMe").getJSONObject("result").getString("username")
+  require(username.matches(Regex("[A-Za-z0-9_]+"))){"Не удалось определить имя бота"}
+  withContext(Dispatchers.Main){startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://t.me/"+username+"?startgroup=amen")))}
+  "Выбери группу в Telegram. Затем отправь в ней сообщение или команду боту."
+ }}
+ LinkTile("Группы и чаты","Обнаружено групп: "+count){nav("Чаты")}
+ Tile("Подключение к личке","В Telegram открой Настройки → Telegram Business / Чат-боты и добавь этого бота. Разреши нужные личные чаты, затем отправь новое сообщение с другого аккаунта. Проверка токена сама по себе не подключает личку.")
+ Tile("Группы","Бот должен быть участником группы. Telegram Bot API не выдаёт список всех групп личного аккаунта. Для обнаружения отправь команду боту в каждой нужной группе.")
+ if(running&&AssistantService.botDiscoveryOnly)Text("Сейчас работает только поиск чатов. Для автоответов останови поиск, выбери разрешения и запусти помощника с главной.",fontSize=12.sp,color=AmenMuted)
  }
  "Отправитель"->ScreenContent {
  var sender by remember{mutableStateOf(SenderPolicy.mode(s))}
@@ -205,7 +234,8 @@ class MainActivity:ComponentActivity(){
  var code by remember{mutableStateOf("")}
  var password by remember{mutableStateOf("")}
  var confirmLogout by remember{mutableStateOf(false)}
- Text("Используй только собственные API ID и API Hash из my.telegram.org. Не передавай их другим.")
+ Tile("Для входа нужен Telegram API","API ID и API Hash обязательны даже при входе по QR. Bot Token и ключи ИИ сюда не подходят. В Basic-версии личный вход недоступен.")
+ Text("Используй только собственные API ID и API Hash из my.telegram.org. Не передавай их другим.",fontSize=12.sp,color=AmenMuted)
  val editable=account.phase in listOf("idle","unavailable")
  AmenAuthProgress(account.phase)
  val savedCredentials=remember(revision,account.phase){(s.get("td_api_id").toIntOrNull()?:0)>0&&runCatching{s.secret("td_api_hash").matches(Regex("[a-fA-F0-9]{32}"))}.getOrDefault(false)}
@@ -216,6 +246,7 @@ class MainActivity:ComponentActivity(){
  }
  Tile("TDLib",if(PersonalAccount.available)"Нативная библиотека обнаружена" else "Нативная библиотека отсутствует: вход недоступен в этой сборке.")
  if(!savedCredentials)Text("Сначала сохрани собственные API ID и API Hash.",color=AmenMuted,fontSize=12.sp)
+ LaunchedEffect(account.phase,loginPreference){if(account.phase=="phone"&&loginPreference=="qr")PersonalAccount.qr()}
  if(editable)TextButton(onClick={runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://my.telegram.org")))}.onFailure{status="Не удалось открыть браузер"}}){Text("Открыть my.telegram.org")}
  Tile("Статус",account.detail.ifBlank{"Не подключён"}+(if(account.account.isNotBlank())" · "+account.account else ""))
  Action("Подключить личный аккаунт",editable&&PersonalAccount.available&&savedCredentials){PersonalAccount.start(this@MainActivity,s)}
@@ -243,7 +274,8 @@ class MainActivity:ComponentActivity(){
  val knowledgeCount=remember(revision){KnowledgeFolders.count(s)+runCatching{LearningStore(s).examples().count{it.enabled}}.getOrDefault(0)}
  AmenHero(running)
  AmenMetrics(s.repliesToday(),allowedGroups,knowledgeCount)
- AmenPower(running,autoReply=s.flag("auto_send")&&ActivityGate.allowed(s),animate=motion,onClick={
+ if(running&&AssistantService.botDiscoveryOnly)Tile("Поиск чатов","Автоответы отключены на время обнаружения.")
+ AmenPower(running,autoReply=s.flag("auto_send")&&ActivityGate.allowed(s)&&!AssistantService.botDiscoveryOnly,animate=motion,onClick={
  if(running){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
  else if(SenderPolicy.mode(s)==SenderMode.PERSONAL&&!s.flag("personal_transport")){nav("Правила ответов")}
  else if(SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase!="ready"){nav("Личный аккаунт")}
@@ -290,7 +322,23 @@ class MainActivity:ComponentActivity(){
  Text("Добавь бота в группу. Он появится здесь после события участия или сообщения. Для обычных сообщений может потребоваться отключить privacy mode бота через BotFather.")
  Text(if(SenderPolicy.permitsBotGroup(SenderPolicy.mode(s)))"Приветствия отправляются от имени обычного бота." else "Личный режим: обычный бот не отправляет сообщения в группах. Список личного аккаунта находится в отдельном разделе.")
  val groups=entries.filter{it.group&&it.topic==0L&&visible(it)&&(it.label.contains(query,true)||it.id.toString().contains(query))}
- if(groups.isEmpty())Tile("Пока нет групп","Добавь бота в нужную группу и запусти службу.")
+ if(groups.isEmpty())Tile("Пока нет групп","Добавь бота, запусти обнаружение и отправь в группе команду боту.")
+ var chatLookup by rememberSaveable{mutableStateOf("")}
+ OutlinedTextField(chatLookup,{chatLookup=it},label={Text("ID группы или @username")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+ Action("Найти группу вручную",!busy&&chatLookup.trim().matches(Regex("(-[0-9]+|@[A-Za-z0-9_]+)"))){
+  val query=chatLookup.trim()
+  work{
+   val me=Api.telegram(token,"getMe").getJSONObject("result")
+   val chat=Api.telegram(token,"getChat",JSONObject().put("chat_id",query.toLongOrNull()?:query)).getJSONObject("result")
+   require(chat.optString("type") in listOf("group","supergroup")){"Указанный чат не является группой"}
+   val id=chat.getLong("id")
+   val member=Api.telegram(token,"getChatMember",JSONObject().put("chat_id",id).put("user_id",me.getLong("id"))).getJSONObject("result")
+   val memberStatus=member.optString("status")
+   require(memberStatus in listOf("creator","administrator","member")||(memberStatus=="restricted"&&member.optBoolean("is_member"))){"Бот не состоит в этой группе"}
+   directory.remember(KnownChat(id,chat.optString("title",id.toString()),true,chat.optBoolean("is_forum")))
+   "Группа добавлена в список. Разрешения не изменены."
+  }
+ }
  groups.take(botLimit).forEach{g->
  ChatToggle(g.label,"Ответы: "+if(directory.enabled(g))"вкл." else "выкл.",directory.enabled(g),avatar=true,group=true){directory.set(g,it);revision++}
  if(g.forum){
