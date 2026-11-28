@@ -199,7 +199,7 @@ class MainActivity:ComponentActivity(){
  }
  Tile("TDLib",if(PersonalAccount.available)"Нативная библиотека обнаружена" else "Нативная библиотека отсутствует: вход недоступен в этой сборке.")
  if(!savedCredentials)Text("Сначала сохрани собственные API ID и API Hash.",color=AmenMuted,fontSize=12.sp)
- if(editable)TextButton(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://my.telegram.org")))}){Text("Открыть my.telegram.org")}
+ if(editable)TextButton(onClick={runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://my.telegram.org")))}.onFailure{status="Не удалось открыть браузер"}}){Text("Открыть my.telegram.org")}
  Tile("Статус",account.detail.ifBlank{"Не подключён"}+(if(account.account.isNotBlank())" · "+account.account else ""))
  Action("Подключить личный аккаунт",editable&&PersonalAccount.available&&savedCredentials){PersonalAccount.start(this@MainActivity,s)}
  when(account.phase){
@@ -231,7 +231,7 @@ class MainActivity:ComponentActivity(){
  else if(SenderPolicy.mode(s)==SenderMode.PERSONAL&&!s.flag("personal_transport")){nav("Правила ответов")}
  else if(SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase!="ready"){nav("Личный аккаунт")}
  else if(SenderPolicy.mode(s)==SenderMode.BOT&&runCatching{s.secret("bot")}.getOrDefault("").isBlank()){nav("Подключение Telegram")}
- else{if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS);startForegroundService(Intent(this@MainActivity,AssistantService::class.java))}
+ else{runCatching{startForegroundService(Intent(this@MainActivity,AssistantService::class.java));if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS)}.onFailure{status="Не удалось запустить фоновую службу"}}
  })
  AmenShortcuts(listOf(AmenShortcut("Чаты и группы","Разрешения и топики",if(SenderPolicy.mode(s)==SenderMode.PERSONAL)"Личные чаты Telegram" else "Чаты"),AmenShortcut("Правила ответов","Автоматизация","Правила ответов"),AmenShortcut("Обучение ИИ","Стиль и примеры","Обучение"),AmenShortcut("База знаний","Память владельца","База знаний")),compact=true,nav=nav)
  LinkTile("Личный аккаунт",if(account.phase=="ready")account.account.ifBlank{"Подключён"} else "Не подключён · Настроить Telegram"){nav("Личный аккаунт")}
@@ -764,9 +764,11 @@ class MainActivity:ComponentActivity(){
  AmenSection("Диагностика","Проверка готовности помощника")
  var refresh by remember{mutableIntStateOf(0)}
  var checks by remember{mutableStateOf(emptyList<ReadinessItem>())}
+ var failure by remember{mutableStateOf(false)}
  val currentAccount by PersonalAccount.state.collectAsState()
- LaunchedEffect(refresh,currentAccount.phase,running){checks=withContext(Dispatchers.IO){Readiness.inspect(applicationContext,s)}}
- if(checks.isEmpty())LinearProgressIndicator(Modifier.fillMaxWidth())
+ LaunchedEffect(refresh,currentAccount.phase,running){failure=false;checks=emptyList();try{checks=withContext(Dispatchers.IO){Readiness.inspect(applicationContext,s)}}catch(e:CancellationException){throw e}catch(_:Exception){failure=true}}
+ if(failure)Tile("Не удалось выполнить диагностику","Проверь доступность локальных файлов и повтори проверку.")
+ else if(checks.isEmpty())LinearProgressIndicator(Modifier.fillMaxWidth())
  else{
  Tile("Проверки конфигурации",checks.count{it.ok}.toString()+" из "+checks.size+" условий выполнено. Это не результат интеграционного теста.")
  checks.forEach{item->AmenCheckRow(item){item.destination?.let{nav(it)}}}
@@ -784,6 +786,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Правила ответов","Управление автоматизацией"){nav("Правила ответов")}
  LinkTile("Режим активности","Расписание и временная пауза"){nav("Режим активности")}
  LinkTile("Диагностика","Проверка подключения и готовности"){nav("Диагностика")}
+ Tile("Версия приложения","0.28.0 · нативный Android · ARM64")
  LinkTile("Фоновый режим","Системные настройки Android"){
  startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))
  }

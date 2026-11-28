@@ -181,7 +181,7 @@ internal data class AmenShortcut(val title:String,val detail:String,val target:S
 @Composable internal fun AmenAvatar(title:String,group:Boolean,owner:Long=0,photoId:Int=0){
  val paths by PersonalAvatars.paths.collectAsState()
  val path=if(owner>0&&photoId>0)paths[photoId] else null
- LaunchedEffect(owner,photoId,path){if(owner>0&&photoId>0&&path==null){repeat(4){PersonalAccount.requestAvatar(owner,photoId);delay(8000)}}}
+ LaunchedEffect(owner,photoId,path){if(owner>0&&photoId>0&&path==null){repeat(10){PersonalAccount.requestAvatar(owner,photoId);delay(8000)}}}
  val bitmap by produceState<android.graphics.Bitmap?>(null,owner,photoId,path){
   value=null
   if(path!=null&&owner>0)value=withContext(Dispatchers.IO){runCatching{

@@ -5,7 +5,7 @@ data class ReadinessItem(val title:String,val detail:String,val ok:Boolean,val d
 object Readiness{
  fun inspect(context:Context,s:Store):List<ReadinessItem>{
   val personal=SenderPolicy.mode(s)==SenderMode.PERSONAL
-  val native=PersonalAccount.available
+  val native=runCatching{PersonalAccount.available}.getOrDefault(false)
   val phase=PersonalAccount.state.value.phase
   val credentials=(s.get("td_api_id").toIntOrNull()?:0)>0&&runCatching{s.secret("td_api_hash").matches(Regex("[a-fA-F0-9]{32}"))}.getOrDefault(false)
   val token=runCatching{s.secret("bot").isNotBlank()}.getOrDefault(false)
@@ -13,7 +13,7 @@ object Readiness{
   val selected=s.get("model_Локальная модель")
   val file=File(ModelFiles.directory(context),File(selected).name)
   val valid=selected.isNotBlank()&&file.isFile&&runCatching{ModelFiles.validate(file,file.name);true}.getOrDefault(false)
-  val engineReady=valid&&(!file.extension.equals("gguf",true)||GgufEngine.available)
+  val engineReady=valid&&(!file.extension.equals("gguf",true)||runCatching{GgufEngine.available}.getOrDefault(false))
   val lists=PersonalDirectory.state.value
   val permitted=if(personal)lists.owner>0&&(lists.contacts.any{PersonalPermissions.enabled(s,lists.owner,"contact",it.id)}||lists.chats.any{p->PersonalPermissions.enabled(s,lists.owner,p.kind,p.id)&&(p.kind!="group"||p.forum==false||p.forum==true&&lists.topics.any{it.chat==p.id&&!it.closed&&!it.hidden&&PersonalPermissions.enabled(s,lists.owner,"group",p.id,it.id)})}) else runCatching{if(!token)false else ChatDirectory(s,s.secret("bot")).let{d->val entries=d.all();entries.any{p->p.topic==0L&&d.enabled(p)&&(!p.group||!p.forum||entries.any{it.id==p.id&&it.topic>0&&d.enabled(it)})}}}.getOrDefault(false)
   val transport=if(personal)native&&credentials&&phase=="ready"&&s.flag("personal_transport") else token

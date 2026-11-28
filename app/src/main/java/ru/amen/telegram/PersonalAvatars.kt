@@ -14,7 +14,9 @@ object PersonalAvatars {
  @Synchronized fun begin(directory:File){reset();root=directory.canonicalFile}
  @Synchronized fun reset(){root=null;requests.clear();mutable.value=emptyMap()}
  @Synchronized fun request(id:Int,send:(JSONObject)->Unit){
-  if(id<=0||root==null||mutable.value.containsKey(id))return
+  if(id<=0||root==null)return
+  val cached=mutable.value[id]
+  if(cached!=null){if(File(cached).isFile)return;mutable.value=mutable.value-id}
   val now=android.os.SystemClock.elapsedRealtime()
   if(requests[id]?.let{now-it<60000L}==true)return
   // Bound requests to visible page, and concurrent downloads.
