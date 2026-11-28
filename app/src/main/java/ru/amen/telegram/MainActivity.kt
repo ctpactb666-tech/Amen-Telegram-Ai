@@ -253,7 +253,7 @@ class MainActivity:ComponentActivity(){
  var answer by remember{mutableStateOf("")}
  Text("Используй собственный текст или данные, на обработку которых есть согласие. Черновики не отправляются в Telegram автоматически.")
  OutlinedTextField(question,{question=it},label={Text("Ситуация / вопрос")},modifier=Modifier.fillMaxWidth(),minLines=3)
- Text("Модель: "+s.get("provider","OpenAI")+" · "+s.get("model_"+s.get("provider","OpenAI")))
+ Text("Модель: "+ModelPolicy.provider(s)+" · "+s.get("model_"+ModelPolicy.provider(s)))
  Action("Сформировать черновик",!busy&&question.isNotBlank()){
  val q=question;scope.launch{
  busy=true;status=""
@@ -322,16 +322,32 @@ class MainActivity:ComponentActivity(){
  }
  "Модели"->{
  val providers=listOf("OpenAI","Groq","Grok / xAI","DeepSeek","Gemini","Свой сервер","Локальная модель")
- var p by remember(revision/1000000){mutableStateOf(s.get("provider","OpenAI"))}
+ var p by remember{mutableStateOf(ModelPolicy.provider(s))}
+ var mode by remember{mutableStateOf(ModelPolicy.mode(s))}
+ Text("Режим работы",fontWeight=FontWeight.Bold)
+ ModelMode.entries.forEach{item->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){RadioButton(mode==item,onClick={if(!busy){mode=item;s.put("model_mode",item.name);p=ModelPolicy.provider(s)}});Text(item.label)}}
+ Text("Локальный режим запрещает облачные запросы. Бесплатный онлайн — только для моделей с твоим подтверждением тарифа; провайдер может изменить условия.")
  // Refresh the provider after import or download.
- LaunchedEffect(revision){p=s.get("provider","OpenAI")}
- providers.forEach{item->Row(Modifier.fillMaxWidth().clickable{p=item;s.put("provider",item)},verticalAlignment=Alignment.CenterVertically){RadioButton(p==item,onClick={p=item;s.put("provider",item)});Text(item)}}
+ LaunchedEffect(revision){p=ModelPolicy.provider(s)}
+ providers.filter{mode!=ModelMode.LOCAL||it=="Локальная модель"}.forEach{item->Row(Modifier.fillMaxWidth().clickable(enabled=!busy){p=item;s.put("provider",item)},verticalAlignment=Alignment.CenterVertically){RadioButton(p==item,onClick={p=item;s.put("provider",item)},enabled=!busy);Text(item)}}
+ Tile("Активная модель",ModelPolicy.provider(s)+" · "+s.get("model_"+ModelPolicy.provider(s)).ifBlank{"Не выбрана"})
  key(p){
  if(p=="Локальная модель"){
  var url by remember{mutableStateOf("")}
  var checksum by remember{mutableStateOf("")}
  var deleteCandidate by remember{mutableStateOf<File?>(null)}
  Text("Формат .task (MediaPipe LLM Inference, ARM64). Не все модели совместимы.")
+ Text("Каталог локальных моделей",fontWeight=FontWeight.Bold)
+ Text("Модели Gemma требуют принятия лицензии Hugging Face. Открой страницу, войди, прими условия и при необходимости сохрани токен только для чтения. Можно скачать в браузере и импортировать файл.")
+ SecretField("Hugging Face read token (необязательно)",s,"hf")
+ ModelCatalog.entries.forEach{entry->
+ Tile(entry.title,entry.size+" · "+entry.notes)
+ Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+ TextButton(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(entry.page)))}){Text("Лицензия / файл")}
+ TextButton(enabled=!busy,onClick={url=entry.download;checksum="";status="Модель выбрана для скачивания ниже"}){Text("Выбрать для загрузки")}
+ }
+ }
+ Text("Установленные модели и ручная загрузка",fontWeight=FontWeight.Bold)
  Action("Импортировать модель с телефона",!busy){picker.launch(arrayOf("*/*"))}
  OutlinedTextField(url,{url=it},label={Text("Прямая HTTPS-ссылка на .task")},modifier=Modifier.fillMaxWidth())
  OutlinedTextField(checksum,{checksum=it},label={Text("SHA-256 (необязательно)")},modifier=Modifier.fillMaxWidth())
@@ -341,7 +357,7 @@ class MainActivity:ComponentActivity(){
  try{
  val file=withContext(Dispatchers.IO){
  var last=0L
- ModelFiles.download(this@MainActivity,source,hash){n,total->
+ ModelFiles.download(this@MainActivity,source,hash,s.secret("hf")){n,total->
  if(n-last>=1024*1024||n==total){last=n;launch(Dispatchers.Main){transfer=if(total>0)"${n*100/total}% · ${n/1048576} МБ" else "${n/1048576} МБ"}}
  }
  }
@@ -364,6 +380,7 @@ class MainActivity:ComponentActivity(){
  var model by remember{mutableStateOf(s.get("model_"+p))}
  OutlinedTextField(model,{model=it;s.put("model_"+p,it)},label={Text("Название модели вручную")},modifier=Modifier.fillMaxWidth())
  if(model.isNotBlank())key(model){
+ Flag("Подтверждён бесплатный тариф","Проверь лимиты, условия и отключи платное превышение у провайдера",s,ModelPolicy.freeKey(p,model))
  var rateIn by remember{mutableStateOf(s.get("rate_in_"+p+"_"+model))}
  var rateOut by remember{mutableStateOf(s.get("rate_out_"+p+"_"+model))}
  Text("Тариф модели (USD за 1 млн токенов). Вводится вручную; пустое поле — цена неизвестна.")
@@ -383,7 +400,7 @@ class MainActivity:ComponentActivity(){
  }
  var prompt by remember{mutableStateOf("")}
  OutlinedTextField(prompt,{prompt=it},label={Text("Тестовый запрос (свой текст)")},modifier=Modifier.fillMaxWidth(),minLines=3)
- Text("Онлайн-запрос передаётся выбранному API. Автоматические ответы пока используют шаблон, не ИИ.")
+ Text("Локальная модель обрабатывает запрос на телефоне. Онлайн-запрос передаётся выбранному API. Автоответы Telegram пока используют шаблон.")
  Action("Проверить модель",!busy&&prompt.isNotBlank()){val query=prompt;work{Api.draft(this@MainActivity,s,query)}}
  }
  }

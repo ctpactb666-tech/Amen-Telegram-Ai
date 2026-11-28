@@ -10,7 +10,7 @@ import javax.net.ssl.HttpsURLConnection
 object ModelFiles {
     fun directory(context: Context)=File(context.filesDir,"models").apply{mkdirs()}
     fun list(context: Context)=directory(context).listFiles()?.filter{it.isFile&&it.name.endsWith(".task",true)}?.sortedBy{it.name}?:emptyList()
-    suspend fun download(context:Context,source:String,sha256:String,progress:(Long,Long)->Unit):File{
+    suspend fun download(context:Context,source:String,sha256:String,hfToken:String="",progress:(Long,Long)->Unit):File{
         val u=URL(source)
         require(u.protocol=="https"&&u.userInfo==null){"Нужна HTTPS-ссылка"}
         val name=File(u.path).name
@@ -19,10 +19,27 @@ object ModelFiles {
         val dir=directory(context); val target=File(dir,name)
         require(!target.exists()){"Файл уже существует. Удали его или выбери существующую модель."}
         val temp=File.createTempFile("download-",".part",dir)
-        val c=u.openConnection() as HttpsURLConnection
+        var connection:HttpsURLConnection?=null
         try{
-            c.instanceFollowRedirects=false;c.connectTimeout=15000;c.readTimeout=20000
-            check(c.responseCode==200){"HTTP "+c.responseCode+"; требуется прямая ссылка без переадресации"}
+            var next=u
+            var redirects=0
+            while(true){
+                currentCoroutineContext().ensureActive()
+                require(next.protocol=="https"&&next.userInfo==null){"Небезопасное перенаправление"}
+                val c=next.openConnection() as HttpsURLConnection
+                connection=c
+                c.instanceFollowRedirects=false;c.connectTimeout=15000;c.readTimeout=20000
+                if(redirects==0&&next.host.equals("huggingface.co",true)&&hfToken.isNotBlank())c.setRequestProperty("Authorization","Bearer "+hfToken)
+                if(c.responseCode in listOf(301,302,303,307,308)){
+                    val location=c.getHeaderField("Location")?:error("Нет адреса перенаправления")
+                    next=URL(next,location);c.disconnect();connection=null
+                    redirects++;check(redirects<=5){"Слишком много перенаправлений"};continue
+                }
+                check(c.responseCode==200){if(c.responseCode==401||c.responseCode==403)"Доступ закрыт. Прими лицензию модели и проверь HF-токен." else "HTTP "+c.responseCode}
+                break
+            }
+            val c=checkNotNull(connection)
+            check(!c.contentType.orEmpty().contains("text/html",true)){"Ссылка вернула HTML вместо модели"}
             val total=c.contentLengthLong
             if(total>0)check(total<=dir.usableSpace-64L*1024*1024){"Недостаточно места"}
             val digest=MessageDigest.getInstance("SHA-256")
@@ -32,6 +49,7 @@ object ModelFiles {
                 while(true){
                     currentCoroutineContext().ensureActive()
                     val n=input.read(buffer);if(n<0)break
+                    check(dir.usableSpace>64L*1024*1024+n){"Недостаточно места"}
                     out.write(buffer,0,n);digest.update(buffer,0,n);bytes+=n
                     progress(bytes,total)
                 }
@@ -42,6 +60,6 @@ object ModelFiles {
             check(sha256.isBlank()||hash.equals(sha256,true)){"SHA-256 не совпадает"}
             check(!target.exists()&&temp.renameTo(target)){"Не удалось сохранить модель"}
             return target
-        }finally{c.disconnect();temp.delete()}
+        }finally{connection?.disconnect();temp.delete()}
     }
 }

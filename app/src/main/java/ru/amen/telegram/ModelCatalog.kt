@@ -1,0 +1,26 @@
+package ru.amen.telegram
+data class CatalogEntry(val title:String,val repo:String,val file:String,val size:String,val notes:String){
+ val page get()="https://huggingface.co/"+repo
+ val download get()=page+"/resolve/main/"+file
+}
+object ModelCatalog{
+ val entries=listOf(
+ CatalogEntry("Gemma 3 1B · INT4","litert-community/Gemma3-1B-IT","gemma3-1b-it-int4.task","555 МБ","Компактная модель; начать с неё"),
+ CatalogEntry("Gemma 3 1B · INT8","litert-community/Gemma3-1B-IT","Gemma3-1B-IT_multi-prefill-seq_q8_ekv1280.task","1,05 ГБ","Больше памяти; качество нужно сравнить"),
+ CatalogEntry("Gemma 2 2B · INT8","litert-community/Gemma2-2B-IT","Gemma2-2B-IT_multi-prefill-seq_q8_ekv1280.task","2,71 ГБ","Тяжёлая модель; проверь ОЗУ")
+ )
+}
+enum class ModelMode(val label:String){
+ MANUAL("Ручной выбор"), LOCAL("Только локальные"), FREE("Бесплатный онлайн (подтверждённый вручную)")
+}
+object ModelPolicy{
+ fun mode(s:Store)=runCatching{ModelMode.valueOf(s.get("model_mode","MANUAL"))}.getOrDefault(ModelMode.MANUAL)
+ fun provider(s:Store)=if(mode(s)==ModelMode.LOCAL)"Локальная модель" else s.get("provider","OpenAI")
+ fun allowed(mode:ModelMode,provider:String,confirmedFree:Boolean)=when(mode){
+ ModelMode.MANUAL->true
+ ModelMode.LOCAL->provider=="Локальная модель"
+ ModelMode.FREE->provider=="Локальная модель"||confirmedFree
+ }
+ fun freeKey(provider:String,model:String)="free_confirmed_"+provider+"_"+model
+ fun freeConfirmed(s:Store,provider:String,model:String)=s.flag(freeKey(provider,model))
+}
