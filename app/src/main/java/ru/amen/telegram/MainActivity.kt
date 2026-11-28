@@ -121,6 +121,8 @@ class MainActivity:ComponentActivity(){
  LinkTile("Чаты и группы","Разрешения и списки"){nav("Чаты")}
  LinkTile("Правила ответов","Условия и шаблоны"){nav("Правила ответов")}
  LinkTile("Обучение ИИ","Стиль и обратная связь"){nav("Обучение")}
+ LinkTile("Ресурсы устройства","ОЗУ, процессор, батарея"){nav("Ресурсы")}
+ LinkTile("Черновики ответов","Подготовка ответа с помощью ИИ"){nav("Черновики")}
  LinkTile("База знаний","Память владельца"){nav("База знаний")}
  }
  "Чаты"->{
@@ -150,7 +152,75 @@ class MainActivity:ComponentActivity(){
  Action("Сохранить в память",feedback.isNotBlank()){s.put("knowledge",(s.get("knowledge")+"\n"+feedback.trim()).trim());s.log("Владелец добавил знание");feedback="";revision++}
  LinkTile("База знаний","Редактирование и удаление"){nav("База знаний")}
  LinkTile("История обучения","Журнал изменений"){nav("История")}
+ LinkTile("Примеры ответов","Обучение на твоих примерах"){nav("Примеры ответов")}
+ LinkTile("Черновики ответов","Сгенерировать и исправить"){nav("Черновики")}
  Text("Адаптация через память и инструкции, без переобучения весов модели.")
+ }
+ "Ресурсы"->{
+ val monitor=remember{ResourceMonitor(applicationContext)}
+ var stats by remember{mutableStateOf<ResourceSnapshot?>(null)}
+ var resourceError by remember{mutableStateOf(false)}
+ LaunchedEffect(Unit){
+ while(true){
+ try{stats=withContext(Dispatchers.IO){monitor.sample()};resourceError=false}
+ catch(e:CancellationException){throw e}catch(e:Exception){resourceError=true}
+ delay(3000)
+ }
+ }
+ Text("Обновление каждые 3 секунды только на этом экране.",color=violet)
+ if(resourceError)Text("Не удалось прочитать показатели устройства")
+ stats?.let{v->
+ Tile("ОЗУ приложения (PSS)",formatMb(v.pssKb*1024L)+" · пропорциональная доля физической памяти")
+ Tile("Java / Kotlin heap",formatMb(v.heapBytes)+" / "+formatMb(v.heapMaxBytes))
+ Tile("ОЗУ устройства",formatMb(v.availableRam)+" свободно из "+formatMb(v.totalRam))
+ Tile("CPU приложения",v.cpuOneCorePercent?.let{formatNumber(it)+"% от одного ядра · "+formatNumber(v.cpuAllCoresPercent?:0.0)+"% от "+v.cores+" доступных ядер"}?:"Идёт измерение")
+ Tile("Хранилище моделей",formatMb(v.modelBytes)+" · свободно "+formatMb(v.freeBytes))
+ Tile("Батарея устройства",(v.batteryPercent?.let{"$it%"}?:"Нет данных")+" · "+(v.batteryTempC?.let{formatNumber(it)+" °C"}?:"Температура недоступна"))
+ Tile("Ток батареи",v.currentMa?.let{formatNumber(it)+" мА (знак по Android API)"}?:"Нет данных")
+ Tile("Мощность разряда устройства",v.dischargeW?.let{formatNumber(it)+" Вт (оценка по току и напряжению)"}?:"Нет данных / зарядка")
+ Tile("Тепловое состояние",when(v.thermalStatus){0->"Норма";1->"Лёгкая нагрузка";2->"Умеренная";3->"Сильная";4->"Критическая";5->"Аварийная";6->"Отключение";else->"Нет данных"})
+ Tile("Фоновый режим",if(v.serviceRunning)"Служба запущена" else "Служба остановлена")
+ Tile("Энергосбережение", "Система: "+(if(v.batterySaver)"включено" else "выключено")+" · исключение оптимизации: "+(if(v.ignoringOptimizations)"да" else "нет"))
+ }
+ Text("Мощность и ток относятся ко всему телефону, а не только к Amen. Android не предоставляет обычному приложению точное измерение собственных ватт или температуры CPU.")
+ Action("Открыть настройки батареи приложения"){startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))}
+ }
+ "Черновики"->{
+ var question by remember{mutableStateOf("")}
+ var answer by remember{mutableStateOf("")}
+ Text("Используй собственный текст или данные, на обработку которых есть согласие. Черновики не отправляются в Telegram автоматически.")
+ OutlinedTextField(question,{question=it},label={Text("Ситуация / вопрос")},modifier=Modifier.fillMaxWidth(),minLines=3)
+ Text("Модель: "+s.get("provider","OpenAI")+" · "+s.get("model_"+s.get("provider","OpenAI")))
+ Action("Сформировать черновик",!busy&&question.isNotBlank()){
+ val q=question;scope.launch{
+ busy=true;status=""
+ try{answer=withContext(Dispatchers.IO){Api.draft(this@MainActivity,s,q)}}
+ catch(e:CancellationException){throw e}catch(e:Exception){status="Не удалось сформировать ответ. Проверь модель и ключ."}
+ finally{busy=false}
+ }
+ }
+ OutlinedTextField(answer,{answer=it},label={Text("Ответ — можно исправить")},modifier=Modifier.fillMaxWidth(),minLines=4)
+ Action("Скопировать ответ",!busy&&answer.isNotBlank()){
+ val cb=getSystemService(android.content.ClipboardManager::class.java);cb.setPrimaryClip(android.content.ClipData.newPlainText("Amen",answer));status="Ответ скопирован"
+ }
+ Action("Запомнить исправленный пример",!busy&&question.isNotBlank()&&answer.isNotBlank()){
+ val q=question;val a=answer;work{LearningStore(s).add(q,a);s.log("Владелец сохранил пример ответа");"Пример сохранён"}
+ }
+ }
+ "Примеры ответов"->{
+ var situation by remember{mutableStateOf("")}
+ var correct by remember{mutableStateOf("")}
+ var removeId by remember{mutableStateOf<String?>(null)}
+ val items=remember(revision){runCatching{LearningStore(s).examples()}.getOrDefault(emptyList())}
+ Text("Только подтверждённые владельцем примеры. При онлайн-генерации подходящие примеры отправляются выбранному провайдеру.")
+ OutlinedTextField(situation,{situation=it},label={Text("Ситуация")},modifier=Modifier.fillMaxWidth(),minLines=2)
+ OutlinedTextField(correct,{correct=it},label={Text("Правильный ответ")},modifier=Modifier.fillMaxWidth(),minLines=3)
+ Action("Добавить пример",!busy&&situation.isNotBlank()&&correct.isNotBlank()){
+ val q=situation;val a=correct;work{LearningStore(s).add(q,a);s.log("Владелец добавил пример");"Пример сохранён"}
+ }
+ Text("Сохранено: "+items.size)
+ items.forEach{e->Tile(e.prompt,e.answer);TextButton(onClick={removeId=e.id},enabled=!busy){Text("Удалить пример")}}
+ removeId?.let{id->AlertDialog(onDismissRequest={removeId=null},title={Text("Удалить пример?")},confirmButton={TextButton(onClick={removeId=null;work{LearningStore(s).remove(id);"Пример удалён"}}){Text("Удалить")}},dismissButton={TextButton(onClick={removeId=null}){Text("Отмена")}})}
  }
  "База знаний"->{
  Field("Подтверждённые знания",s,"knowledge",minLines=12)
@@ -169,12 +239,15 @@ class MainActivity:ComponentActivity(){
  "Инструменты"->{
  LinkTile("Подключение Telegram","Bot Token и способы входа"){nav("Подключение Telegram")}
  LinkTile("Модели ИИ","Подключение и загрузка"){nav("Модели")}
+ LinkTile("Черновики ответов","Редактор ИИ"){nav("Черновики")}
+ LinkTile("Ресурсы устройства","Нагрузка и батарея"){nav("Ресурсы")}
  LinkTile("Правила ответов","Настройка автоматизации"){nav("Правила ответов")}
  LinkTile("История","Журнал событий"){nav("История")}
  LinkTile("База знаний","Локальная память"){nav("База знаний")}
  }
  "Настройки"->{
  LinkTile("Модели ИИ","OpenAI, Groq, Grok, DeepSeek, Gemini"){nav("Модели")}
+ LinkTile("Ресурсы устройства","Мониторинг нагрузки"){nav("Ресурсы")}
  LinkTile("Подключение Telegram","Авторизация и бот"){nav("Подключение Telegram")}
  LinkTile("Правила ответов","Управление автоматизацией"){nav("Правила ответов")}
  LinkTile("Фоновый режим","Системные настройки Android"){
@@ -249,6 +322,8 @@ class MainActivity:ComponentActivity(){
  }
  }
  }
+ private fun formatMb(bytes:Long)=String.format(java.util.Locale.getDefault(),"%.1f МБ",bytes/1048576.0)
+ private fun formatNumber(n:Double)=String.format(java.util.Locale.getDefault(),"%.1f",n)
  @Composable private fun Tile(title:String,description:String){Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp)){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){Text(title,fontWeight=FontWeight.SemiBold,color=Color(0xFFEFF4FF));Text(description,color=Color(0xFFB3BBD0),fontSize=13.sp)}}}
  @Composable private fun LinkTile(title:String,description:String,action:()->Unit){Card(onClick=action,colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp)){Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.Bold);Text(description,fontSize=13.sp,color=Color(0xFFB3BBD0))};Text("›",color=cyan,fontSize=25.sp)}}}
  @Composable private fun Action(title:String,enabled:Boolean=true,onClick:()->Unit){Button(onClick=onClick,enabled=enabled,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(16.dp)){Text(title,fontWeight=FontWeight.SemiBold)}}
