@@ -1,7 +1,8 @@
 package ru.amen.telegram
 data class CatalogEntry(val title:String,val repo:String,val file:String,val size:String,val notes:String){
+ val requiresAccess get()=repo.startsWith("litert-community/Gemma")
  val page get()="https://huggingface.co/"+repo
- val download get()=page+"/resolve/main/"+file
+ val download get()=page+"/resolve/main/"+file+"?download=true"
 }
 object ModelCatalog{
  val entries=listOf(
