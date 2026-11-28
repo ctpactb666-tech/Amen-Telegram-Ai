@@ -122,6 +122,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Правила ответов","Условия и шаблоны"){nav("Правила ответов")}
  LinkTile("Обучение ИИ","Стиль и обратная связь"){nav("Обучение")}
  LinkTile("Ресурсы устройства","ОЗУ, процессор, батарея"){nav("Ресурсы")}
+ LinkTile("Статистика ИИ","Запросы, токены и стоимость"){nav("Статистика ИИ")}
  LinkTile("Черновики ответов","Подготовка ответа с помощью ИИ"){nav("Черновики")}
  LinkTile("База знаний","Память владельца"){nav("База знаний")}
  }
@@ -162,12 +163,14 @@ class MainActivity:ComponentActivity(){
  var resourceError by remember{mutableStateOf(false)}
  LaunchedEffect(Unit){
  while(true){
- try{stats=withContext(Dispatchers.IO){monitor.sample()};resourceError=false}
+ try{stats=withContext(Dispatchers.IO){val v=monitor.sample();if(s.flag("resource_history",false)&&!AssistantService.running)MetricsDb.get(applicationContext).sample(v);v};resourceError=false}
  catch(e:CancellationException){throw e}catch(e:Exception){resourceError=true}
  delay(3000)
  }
  }
- Text("Обновление каждые 3 секунды только на этом экране.",color=violet)
+ Text("Обновление каждые 3 секунды на этом экране.",color=violet)
+ Flag("История за 24 часа","Сохранять показатели раз в минуту при работающей службе или открытом экране",s,"resource_history")
+ LinkTile("История нагрузки","Среднее, максимум, график"){nav("История нагрузки")}
  if(resourceError)Text("Не удалось прочитать показатели устройства")
  stats?.let{v->
  Tile("ОЗУ приложения (PSS)",formatMb(v.pssKb*1024L)+" · пропорциональная доля физической памяти")
@@ -184,6 +187,66 @@ class MainActivity:ComponentActivity(){
  }
  Text("Мощность и ток относятся ко всему телефону, а не только к Amen. Android не предоставляет обычному приложению точное измерение собственных ватт или температуры CPU.")
  Action("Открыть настройки батареи приложения"){startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))}
+ }
+ "Статистика ИИ"->{
+ var days by remember{mutableIntStateOf(1)}
+ var total by remember{mutableStateOf<UsageTotals?>(null)}
+ var rows by remember{mutableStateOf(emptyList<UsageRow>())}
+ var refresh by remember{mutableIntStateOf(0)}
+ var clear by remember{mutableStateOf(false)}
+ LaunchedEffect(days,refresh){val from=System.currentTimeMillis()-days*86400000L
+ val data=withContext(Dispatchers.IO){val db=MetricsDb.get(applicationContext);db.totals(from) to db.recent(from)}
+ total=data.first;rows=data.second}
+ Flag("Собирать статистику ИИ","Только метаданные запросов, без текста и ключей",s,"usage_metrics",true)
+ Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+ listOf(1,7,30).forEach{d->FilterChip(selected=days==d,onClick={days=d},label={Text("$d дн.")})}
+ }
+ total?.let{v->
+ Tile("Запросы",v.calls.toString()+" · ошибок "+v.errors)
+ Tile("Входящие / исходящие токены",v.input.toString()+" / "+v.output+" · полные данные у "+v.measuredCalls+" запросов")
+ Tile("Средняя задержка",v.avgMs?.let{formatNumber(it/1000)+" с"}?:"Нет данных")
+ Tile("Средняя скорость по полному запросу",if(v.rateMs>0)formatNumber(v.rateTokens*1000.0/v.rateMs)+" ток/с" else "Нет данных")
+ Tile("Оценка стоимости",if(v.pricedCalls>0)formatUsd(v.estimatedUsd)+" · с тарифом "+v.pricedCalls+" из "+v.onlineSuccess+" успешных онлайн-запросов" else "Нет данных о стоимости")
+ }
+ Text("Расход токенов берётся из ответа провайдера. Скорость включает сеть и ожидание; это не чистая скорость декодирования. Локальные модели пока не сообщают число токенов. Стоимость — приблизительная, не счёт провайдера.")
+ LinkTile("Тарифы моделей","Указать цену за миллион токенов"){nav("Модели")}
+ Action("Обновить"){refresh++}
+ rows.forEach{v->Tile(v.provider+" · "+v.model,DateFormat.getDateTimeInstance().format(Date(v.time))+" · "+(if(v.success)"Успех" else "Ошибка")+" · "+formatNumber(v.ms/1000.0)+" с · "+(v.input?.toString()?:"?")+"/"+(v.output?.toString()?:"?")+" ток. · "+(v.usd?.let{formatUsd(it)}?:"Цена неизвестна"))}
+ TextButton(onClick={clear=true}){Text("Очистить статистику")}
+ if(clear)AlertDialog(onDismissRequest={clear=false},title={Text("Удалить статистику запросов?")},confirmButton={TextButton(onClick={clear=false;scope.launch{withContext(Dispatchers.IO){MetricsDb.get(applicationContext).clearUsage()};refresh++}}){Text("Удалить")}},dismissButton={TextButton(onClick={clear=false}){Text("Отмена")}})
+ }
+ "История нагрузки"->{
+ var points by remember{mutableStateOf(emptyList<ResourcePoint>())}
+ var refresh by remember{mutableIntStateOf(0)}
+ var clear by remember{mutableStateOf(false)}
+ LaunchedEffect(refresh){points=withContext(Dispatchers.IO){MetricsDb.get(applicationContext).history()}}
+ Text("Последние 24 часа · "+points.size+" измерений. Пропуски не заполняются.")
+ if(points.isEmpty())Tile("Нет измерений","Включи историю в разделе «Ресурсы». Данные появляются при работающей службе или открытом экране ресурсов.")
+ else{
+ val ram=points.map{it.pssKb*1024L}
+ val cpu=points.mapNotNull{it.cpu}
+ val watts=points.mapNotNull{it.watts}
+ Tile("ОЗУ приложения", "Среднее "+formatMb(ram.average().toLong())+" · максимум "+formatMb(ram.maxOrNull()?:0L))
+ Tile("CPU приложения",if(cpu.isNotEmpty())"Среднее "+formatNumber(cpu.average())+"% · максимум "+formatNumber(cpu.maxOrNull()?:0.0)+"%" else "Нет данных")
+ Tile("Мощность разряда телефона",if(watts.isNotEmpty())"Среднее "+formatNumber(watts.average())+" Вт · максимум "+formatNumber(watts.maxOrNull()?:0.0)+" Вт" else "Нет данных")
+ Text("ОЗУ (PSS), последние 24 часа",fontWeight=FontWeight.Bold)
+ val series=points.toList()
+ val start=System.currentTimeMillis()-86400000L
+ val peak=series.maxOf{it.pssKb}.coerceAtLeast(1L).toFloat()
+ Canvas(Modifier.fillMaxWidth().height(150.dp).background(panel,RoundedCornerShape(12.dp)).padding(8.dp)){
+ val bottom=size.height
+ series.forEach{v->
+ val x=((v.time-start)/86400000.0).coerceIn(0.0,1.0).toFloat()*size.width
+ val y=bottom-v.pssKb/peak*bottom
+ drawLine(cyan,androidx.compose.ui.geometry.Offset(x,bottom),androidx.compose.ui.geometry.Offset(x,y),strokeWidth=2.dp.toPx())
+ }
+ }
+ Text("Слева — 24 часа назад, справа — сейчас; отдельные столбцы — замеры.")
+ points.takeLast(12).asReversed().forEach{v->Tile(DateFormat.getDateTimeInstance().format(Date(v.time)),formatMb(v.pssKb*1024L)+" · CPU "+(v.cpu?.let{formatNumber(it)+"%"}?:"—")+" · батарея "+(v.battery?.let{"$it%"}?:"—"))}
+ }
+ Action("Обновить"){refresh++}
+ TextButton(onClick={clear=true}){Text("Очистить историю")}
+ if(clear)AlertDialog(onDismissRequest={clear=false},title={Text("Удалить историю нагрузки?")},confirmButton={TextButton(onClick={clear=false;scope.launch{withContext(Dispatchers.IO){MetricsDb.get(applicationContext).clearResources()};refresh++}}){Text("Удалить")}},dismissButton={TextButton(onClick={clear=false}){Text("Отмена")}})
  }
  "Черновики"->{
  var question by remember{mutableStateOf("")}
@@ -241,6 +304,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Модели ИИ","Подключение и загрузка"){nav("Модели")}
  LinkTile("Черновики ответов","Редактор ИИ"){nav("Черновики")}
  LinkTile("Ресурсы устройства","Нагрузка и батарея"){nav("Ресурсы")}
+ LinkTile("Статистика ИИ","Запросы и расходы"){nav("Статистика ИИ")}
  LinkTile("Правила ответов","Настройка автоматизации"){nav("Правила ответов")}
  LinkTile("История","Журнал событий"){nav("История")}
  LinkTile("База знаний","Локальная память"){nav("База знаний")}
@@ -248,6 +312,7 @@ class MainActivity:ComponentActivity(){
  "Настройки"->{
  LinkTile("Модели ИИ","OpenAI, Groq, Grok, DeepSeek, Gemini"){nav("Модели")}
  LinkTile("Ресурсы устройства","Мониторинг нагрузки"){nav("Ресурсы")}
+ LinkTile("Статистика ИИ","Токены и тарифы"){nav("Статистика ИИ")}
  LinkTile("Подключение Telegram","Авторизация и бот"){nav("Подключение Telegram")}
  LinkTile("Правила ответов","Управление автоматизацией"){nav("Правила ответов")}
  LinkTile("Фоновый режим","Системные настройки Android"){
@@ -298,6 +363,17 @@ class MainActivity:ComponentActivity(){
  var items by remember{mutableStateOf(emptyList<String>())}
  var model by remember{mutableStateOf(s.get("model_"+p))}
  OutlinedTextField(model,{model=it;s.put("model_"+p,it)},label={Text("Название модели вручную")},modifier=Modifier.fillMaxWidth())
+ if(model.isNotBlank())key(model){
+ var rateIn by remember{mutableStateOf(s.get("rate_in_"+p+"_"+model))}
+ var rateOut by remember{mutableStateOf(s.get("rate_out_"+p+"_"+model))}
+ Text("Тариф модели (USD за 1 млн токенов). Вводится вручную; пустое поле — цена неизвестна.")
+ OutlinedTextField(rateIn,{rateIn=it},label={Text("Входящие токены, USD")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+ OutlinedTextField(rateOut,{rateOut=it},label={Text("Исходящие токены, USD")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+ fun valid(v:String)=v.isBlank()||v.replace(',','.').toDoubleOrNull()?.let{it.isFinite()&&it>=0}==true
+ Action("Сохранить тариф",valid(rateIn)&&valid(rateOut)){
+ s.put("rate_in_"+p+"_"+model,rateIn.trim().replace(',','.'));s.put("rate_out_"+p+"_"+model,rateOut.trim().replace(',','.'));status="Тариф сохранён"
+ }
+ }
  Action("Получить список моделей",!busy){
  val selected=p
  scope.launch{busy=true;status="";try{items=withContext(Dispatchers.IO){Api.models(selected,s)};status="Доступно моделей: "+items.size}catch(e:Exception){status="Не удалось получить список. Можно ввести модель вручную."}finally{busy=false}}
@@ -322,6 +398,7 @@ class MainActivity:ComponentActivity(){
  }
  }
  }
+ private fun formatUsd(value:Double)=String.format(java.util.Locale.US,"$%.6f",value)
  private fun formatMb(bytes:Long)=String.format(java.util.Locale.getDefault(),"%.1f МБ",bytes/1048576.0)
  private fun formatNumber(n:Double)=String.format(java.util.Locale.getDefault(),"%.1f",n)
  @Composable private fun Tile(title:String,description:String){Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp)){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){Text(title,fontWeight=FontWeight.SemiBold,color=Color(0xFFEFF4FF));Text(description,color=Color(0xFFB3BBD0),fontSize=13.sp)}}}
