@@ -222,7 +222,7 @@ class MainActivity:ComponentActivity(){
  val knowledgeCount=remember(revision){KnowledgeFolders.count(s)+runCatching{LearningStore(s).examples().count{it.enabled}}.getOrDefault(0)}
  AmenHero(running)
  AmenMetrics(s.repliesToday(),allowedGroups,knowledgeCount)
- AmenPower(running,autoReply=s.flag("auto_send"),animate=motion,onClick={
+ AmenPower(running,autoReply=s.flag("auto_send")&&ActivityGate.allowed(s),animate=motion,onClick={
  if(running){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
  else if(SenderPolicy.mode(s)==SenderMode.PERSONAL&&!s.flag("personal_transport")){nav("Правила ответов")}
  else if(SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase!="ready"){nav("Личный аккаунт")}
@@ -339,9 +339,9 @@ class MainActivity:ComponentActivity(){
  Flag("При обращении по имени","Имя в начале сообщения, с запятой или другим разделителем",s,"address_NAME")
  Flag("На вопросы, адресованные мне","Вопросительный знак и подтверждённое обращение",s,"address_QUESTION")
  LinkTile("В выбранных группах","Работать только в указанных чатах"){nav(if(SenderPolicy.mode(s)==SenderMode.PERSONAL)"Личные чаты Telegram" else "Чаты")}
- LinkTile("Режим активности",if(running)"Служба работает" else "Служба остановлена"){nav("Главная")}
+ LinkTile("Режим активности",if(!ActivityGate.allowed(s))"Отправка приостановлена" else if(running)"Служба работает" else "Служба остановлена"){nav("Режим активности")}
  LinkTile("Стиль общения",TonePolicy.selected(s).label){nav("Манера общения")}
- Flag("Личный аккаунт (TDLib)","Экспериментальный транспорт; останови службу перед переключением",s,"personal_transport")
+ Flag("Личный аккаунт (TDLib)","Экспериментальный транспорт; останови службу перед переключением",s,"personal_transport",enabled=!running)
  Flag("Приветствия от моего аккаунта","Только выбранные чаты и топики, с пометкой Amen AI",s,"personal_greetings",true)
  Flag("Локальный ИИ от моего аккаунта","Только явный запрос собеседника",s,"personal_local_ai")
  LinkTile("Контекстная память","Сеансы, разрешения и очистка"){nav("Контекстная память")}
@@ -360,6 +360,34 @@ class MainActivity:ComponentActivity(){
  val directoryState by PersonalDirectory.state.collectAsState()
  if(directoryState.owner>0)Field("Имя и прозвища (через запятую)",s,"aliases_"+directoryState.owner) else Tile("Имя и прозвища","Подключи личный аккаунт, чтобы настроить обращения отдельно для него.")
  Tile("Топики","Разрешение конкретного топика обязательно для форума.")
+ }
+ "Режим активности"->{
+ AmenSection("Режим активности","Расписание и временная пауза")
+ val now=System.currentTimeMillis()
+ val until=ActivityGate.pauseUntil(s)
+ val gateOpen=ActivityGate.allowed(s,now)
+ AmenStatus(gateOpen,"Отправка разрешена","Отправка приостановлена")
+ Tile("Служба",if(running)"Работает в фоне" else "Остановлена. Расписание не запускает службу автоматически.")
+ if(until>now)Tile("Пауза до",DateFormat.getDateTimeInstance().format(Date(until)))
+ FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+ listOf(15,30,60,120).forEach{m->OutlinedButton(onClick={runCatching{ActivityGate.pause(s,m)}.onSuccess{revision++;status="Пауза на "+m+" мин."}.onFailure{status="Ошибка сохранения"}}){Text(if(m<60)m.toString()+" мин" else (m/60).toString()+" ч")}}
+ }
+ Action("Снять временную паузу",until>now){runCatching{ActivityGate.resume(s)}.onSuccess{revision++;status="Пауза снята; расписание продолжает действовать"}.onFailure{status="Ошибка сохранения"}}
+ var scheduled by remember{mutableStateOf(s.flag("activity_schedule"))}
+ var from by rememberSaveable{mutableStateOf(s.get("activity_from","09:00"))}
+ var to by rememberSaveable{mutableStateOf(s.get("activity_to","23:00"))}
+ ChatToggle("Работать по расписанию","Одинаковые часы каждый день",scheduled){scheduled=it}
+ OutlinedTextField(from,{from=it.take(5)},label={Text("Начало (ЧЧ:ММ)")},singleLine=true,modifier=Modifier.fillMaxWidth(),isError=ActivityWindow.parse(from)==null)
+ OutlinedTextField(to,{to=it.take(5)},label={Text("Окончание (ЧЧ:ММ)")},singleLine=true,modifier=Modifier.fillMaxWidth(),isError=ActivityWindow.parse(to)==null)
+ val valid=ActivityWindow.parse(from)!=null&&ActivityWindow.parse(to)!=null&&from!=to
+ Action("Сохранить расписание",valid||!scheduled){
+ runCatching{
+ if(valid){s.putDurable("activity_from",from);s.putDurable("activity_to",to)}
+ s.setFlag("activity_schedule",scheduled);revision++
+ }.onSuccess{status="Расписание сохранено"}.onFailure{status="Ошибка сохранения"}
+ }
+ Text("Местное время телефона. Интервал 22:00–07:00 проходит через полночь. Одинаковое начало и окончание запрещено. Вне интервала сообщения не отправляются, пропущенные события не переотправляются.",color=AmenMuted,fontSize=12.sp)
+ LinkTile("Правила ответов","Общий переключатель и отдельные триггеры"){nav("Правила ответов")}
  }
  "Обучение"->{
  AmenSection("Обучение","Стиль общения и подтверждённые примеры")
@@ -736,6 +764,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Статистика ИИ","Токены и тарифы"){nav("Статистика ИИ")}
  LinkTile("Подключение Telegram","Авторизация и бот"){nav("Подключение Telegram")}
  LinkTile("Правила ответов","Управление автоматизацией"){nav("Правила ответов")}
+ LinkTile("Режим активности","Расписание и временная пауза"){nav("Режим активности")}
  LinkTile("Фоновый режим","Системные настройки Android"){
  startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))
  }
@@ -881,5 +910,5 @@ class MainActivity:ComponentActivity(){
  }
  }
  }
- @Composable private fun Flag(title:String,desc:String,s:Store,k:String,d:Boolean=false){var on by remember(k){mutableStateOf(s.flag(k,d))};ChatToggle(title,desc,on){on=it;s.setFlag(k,it)}}
+ @Composable private fun Flag(title:String,desc:String,s:Store,k:String,d:Boolean=false,enabled:Boolean=true){var on by remember(k){mutableStateOf(s.flag(k,d))};ChatToggle(title,desc,on,enabled=enabled){on=it;s.setFlag(k,it)}}
 }

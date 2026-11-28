@@ -28,7 +28,7 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
  private var serviceEpoch=-1L
  private var globalLast=0L
  private var connected=false
- private fun enabled()=ready()&&connected&&AssistantService.personalRunning&&s.flag("personal_transport")&&s.flag("auto_send")&&SenderPolicy.mode(s)==SenderMode.PERSONAL
+ private fun enabled()=ready()&&connected&&AssistantService.personalRunning&&s.flag("personal_transport")&&s.flag("auto_send")&&ActivityGate.allowed(s)&&SenderPolicy.mode(s)==SenderMode.PERSONAL
  @Synchronized fun event(e:JSONObject){
   val type=e.optString("@type")
   if(ready()&&(type=="updateNewMessage"||type=="updateMessageSendSucceeded"))e.optJSONObject("message")?.let{observeOwn(it)}
@@ -67,6 +67,14 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
     }
    }
   }
+  if(type=="updateNewMessage"&&ready()){
+   val own=e.optJSONObject("message")
+   if(own!=null&&own.optBoolean("is_outgoing")){
+    val owner=PersonalDirectory.state.value.owner;val chat=own.optLong("chat_id");val mid=own.optLong("id");val date=own.optLong("date")*1000L;val now=System.currentTimeMillis()
+    if(owner>0&&chat!=0L&&mid>0&&date>0&&date<=now+1000L&&now-date<=30000L&&(chat to mid) !in outgoing)s.put("personal_manual_"+owner+"_"+chat,now.toString())
+    return
+   }
+  }
   if(!enabled()){enabledSince=0;work?.cancel();return}
   val epoch=AssistantService.runEpoch
   if(serviceEpoch!=epoch){serviceEpoch=epoch;enabledSince=0;work?.cancel()}
@@ -82,15 +90,12 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
   val peer=PersonalDirectory.state.value.chats.find{it.id==chat}?:return
   val topic=topic(m,peer.forum)?:return
   val pauseKey="personal_manual_"+owner+"_"+chat
-  if(m.optBoolean("is_outgoing")){
-   if((chat to mid) !in outgoing)s.put(pauseKey,now.toString())
-   return
-  }
+  if(m.optBoolean("is_outgoing"))return
   val sender=m.optJSONObject("sender_id")?:return
   if(sender.optString("@type")!="messageSenderUser")return
   val uid=sender.optLong("user_id")
   if(uid<=0||uid==owner||!PersonalDirectory.isRegularUser(uid))return
-  if(m.optBoolean("is_channel_post")||m.optLong("via_bot_user_id")!=0L||m.optLong("sender_business_bot_user_id")!=0L)return
+  if(m.optBoolean("is_channel_post")||m.optLong("via_bot_user_id")!=0L||m.optLong("sender_business_bot_user_id")!=0L||m.optJSONObject("forward_info")!=null)return
   val content=m.optJSONObject("content")?:return
   if(content.optString("@type")!="messageText")return
   val formatted=content.optJSONObject("text")?:return
@@ -155,11 +160,12 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
   }
  }
  private fun dispatch(owner:Long,chat:Long,mid:Long,topic:Long,text:String,lastKey:String,check:()->Boolean):Boolean{
-  if(text.isBlank()||!check())return false
+  if(text.isBlank()||!check()||pending.size>=20)return false
   val tag="personal-send:"+UUID.randomUUID()
   val request=PersonalSendPolicy.request(chat,mid,topic,text,tag)
   val now=System.currentTimeMillis()
   s.putDurable(lastKey,now.toString());globalLast=now
+  if(!enabled())return false
   pending[tag]=chat to mid;pendingTime[tag]=now
   transmit(request)
   return true

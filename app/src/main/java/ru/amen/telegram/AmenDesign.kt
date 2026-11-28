@@ -108,7 +108,7 @@ internal fun amenIcon(title:String):ImageVector=when{
  }
  }
  }
- Text(if(active)"Нажми, чтобы остановить" else if(running)"Автоответы отключены в правилах" else "Нажми для запуска",color=AmenMuted,fontSize=12.sp,textAlign=TextAlign.Center)
+ Text(if(active)"Нажми, чтобы остановить" else if(running)"Автоответы выключены или приостановлены" else "Нажми для запуска",color=AmenMuted,fontSize=12.sp,textAlign=TextAlign.Center)
  }
  }
 }

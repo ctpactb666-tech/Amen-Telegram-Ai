@@ -114,6 +114,7 @@ object PersonalDirectory{
  }
  @Synchronized fun event(e:JSONObject,send:(JSONObject)->Unit){
   val type=e.optString("@type");val tag=e.optString("@extra")
+  if(!tag.startsWith("directory:")&&type !in setOf("updateNewChat","updateChatMessageSender","updateChatPhoto","updateChatTitle","updateSupergroup","updateUser","updateForumTopic"))return
   // Only metadata is projected; message content and last_message are never stored.
   when(type){
    "updateNewChat"->e.optJSONObject("chat")?.let{addChat(it,send)}

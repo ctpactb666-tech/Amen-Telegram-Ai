@@ -79,7 +79,7 @@ class AssistantService:Service(){
  if(m.optString("text").isBlank())return
  if(System.currentTimeMillis()-m.optLong("date")*1000L>ReplyPolicy.MAX_AGE)return
  if(!permitted()){s.log("Пропущен личный чат ID "+id+" (вне списка)");return}
- if(!s.flag("private_enabled")||!s.flag("auto_send")){s.log("Обращение в разрешённом чате "+id+"; автоответ выключен");return}
+ if(!s.flag("private_enabled")||!s.flag("auto_send")||!ActivityGate.allowed(s)){s.log("Обращение в разрешённом чате "+id+"; автоответ выключен");return}
  val incoming=m.optString("text");val ai=s.flag("local_ai_reply")
  val query=if(ai)LocalReplyProtocol.query(incoming) else null
  val help=ai&&incoming.trim()==LocalReplyProtocol.HELP
@@ -90,7 +90,7 @@ class AssistantService:Service(){
  val c=Api.telegram(token,"getBusinessConnection",JSONObject().put("business_connection_id",cid)).getJSONObject("result")
  if(!c.optBoolean("is_enabled")||!(c.optJSONObject("rights")?.optBoolean("can_reply")?:c.optBoolean("can_reply")))return
  val k="last_reply_"+id;val interval=if(ai)5000L else ReplyPolicy.MIN_INTERVAL
- fun eligible(now:Long)=ReplyPolicy.eligible(now,m.optLong("date")*1000L,s.get(k).toLongOrNull()?:0L,s.get("last_owner_"+id).toLongOrNull()?:0L,permitted(),s.flag("auto_send")&&s.flag("private_enabled"),running&&SenderPolicy.mode(s)==SenderMode.BOT,interval)
+ fun eligible(now:Long)=ReplyPolicy.eligible(now,m.optLong("date")*1000L,s.get(k).toLongOrNull()?:0L,s.get("last_owner_"+id).toLongOrNull()?:0L,permitted(),s.flag("auto_send")&&s.flag("private_enabled")&&ActivityGate.allowed(s,now),running&&SenderPolicy.mode(s)==SenderMode.BOT,interval)
  val now=System.currentTimeMillis()
  currentCoroutineContext().ensureActive()
  if(s.secret("bot")!=token||!eligible(now))return
@@ -101,7 +101,7 @@ class AssistantService:Service(){
  currentCoroutineContext().ensureActive()
  val sendAt=System.currentTimeMillis()
  if(s.secret("bot")!=token||s.flag("local_ai_reply")!=ai||(query!=null&&ModelPolicy.provider(s)!="Локальная модель")||!eligible(sendAt)||(greeting!=null&&!s.flag("private_greetings")))return
- s.put(k,sendAt.toString());Api.telegram(token,"sendMessage",JSONObject().put("business_connection_id",cid).put("chat_id",chat.getLong("id")).put("text",text).put("reply_parameters",JSONObject().put("message_id",m.getLong("message_id"))))
+ s.putDurable(k,sendAt.toString());if(!ActivityGate.allowed(s))return;Api.telegram(token,"sendMessage",JSONObject().put("business_connection_id",cid).put("chat_id",chat.getLong("id")).put("text",text).put("reply_parameters",JSONObject().put("message_id",m.getLong("message_id"))))
  s.log((if(greeting!=null)"Отправлено приветствие" else if(query!=null)"Отправлен локальный ИИ-ответ" else if(help)"Отправлено описание ИИ" else "Отправлен шаблон")+" в личный чат "+id)
  }
  private suspend fun handleGroup(token:String,directory:ChatDirectory,m:JSONObject){
@@ -121,13 +121,13 @@ class AssistantService:Service(){
  val reply=GreetingPolicy.reply(m.optString("text"))?:return
  val now=System.currentTimeMillis();val stamp=m.optLong("date")*1000L
  val k="group_hello_"+id+"_"+topic
- fun allowed()=running&&s.secret("bot")==token&&SenderPolicy.permitsBotGroup(SenderPolicy.mode(s))&&s.flag("group_greetings")&&s.flag("auto_send")&&directory.groupAllowed(id,forum,topic)
+ fun allowed()=running&&s.secret("bot")==token&&SenderPolicy.permitsBotGroup(SenderPolicy.mode(s))&&s.flag("group_greetings")&&s.flag("auto_send")&&ActivityGate.allowed(s)&&directory.groupAllowed(id,forum,topic)
  currentCoroutineContext().ensureActive()
  if(!ReplyPolicy.eligible(now,stamp,s.get(k).toLongOrNull()?:0L,0L,allowed(),true,running,60000L))return
  val data=JSONObject().put("chat_id",id).put("text",reply).put("reply_parameters",JSONObject().put("message_id",m.getLong("message_id")))
  if(forum&&topic>1)data.put("message_thread_id",topic)
  if(!allowed())return
- s.put(k,now.toString());Api.telegram(token,"sendMessage",data)
+ s.putDurable(k,now.toString());if(!allowed())return;Api.telegram(token,"sendMessage",data)
  s.log("Приветствие обычного бота: группа "+id+", топик "+topic)
  }
  override fun onDestroy(){running=false;personalRunning=false;runEpoch++;PersonalMemory.sessions.clear();scope.cancel();super.onDestroy()}
