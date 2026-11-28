@@ -46,6 +46,15 @@ class MainActivity:ComponentActivity(){
  var busy by remember{mutableStateOf(false)}
  var status by remember{mutableStateOf("")}
  var revision by remember{mutableIntStateOf(0)}
+ var downloadJob by remember{mutableStateOf<Job?>(null)}
+ var transfer by remember{mutableStateOf("")}
+ val exportMemory=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")){uri->
+ if(uri!=null){try{contentResolver.openOutputStream(uri,"wt")?.use{it.write(s.get("knowledge").toByteArray(Charsets.UTF_8))}?:error("Файл недоступен");status="База знаний экспортирована (открытый текст)"}catch(e:Exception){status="Ошибка экспорта"}}
+ }
+ val importMemory=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+ if(uri!=null)try{val data=contentResolver.openInputStream(uri)?.use{input->val buf=ByteArray(8192);val out=java.io.ByteArrayOutputStream();while(true){val n=input.read(buf);if(n<0)break;check(out.size()+n<=2*1024*1024);out.write(buf,0,n)};out.toString("UTF-8")}?:error("Файл недоступен");s.put("knowledge",data);s.log("Импорт базы знаний владельцем");revision++;status="База знаний импортирована"}catch(e:Exception){status="Ошибка импорта (формат TXT, максимум 2 МБ)"}
+ }
+
  val notify=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){}
  fun work(action:suspend ()->String){
  if(busy)return;busy=true;status=""
@@ -58,8 +67,9 @@ class MainActivity:ComponentActivity(){
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
  if(uri!=null)work{
  val name=contentResolver.query(uri,null,null,null,null)?.use{if(it.moveToFirst())it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))else null}?: "model.task"
- require(name.endsWith(".task",true)){"Поддерживаются совместимые модели MediaPipe .task"}
- val safe=File(name).name; val dir=File(filesDir,"models").apply{mkdirs()}
+ require(name.endsWith(".task",false)){"Поддерживаются совместимые модели MediaPipe .task"}
+ val safe=File(name).name; val dir=ModelFiles.directory(this@MainActivity)
+ require(!File(dir,safe).exists()){"Модель с таким именем уже существует"}
  val temp=File.createTempFile("import-",".part",dir)
  try{contentResolver.openInputStream(uri)?.use{input->temp.outputStream().use{input.copyTo(it)}}?:error("Файл недоступен");check(temp.length()>0){"Пустой файл"};check(temp.renameTo(File(dir,safe))){"Не удалось сохранить модель"}}
  finally{temp.delete()}
@@ -123,6 +133,7 @@ class MainActivity:ComponentActivity(){
  "Правила ответов"->{
  Flag("Личные сообщения","Разрешённые чаты Telegram Business",s,"private_enabled")
  Flag("Автоматическая отправка","Только заданный ниже шаблон",s,"auto_send")
+ Tile("Защита от повторов","Не чаще одного ответа в 2 минуты на чат. После ручного ответа — пауза 10 минут. Устаревшие сообщения не обрабатываются.")
  Field("Шаблон ответа",s,"template",minLines=3)
  Text("Настройки будущего группового режима (сейчас не действуют)",color=violet)
  Flag("При @упоминании","MTProto",s,"mention",true)
@@ -144,6 +155,10 @@ class MainActivity:ComponentActivity(){
  "База знаний"->{
  Field("Подтверждённые знания",s,"knowledge",minLines=12)
  Text("Хранится локально. При использовании онлайн-модели этот текст передаётся выбранному провайдеру вместе с запросом. Не добавляй чужую переписку и секреты.")
+ Action("Экспортировать знания (TXT)"){exportMemory.launch("amen-knowledge.txt")}
+ var confirmImport by remember{mutableStateOf(false)}
+ Action("Импортировать знания"){confirmImport=true}
+ if(confirmImport)AlertDialog(onDismissRequest={confirmImport=false},title={Text("Заменить текущую базу?")},text={Text("Импорт заменит знания. Сначала можно экспортировать текущую базу. Токены и ключи не экспортируются.")},confirmButton={TextButton(onClick={confirmImport=false;importMemory.launch(arrayOf("text/plain"))}){Text("Заменить")}},dismissButton={TextButton(onClick={confirmImport=false}){Text("Отмена")}})
  }
  "История"->{
  val entries=remember(revision){s.history()}
@@ -176,12 +191,34 @@ class MainActivity:ComponentActivity(){
  key(p){
  if(p=="Локальная модель"){
  var url by remember{mutableStateOf("")}
+ var checksum by remember{mutableStateOf("")}
+ var deleteCandidate by remember{mutableStateOf<File?>(null)}
  Text("Формат .task (MediaPipe LLM Inference, ARM64). Не все модели совместимы.")
  Action("Импортировать модель с телефона",!busy){picker.launch(arrayOf("*/*"))}
  OutlinedTextField(url,{url=it},label={Text("Прямая HTTPS-ссылка на .task")},modifier=Modifier.fillMaxWidth())
- Action("Скачать модель",!busy&&url.isNotBlank()){val source=url.trim();work{downloadModel(source,s)}}
- val local=remember(revision){File(filesDir,"models").listFiles()?.filter{it.extension=="task"}?.map{it.name}?:emptyList()}
- local.forEach{file->LinkTile(file,if(s.get("model_"+p)==file)"Выбрана" else "Выбрать"){s.put("model_"+p,file);revision++}}
+ OutlinedTextField(checksum,{checksum=it},label={Text("SHA-256 (необязательно)")},modifier=Modifier.fillMaxWidth())
+ Action("Скачать модель",!busy&&url.isNotBlank()){
+ val source=url.trim();val hash=checksum.trim();busy=true;status="";transfer="Подключение..."
+ downloadJob=scope.launch{
+ try{
+ val file=withContext(Dispatchers.IO){
+ var last=0L
+ ModelFiles.download(this@MainActivity,source,hash){n,total->
+ if(n-last>=1024*1024||n==total){last=n;launch(Dispatchers.Main){transfer=if(total>0)"${n*100/total}% · ${n/1048576} МБ" else "${n/1048576} МБ"}}
+ }
+ }
+ s.put("provider","Локальная модель");s.put("model_Локальная модель",file.name);status="Скачано: "+file.name;revision++
+ }catch(e:CancellationException){status="Загрузка отменена";throw e}catch(e:Exception){status="Ошибка загрузки: "+(e.message?.take(160)?:"неизвестно")}finally{busy=false;transfer="";downloadJob=null}
+ }
+ }
+ if(downloadJob!=null){Text(transfer);Action("Отменить загрузку"){downloadJob?.cancel()}}
+ val local=remember(revision){ModelFiles.list(this@MainActivity)}
+ local.forEach{file->
+ LinkTile(file.name,(if(s.get("model_"+p)==file.name)"Выбрана · " else "Выбрать · ")+(file.length()/1048576)+" МБ"){if(!busy){s.put("model_"+p,file.name);revision++}}
+ TextButton(onClick={deleteCandidate=file},enabled=!busy){Text("Удалить "+file.name)}
+ }
+ deleteCandidate?.let{file->AlertDialog(onDismissRequest={deleteCandidate=null},title={Text("Удалить модель?")},text={Text(file.name)},confirmButton={TextButton(onClick={if(file.delete()){if(s.get("model_"+p)==file.name)s.put("model_"+p,"");revision++};deleteCandidate=null}){Text("Удалить")}},dismissButton={TextButton(onClick={deleteCandidate=null}){Text("Отмена")}})}
+ 
  }else{
  if(p=="Свой сервер")Field("HTTPS endpoint (OpenAI-compatible)",s,"endpoint")
  SecretField("API-ключ",s,"key_"+p)
@@ -218,12 +255,4 @@ class MainActivity:ComponentActivity(){
  @Composable private fun Field(label:String,s:Store,k:String,d:String="",minLines:Int=1){var value by remember(k){mutableStateOf(s.get(k,d))};OutlinedTextField(value,{value=it;s.put(k,it)},label={Text(label)},minLines=minLines,modifier=Modifier.fillMaxWidth())}
  @Composable private fun SecretField(label:String,s:Store,k:String){var value by remember(k){mutableStateOf(runCatching{s.secret(k)}.getOrDefault(""))};var note by remember{mutableStateOf("")};OutlinedTextField(value,{value=it},label={Text(label)},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth());TextButton(onClick={note=runCatching{s.saveSecret(k,value.trim());"Сохранено в Android Keystore"}.getOrElse{"Не удалось сохранить ключ"}}){Text("Сохранить ключ")};if(note.isNotEmpty())Text(note)}
  @Composable private fun Flag(title:String,desc:String,s:Store,k:String,d:Boolean=false){var on by remember(k){mutableStateOf(s.flag(k,d))};Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.SemiBold);Text(desc,fontSize=12.sp,color=Color(0xFFB3BBD0))};Switch(on,{on=it;s.setFlag(k,it)})}}}
- private fun downloadModel(source:String,s:Store):String{
- val u=URL(source);require(u.protocol=="https"&&u.userInfo==null){"Нужна прямая HTTPS-ссылка"}
- val name=File(u.path).name;require(name.endsWith(".task",true)){"Ссылка должна вести на файл .task"}
- val dir=File(filesDir,"models").apply{mkdirs()};val temp=File.createTempFile("download-",".part",dir)
- val c=u.openConnection() as HttpsURLConnection
- try{c.instanceFollowRedirects=false;c.connectTimeout=15000;c.readTimeout=60000;check(c.responseCode==200){"HTTP "+c.responseCode};c.inputStream.use{input->temp.outputStream().use{input.copyTo(it)}};check(temp.length()>0){"Пустой файл"};check(temp.renameTo(File(dir,name))){"Не удалось сохранить"};s.put("provider","Локальная модель");s.put("model_Локальная модель",name);return "Скачано: "+name}
- finally{c.disconnect();temp.delete()}
- }
 }

@@ -12,18 +12,23 @@ class AssistantService:Service(){
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onCreate(){super.onCreate();s=Store(this);getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("assistant","Amen Telegram AI",NotificationManager.IMPORTANCE_LOW))}
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
- if(intent?.action=="STOP"){stopSelf();return START_NOT_STICKY}
+ if(intent?.action=="STOP"){running=false;job?.cancel();stopSelf();return START_NOT_STICKY}
  val stop=PendingIntent.getService(this,2,Intent(this,AssistantService::class.java).setAction("STOP"),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
  val open=PendingIntent.getActivity(this,1,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
  val n=Notification.Builder(this,"assistant").setSmallIcon(R.drawable.ic_amen).setContentTitle("Amen Telegram AI").setContentText("Telegram Business: фоновый режим").setOngoing(true).setContentIntent(open).addAction(Notification.Action.Builder(null,"Остановить",stop).build()).build()
  startForeground(10,n);if(job?.isActive!=true){running=true;job=scope.launch{poll()}};return START_NOT_STICKY
  }
  private suspend fun poll(){
- var backoff=1000L;var identity=""
+ var backoff=1000L;var identity="";var activeToken="";var bot=""
  while(currentCoroutineContext().isActive){
  try{
  val token=s.secret("bot");if(token.isBlank()){s.log("Нет Bot Token");stopSelf();return}
- val bot=Api.telegram(token,"getMe").getJSONObject("result").getLong("id").toString()
+ if(activeToken!=token){
+ bot=Api.telegram(token,"getMe").getJSONObject("result").getLong("id").toString()
+ val webhook=Api.telegram(token,"getWebhookInfo").getJSONObject("result").optString("url")
+ if(webhook.isNotBlank()){s.log("У бота активен webhook. Отключите его вручную или используйте отдельного бота.");running=false;stopSelf();return}
+ activeToken=token
+ }
  val k="offset_"+bot;var offset=s.get(k).toLongOrNull()?:0L
  val allowed=JSONArray().put("business_connection").put("business_message")
  if(identity!=bot&&offset==0L){
@@ -31,25 +36,35 @@ class AssistantService:Service(){
  if(a.length()>0){offset=a.getJSONObject(0).getLong("update_id")+1;s.put(k,offset.toString())}
  };identity=bot
  val a=Api.telegram(token,"getUpdates",JSONObject().put("offset",offset).put("timeout",20).put("allowed_updates",allowed)).getJSONArray("result")
- for(i in 0 until a.length()){currentCoroutineContext().ensureActive();val u=a.getJSONObject(i);s.put(k,(u.getLong("update_id")+1).toString());handle(token,u)}
+ for(i in 0 until a.length()){
+ currentCoroutineContext().ensureActive();if(!running||s.secret("bot")!=token)break
+ val u=a.getJSONObject(i);s.put(k,(u.getLong("update_id")+1).toString())
+ try{handle(token,u)}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Событие пропущено: ошибка обработки; повторная отправка отключена")}
+ }
  backoff=1000
  }catch(e:CancellationException){throw e}catch(e:Exception){s.log("Telegram: ошибка запроса или подключения");delay(backoff);backoff=(backoff*2).coerceAtMost(60000)}
  }
  }
- private fun handle(token:String,u:JSONObject){
+ private suspend fun handle(token:String,u:JSONObject){
  if(u.has("business_connection")){s.log("Обновлено подключение Business");return}
  val m=u.optJSONObject("business_message")?:return
  val chat=m.optJSONObject("chat")?:return;if(chat.optString("type")!="private")return
  val id=chat.optLong("id").toString();val from=m.optJSONObject("from")?:return
- if(from.optBoolean("is_bot")||m.has("sender_business_bot")||from.optLong("id").toString()!=id)return
+ if(from.optBoolean("is_bot")||m.has("sender_business_bot"))return
+ if(from.optLong("id").toString()!=id){
+ if(s.chats().contains(id)){s.put("last_owner_"+id,System.currentTimeMillis().toString());s.log("Ручной ответ: пауза автоответа в чате "+id)};return
+ }
+ if(m.optString("text").isBlank())return
+ if(System.currentTimeMillis()-m.optLong("date")*1000L>ReplyPolicy.MAX_AGE)return
  if(!s.chats().contains(id)){s.log("Пропущен личный чат ID "+id+" (вне списка)");return}
  if(!s.flag("private_enabled")||!s.flag("auto_send")){s.log("Обращение в разрешённом чате "+id+"; автоответ выключен");return}
- val text=s.get("template").trim();if(text.isBlank())return
+ val text=s.get("template").trim();if(text.isBlank()||text.length>4096)return
  val cid=m.optString("business_connection_id");if(cid.isBlank())return
  val c=Api.telegram(token,"getBusinessConnection",JSONObject().put("business_connection_id",cid)).getJSONObject("result")
  if(!c.optBoolean("is_enabled")||!(c.optJSONObject("rights")?.optBoolean("can_reply")?:c.optBoolean("can_reply")))return
  val k="last_reply_"+id;val now=System.currentTimeMillis()
- if(now-(s.get(k).toLongOrNull()?:0)<120000||!running||!s.flag("auto_send")||!s.flag("private_enabled")||!s.chats().contains(id))return
+ currentCoroutineContext().ensureActive()
+ if(s.secret("bot")!=token||!ReplyPolicy.eligible(now,m.optLong("date")*1000L,s.get(k).toLongOrNull()?:0L,s.get("last_owner_"+id).toLongOrNull()?:0L,s.chats().contains(id),s.flag("auto_send")&&s.flag("private_enabled"),running))return
  s.put(k,now.toString());Api.telegram(token,"sendMessage",JSONObject().put("business_connection_id",cid).put("chat_id",chat.getLong("id")).put("text",text).put("reply_parameters",JSONObject().put("message_id",m.getLong("message_id"))))
  s.log("Отправлен шаблон в личный чат "+id)
  }
