@@ -176,15 +176,17 @@ class MainActivity:ComponentActivity(){
  Box(Modifier.size(76.dp).background(Brush.radialGradient(listOf(cyan.copy(alpha=.32f),Color.Transparent))),contentAlignment=Alignment.Center){TelegramMark(Modifier.size(58.dp))}
  Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
  Text("Твой аккаунт Telegram",fontSize=17.sp,fontWeight=FontWeight.Bold,lineHeight=21.sp)
- Text("Личные чаты и группы",fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)
- AmenStatus(account.phase=="ready","Подключён","Не подключён")
+ Text("TDLib · личные чаты и группы",fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)
+ AmenStatus(account.phase=="ready","TDLib подключён","TDLib не подключён")
  }}
  }
  Text("Способ подключения",fontSize=14.sp,color=AmenMuted,fontWeight=FontWeight.SemiBold)
- LinkTile("Личный аккаунт без API","Telegram Web · экспериментальный автоответчик"){nav("Telegram Web без API")}
+ val webVerified=s.get("web_verified_at").toLongOrNull()?:0L
+ Tile("Telegram Web · отдельная сессия",if(webVerified>0L)"Чат успешно распознан: "+DateFormat.getDateTimeInstance().format(Date(webVerified))+". Текущий вход проверяется внутри Web." else "Вход проверяется внутри Web. Статус TDLib не относится к этому способу.")
+ LinkTile("Личный аккаунт без API","Telegram Web · группы, архив, топики и локальный ИИ"){nav("Telegram Web без API")}
  Tile("Автоответы от личного аккаунта","TDLib — официальный транспорт для фоновой работы и полного каталога. Web-режим работает только в явно выбранном открытом чате.")
- LinkTile("Войти по номеру телефона","Личный аккаунт · код Telegram и пароль 2FA"){loginPreference="phone";nav("Вход по телефону")}
- LinkTile("Войти через QR-код","Личный аккаунт · сканирование с другого устройства"){loginPreference="qr";nav("Вход через QR-код")}
+ LinkTile("Войти по номеру телефона (TDLib)","Требуются API ID / API Hash, код и пароль 2FA"){loginPreference="phone";nav("Вход по телефону")}
+ LinkTile("Войти через QR-код (TDLib)","Требуются API ID / API Hash и другое устройство"){loginPreference="qr";nav("Вход через QR-код")}
  LinkTile("Подключение бота","BotFather · обычный бот в группах или Telegram Business в личке"){nav("Telegram Business")}
  LinkTile("От чьего имени отвечать",if(SenderPolicy.mode(s)==SenderMode.PERSONAL)"Выбрано: мой личный аккаунт" else "Выбрано: бот в группах / Business в личке"){nav("Отправитель")}
  if(!PersonalAccount.available)Tile("Ограничение этой сборки","Для входа в личный аккаунт установи полную версию с TDLib.")
@@ -491,7 +493,7 @@ class MainActivity:ComponentActivity(){
  var showLimit by remember{mutableIntStateOf(30)}
  LaunchedEffect(tab,permissionFilter,query){showLimit=30;expanded=null}
  if(account.phase!="ready"||lists.owner<=0){
- Tile("Личный аккаунт не подключён","Выполни авторизацию через TDLib.")
+ Tile("TDLib не подключён","Это каталог TDLib. Если ты вошёл через Telegram Web, открой веб-список выше.")
  LinkTile("Авторизация","API ID / API Hash"){nav("Личный аккаунт")}
  }else{
  Text("Разрешения личного аккаунта · ID "+lists.owner,color=violet)

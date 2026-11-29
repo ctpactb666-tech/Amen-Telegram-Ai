@@ -103,6 +103,7 @@ class TelegramWebActivity:Activity(){
    try{
     delay(350)
     val found=snapshot()
+    if(found!=null)s.put("web_verified_at",System.currentTimeMillis().toString())
     label.text=if(found==null)"Чат не распознан. Открой группу или топик из списка, архива или поиска Telegram." else "Выбран: "+found.title+" · "+(if(found.target.topic.isBlank())"чат" else "топик "+found.target.topic)+" · готов к запуску"
    }finally{if(active&&job==null){inspect.isEnabled=true;arm.isEnabled=true}}
   }
@@ -143,6 +144,7 @@ class TelegramWebActivity:Activity(){
    try{
     delay(350)
     val first=snapshot()?:error("Не удалось однозначно определить чат/топик. Открой его в Telegram Web.")
+    s.put("web_verified_at",System.currentTimeMillis().toString())
     val armedAt=System.currentTimeMillis()
     var last=first.mid;var sentAt=0L
     label.text="Автоответчик: "+first.title+" · "+(if(first.target.topic.isBlank())"чат" else "топик "+first.target.topic)
