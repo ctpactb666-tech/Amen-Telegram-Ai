@@ -372,6 +372,9 @@ class MainActivity:ComponentActivity(){
  var selectedTab by rememberSaveable{mutableIntStateOf(1)}
  var permissionFilter by remember{mutableIntStateOf(0)}
  var botLimit by remember{mutableIntStateOf(30)}
+ var expandedBot by rememberSaveable{mutableStateOf<Long?>(null)}
+ var editingTopic by remember{mutableStateOf<KnownChat?>(null)}
+ var topicAlias by remember{mutableStateOf("")}
  LaunchedEffect(selectedTab,permissionFilter,query){botLimit=30}
  val entries=remember(revision,token){directory.all()}
  val current=entries.filter{it.topic==0L&&it.group==(selectedTab==1)}
@@ -420,15 +423,28 @@ class MainActivity:ComponentActivity(){
   }
  }
  groups.take(botLimit).forEach{g->
- ChatToggle(g.label,"Ответы: "+if(directory.enabled(g))"вкл." else "выкл.",directory.enabled(g),avatar=true,group=true){directory.set(g,it);revision++}
+ ChatToggle(g.label,if(g.forum)"Форум · "+entries.count{it.id==g.id&&it.topic>0&&!it.topicClosed&&directory.enabled(it)}+" разрешённых топиков" else if(directory.enabled(g))"Ответы: вкл." else "Ответы: выкл.",directory.enabled(g),avatar=true,group=true){directory.set(g,it);revision++}
  if(g.forum){
- Text("Топики (требуется отдельное разрешение)",color=violet)
- val topics=entries.filter{it.group&&it.id==g.id&&it.topic>0}.sortedBy{it.topic}
- if(topics.isEmpty())Text("Топики появятся при получении новых событий.")
- topics.forEach{t->ChatToggle(t.topicLabel.ifBlank{"Топик #"+t.topic},"ID "+t.topic+if(directory.enabled(g))"" else " · группа отключена",directory.enabled(t)){directory.set(t,it);revision++}}
+ val topics=entries.filter{it.group&&it.id==g.id&&it.topic>0}.sortedBy{directory.topicAlias(it).lowercase()}
+ TextButton(onClick={expandedBot=if(expandedBot==g.id)null else g.id},modifier=Modifier.fillMaxWidth()){
+  Icon(Icons.Outlined.Forum,contentDescription=null,modifier=Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text((if(expandedBot==g.id)"Скрыть топики" else "Выбрать топики")+" ("+topics.size+")");Icon(if(expandedBot==g.id)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)
  }
+ if(expandedBot==g.id){
+  Text("Разреши группу и нужные темы. Ответы только внутри отмеченных тем.",fontSize=12.sp,color=AmenMuted)
+  if(topics.isEmpty())Tile("Нет обнаруженных топиков","При активном поиске отправь команду боту из каждого нужного топика. Telegram Bot API не предоставляет полный список.")
+  topics.forEach{t->
+   if(t.topicClosed)Tile(directory.topicAlias(t),"Топик закрыт или скрыт")
+   else {
+    ChatToggle(directory.topicAlias(t),"#"+t.topic+if(directory.enabled(g))" · отдельное разрешение" else " · группа отключена",directory.enabled(t),enabled=directory.enabled(g)){directory.set(t,it);revision++}
+    TextButton(onClick={editingTopic=t;topicAlias=directory.topicAlias(t)}){Text("Название в приложении",fontSize=11.sp)}
+   }
+  }
+ }
+ }
+
  }
  if(groups.size>botLimit)Action("Показать ещё ("+(groups.size-botLimit)+")"){botLimit+=30}
+ editingTopic?.let{t->AlertDialog(onDismissRequest={editingTopic=null},title={Text("Название топика")},text={OutlinedTextField(topicAlias,{topicAlias=it.take(128)},label={Text("Название в приложении")},singleLine=true)},confirmButton={TextButton(onClick={directory.setTopicAlias(t,topicAlias);editingTopic=null;revision++}){Text("Сохранить")}},dismissButton={TextButton(onClick={editingTopic=null}){Text("Отмена")}})}
  }
  }
  Action("+ Подключить чат или группу"){nav("Подключение Telegram")}
@@ -467,12 +483,14 @@ class MainActivity:ComponentActivity(){
  else{
  ChatToggle(p.label,(if(allowed(p))"Ответы: вкл." else "Ответы: выкл.")+(if(p.forum==true)" · форум" else ""),allowed(p),avatar=true,group=p.kind=="group",photoOwner=lists.owner,photoId=p.photoId){PersonalPermissions.set(s,lists.owner,p.kind,p.id,value=it);revision++}
  if(p.forum==true){
- TextButton(onClick={expanded=if(expanded==p.id)null else p.id;if(expanded==p.id)PersonalAccount.loadTopics(p.id,true)}){Text(if(expanded==p.id)"Скрыть топики" else "Показать топики")}
+ TextButton(onClick={expanded=if(expanded==p.id)null else p.id;if(expanded==p.id)PersonalAccount.loadTopics(p.id,false)},modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.Forum,contentDescription=null,modifier=Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text((if(expanded==p.id)"Скрыть топики" else "Выбрать топики")+" ("+lists.topics.count{it.chat==p.id}+")");Icon(if(expanded==p.id)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
  if(expanded==p.id){
- val topics=lists.topics.filter{it.chat==p.id}
- if(topics.isEmpty())Text("Пока нет загруженных топиков.")
- topics.forEach{t->if(t.closed||t.hidden)Tile(t.label,"Закрыт или скрыт") else ChatToggle(t.label,"ID "+t.id,PersonalPermissions.enabled(s,lists.owner,"group",p.id,t.id)){PersonalPermissions.set(s,lists.owner,"group",p.id,t.id,it);revision++}}
- Action("Загрузить ещё топики"){PersonalAccount.loadTopics(p.id,false)}
+ val topics=lists.topics.filter{it.chat==p.id}.sortedBy{it.label.lowercase()}
+ Text("Разреши группу и конкретные топики. Другие темы не получают ответы.",fontSize=12.sp,color=AmenMuted)
+ if(p.id in lists.loadingTopics){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Загружаются темы форума…",fontSize=12.sp,color=AmenMuted)}
+ else if(topics.isEmpty())Text("Темы пока не получены. Нажми обновить.")
+ topics.forEach{t->if(t.closed||t.hidden)Tile(t.label,"Закрыт или скрыт") else ChatToggle(t.label,"#"+t.id+if(allowed(p))" · отдельное разрешение" else " · группа отключена",PersonalPermissions.enabled(s,lists.owner,"group",p.id,t.id),enabled=allowed(p)){PersonalPermissions.set(s,lists.owner,"group",p.id,t.id,it);revision++}}
+ Action("Обновить топики",p.id !in lists.loadingTopics){PersonalAccount.loadTopics(p.id,true)}
  }
  }
  }
@@ -503,7 +521,7 @@ class MainActivity:ComponentActivity(){
  Flag("Личные сообщения","Разрешённые чаты Telegram Business",s,"private_enabled")
  Flag("Приветствия в личке","Быстрый ответ на отдельное приветствие",s,"private_greetings")
  LinkTile("От чьего имени отвечать","Обычный бот отключён для личного режима"){nav("Отправитель")}
- if(SenderPolicy.permitsBotGroup(SenderPolicy.mode(s)))Flag("Приветствия в группах","От имени обычного бота, только разрешённые группы и топики",s,"group_greetings")
+ if(SenderPolicy.permitsBotGroup(SenderPolicy.mode(s))){Flag("Приветствия в группах","От имени обычного бота, только разрешённые группы и топики",s,"group_greetings");Flag("Локальный ИИ в группах","В выбранных топиках по команде /amen_ai_local вопрос",s,"group_local_ai")}
  Flag("Локальный ИИ в Business","Вместо шаблона; только явно запрошенные ответы",s,"local_ai_reply")
  Text("Команда /amen_ai объясняет условия. /amen_ai_local вопрос — запрос на обработку одного сообщения на телефоне. ИИ не получает личную базу знаний и не отправляет переписку в облако. Для работы выбери локальную модель.")
  Field("Общедоступная справка для автоответов",s,"public_facts",minLines=3)
