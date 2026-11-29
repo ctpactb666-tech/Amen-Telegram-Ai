@@ -112,7 +112,7 @@ object PersonalDirectory{
    }
   }
  }
- private fun member(status:JSONObject?):Boolean=when(status?.optString("@type")){"chatMemberStatusCreator"->status.optBoolean("is_member",true);"chatMemberStatusAdministrator","chatMemberStatusMember"->true;"chatMemberStatusRestricted"->status.optBoolean("is_member");else->false}
+ private fun member(status:JSONObject?):Boolean=when(status?.optString("@type")){"chatMemberStatusCreator"->status?.optBoolean("is_member",true)==true;"chatMemberStatusAdministrator","chatMemberStatusMember"->true;"chatMemberStatusRestricted"->status?.optBoolean("is_member")==true;else->false}
  private fun addBasic(g:JSONObject){val bid=g.optLong("id");if(bid<=0)return;val allowed=g.optBoolean("is_active",true)&&member(g.optJSONObject("status"));basicMember[bid]=allowed;chatBasic.filterValues{it==bid}.keys.forEach{id->if(allowed)candidates[id]?.let{chats[id]=it} else chats.remove(id)}}
  private fun addSuper(g:JSONObject){
   val sid=g.optLong("id");if(sid<=0)return
@@ -131,8 +131,8 @@ object PersonalDirectory{
    "updateChatAddedToList","updateChatPosition"->fetchChat(e.optLong("chat_id"),send)
    "updateBasicGroup"->e.optJSONObject("basic_group")?.let{addBasic(it)}
    "updateChatMessageSender"->updateSender(e.optLong("chat_id"),e.optJSONObject("message_sender_id"))
-   "updateChatPhoto"->{val id=e.optLong("chat_id");chats[id]?.let{chats[id]=it.copy(photoId=photoId(e.optJSONObject("photo")))}}
-   "updateChatTitle"->{val id=e.optLong("chat_id");chats[id]?.let{chats[id]=it.copy(label=e.optString("title"))}}
+   "updateChatPhoto"->{val id=e.optLong("chat_id");chats[id]?.let{chats[id]=it.copy(photoId=photoId(e.optJSONObject("photo")))};candidates[id]?.let{candidates[id]=it.copy(photoId=photoId(e.optJSONObject("photo")))}}
+   "updateChatTitle"->{val id=e.optLong("chat_id");chats[id]?.let{chats[id]=it.copy(label=e.optString("title"))};candidates[id]?.let{candidates[id]=it.copy(label=e.optString("title"))}}
    "updateSupergroup"->e.optJSONObject("supergroup")?.let{addSuper(it)}
    "updateUser"->e.optJSONObject("user")?.let{addUser(it)}
    "updateForumTopic"->{val info=e.optJSONObject("info")?:e.optJSONObject("forum_topic_info");if(info!=null)addTopic(info,e.optLong("chat_id"))}
