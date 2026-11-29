@@ -10,6 +10,7 @@ class WebReplyPolicyTest {
   assertFalse(WebReplyPolicy.eligible(t,t,12,11,99000,100000,102000))
   assertFalse(WebReplyPolicy.eligible(t,t,12,11,101000,100000,132000))
  }
+ @Test fun localInferenceHasBoundedTime(){assertEquals(120000L,WebReplyPolicy.MAX_RESPONSE_AGE_MS)}
  @Test fun consentIsExplicit(){
   assertNull(WebReplyPolicy.query("Привет"))
   assertNull(WebReplyPolicy.query("/amen_ai_local Привет"))

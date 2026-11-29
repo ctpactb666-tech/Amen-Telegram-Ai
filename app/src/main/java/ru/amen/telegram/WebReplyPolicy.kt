@@ -6,6 +6,8 @@ object WebReplyPolicy {
   fun valid()=peer.matches(Regex("-?[1-9][0-9]{0,18}"))&&
    (topic.isEmpty()||topic.matches(Regex("[1-9][0-9]{0,18}")))&&route.startsWith("#")&&route.length in 2..256
  }
+ // The request must first be observed within 30 seconds. Allow bounded local inference time; the DOM destination and message are checked again before sending.
+ const val MAX_RESPONSE_AGE_MS=120000L
  const val CONSENT="/amen_ai_agree_local "
  const val NOTICE="Это автоматический помощник Amen AI. Если согласен на разовую обработку только своего вопроса локальной моделью на устройстве владельца, отправь /amen_ai_agree_local и вопрос. Не отправляй чужие данные или секреты. Нет облачной обработки, сохранения вопроса в Amen или обучения. Ответ виден в этом чате. Для отказа просто не используй команду."
  fun query(text:String):String?=text.takeIf{it.startsWith(CONSENT)}?.removePrefix(CONSENT)?.trim()?.takeIf{it.isNotEmpty()&&it.length<=500}
