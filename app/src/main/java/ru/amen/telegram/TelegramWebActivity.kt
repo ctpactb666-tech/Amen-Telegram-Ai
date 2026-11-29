@@ -39,6 +39,8 @@ class TelegramWebActivity:Activity(){
  private val chatModels=mutableMapOf<WebReplyPolicy.Target,String>()
  private var visibleTarget:WebReplyPolicy.Target?=null
  private lateinit var chatSettings:Button
+ private lateinit var savedButton:Button
+ private lateinit var bookmarks:WebBookmarks
  private var inspectJob:Job?=null
  private lateinit var s:Store
  private lateinit var adapter:String
@@ -52,7 +54,7 @@ class TelegramWebActivity:Activity(){
  override fun onCreate(savedInstanceState:Bundle?){
   super.onCreate(savedInstanceState)
   window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-  s=Store(this);adapter=assets.open("amen_web_adapter.js").bufferedReader().use{it.readText().trim()}
+  s=Store(this);bookmarks=WebBookmarks(s);adapter=assets.open("amen_web_adapter.js").bufferedReader().use{it.readText().trim()}
   val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(Color.rgb(16,23,39))}
   label=TextView(this).apply{setTextColor(Color.WHITE);setPadding(16,8,16,8);text="Telegram Web · шаг 1: войди. Шаг 2: открой чат. Шаг 3: проверь чат."}
   ai=CheckBox(this).apply{setTextColor(Color.WHITE);text="Локальный ИИ: подтверждаю наличие разрешения Telegram и согласия участников на обработку их собственных вопросов"}
@@ -68,6 +70,7 @@ class TelegramWebActivity:Activity(){
   favorites=Button(this).apply{text="Выбранные (0)"}
   pin=Button(this).apply{text="+ Чат / топик"}
   chatSettings=Button(this).apply{text="Настроить выбранные чаты"}
+  savedButton=Button(this).apply{text="Сохранённые настройки"}
   val chatRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;addView(favorites,LinearLayout.LayoutParams(0,-2,1f));addView(pin,LinearLayout.LayoutParams(0,-2,1f))}
   val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;addView(arm,LinearLayout.LayoutParams(0,-2,2f));addView(stop,LinearLayout.LayoutParams(0,-2,1f))}
   web=WebView(this).apply{
@@ -93,7 +96,7 @@ class TelegramWebActivity:Activity(){
   top.addView(back,LinearLayout.LayoutParams(0,-2,1f));top.addView(more,LinearLayout.LayoutParams(0,-2,2f))
   details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;visibility=android.view.View.GONE}
   val modelRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;addView(modelLabel,LinearLayout.LayoutParams(0,-2,1f));addView(modelButton)}
-  details.addView(modelRow);details.addView(ai);details.addView(toolsRow);details.addView(chatRow);details.addView(chatSettings);details.addView(rotate)
+  details.addView(modelRow);details.addView(ai);details.addView(toolsRow);details.addView(chatRow);details.addView(chatSettings);details.addView(savedButton);details.addView(rotate)
   more.setOnClickListener{expanded=!expanded;details.visibility=if(expanded)android.view.View.VISIBLE else android.view.View.GONE;more.text=if(expanded)"Скрыть настройки ▴" else "Настройки ▾"}
   val settingsScroll=ScrollView(this).apply{isFillViewport=false;addView(details);visibility=android.view.View.VISIBLE}
   box.addView(top);box.addView(connectionLabel);box.addView(label);box.addView(row);box.addView(settingsScroll,LinearLayout.LayoutParams(-1,-2));box.addView(web,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
@@ -107,6 +110,7 @@ class TelegramWebActivity:Activity(){
   favorites.setOnClickListener{showSelected()}
   modelButton.setOnClickListener{chooseModel()}
   chatSettings.setOnClickListener{configureChats()}
+  savedButton.setOnClickListener{savedMenu()}
   refreshModel()
   web.loadUrl("https://web.telegram.org/k/")
  }
@@ -116,6 +120,7 @@ class TelegramWebActivity:Activity(){
   pin.isEnabled=job==null&&inspectJob?.isActive!=true
   rotate.isEnabled=job==null&&inspectJob?.isActive!=true
   chatSettings.isEnabled=job==null&&inspectJob?.isActive!=true
+  savedButton.isEnabled=job==null&&inspectJob?.isActive!=true
  }
  private fun pinChat(){
   if(job!=null||inspectJob?.isActive==true||!active)return
@@ -124,10 +129,14 @@ class TelegramWebActivity:Activity(){
    pin.isEnabled=false;favorites.isEnabled=false;arm.isEnabled=false;inspect.isEnabled=false
    try{
     delay(350)
-    val found=destination()
+    val found=withTimeoutOrNull(3000){destination()}
     if(found==null){label.text="Открой доступный чат или топик в Telegram Web";return@launch}
     if(found.target !in selectedChats&&selectedChats.size>=50){label.text="Список содержит 50 закладок. Удали ненужные.";return@launch}
     selectedChats[found.target]=found.title
+    val saved=pendingBookmark;pendingBookmark=null
+    if(saved!=null&&WebReplyPolicy.matchesBookmark(saved.target,saved.title,found.target,found.title)&&saved.model.isNotBlank())chatModels[found.target]=saved.model
+    visibleTarget=found.target;refreshModel()
+    s.put("web_last_check","verified")
     s.put("web_verified_at",System.currentTimeMillis().toString())
     label.text="Добавлено в выбранные: "+found.title+" · автоответы ещё выключены"
    }finally{if(active&&job==null){arm.isEnabled=true;inspect.isEnabled=true;favorites.text="Выбранные ("+selectedChats.size+")";pin.isEnabled=true;favorites.isEnabled=true}}
@@ -141,6 +150,7 @@ class TelegramWebActivity:Activity(){
    .setItems(items.map{(target,title)->title+if(target.topic.isBlank())" · чат" else " · топик "+target.topic}.toTypedArray()){_,index->
     val target=items[index].first
     if(!active||!target.valid())return@setItems
+    pendingBookmark=null
     halt("Открываю выбранный чат. Проверь адресата перед запуском.")
     web.loadUrl("https://web.telegram.org/k/"+target.route)
    }.setNegativeButton("Закрыть",null)
@@ -151,6 +161,47 @@ class TelegramWebActivity:Activity(){
      }.setNegativeButton("Отмена",null).show()
    }.show()
  }
+ private fun savedMenu(){
+  if(!active||job!=null||inspectJob?.isActive==true)return
+  AlertDialog.Builder(this).setTitle("Сохранённые настройки Web")
+   .setItems(arrayOf("Сохранить выбранные чаты и модели","Открыть сохранённый чат","Удалить сохранённый список")){_,index->
+    if(!active||job!=null)return@setItems
+    when(index){
+     0->{
+      if(selectedChats.isEmpty()){label.text="Сначала добавь нужные чаты";return@setItems}
+      AlertDialog.Builder(this).setTitle("Сохранить список на телефоне?")
+       .setMessage("Будут сохранены названия, адреса чатов и назначенные модели. Сообщения, согласия и статус запуска не сохраняются. При следующем входе каждый чат нужно подтвердить заново. Предыдущий список будет заменён.")
+       .setNegativeButton("Отмена",null).setPositiveButton("Сохранить"){_,_->
+        if(active&&job==null)runCatching{bookmarks.save(selectedChats.map{(target,title)->WebBookmark(target,title,chatModels[target].orEmpty())})}
+         .onSuccess{label.text="Сохранено чатов: "+selectedChats.size}
+         .onFailure{label.text="Не удалось сохранить список"}
+       }.show()
+     }
+     1->openSaved()
+     2->AlertDialog.Builder(this).setTitle("Удалить сохранённые настройки?")
+      .setMessage("Текущие выбранные чаты не изменятся.")
+      .setNegativeButton("Отмена",null).setPositiveButton("Удалить"){_,_->if(active&&job==null){bookmarks.clear();label.text="Сохранённый список удалён"}}.show()
+    }
+   }.setNegativeButton("Закрыть",null).show()
+ }
+ private fun openSaved(){
+  val rows=runCatching{bookmarks.all()}.getOrElse{label.text="Не удалось прочитать сохранённый список";return}
+  if(rows.isEmpty()){label.text="Нет сохранённых чатов";return}
+  AlertDialog.Builder(this).setTitle("Сохранённые чаты · требуется проверка")
+   .setItems(rows.map{it.title+(if(it.target.topic.isBlank())"" else " · топик "+it.target.topic)+"\nИИ: "+it.model.ifBlank{"Общая модель Web"}}.toTypedArray()){_,index->
+    val row=rows[index]
+    AlertDialog.Builder(this).setTitle("Проверь аккаунт Telegram")
+     .setMessage("Убедись, что вошёл в тот же личный аккаунт. Amen откроет сохранённый адрес; автоответы не включатся. После открытия подтверди чат и добавь его заново.")
+     .setNegativeButton("Отмена",null).setPositiveButton("Открыть"){_,_->
+      if(active&&job==null&&inspectJob?.isActive!=true){
+       pendingBookmark=row
+       web.loadUrl("https://web.telegram.org/k/"+row.target.route)
+       label.text="Открой сохранённый чат и нажми «+ Чат / топик» для повторного подтверждения"
+      }
+     }.show()
+   }.setNegativeButton("Закрыть",null).show()
+ }
+ private var pendingBookmark:WebBookmark?=null
  private fun configureChats(){
   if(!active||job!=null||inspectJob?.isActive==true)return
   val items=selectedChats.entries.map{Destination(it.key,it.value)}
@@ -194,6 +245,7 @@ class TelegramWebActivity:Activity(){
    while(isActive&&active){
     if(job==null&&inspectJob?.isActive!=true){
      val d=withTimeoutOrNull(2500){destination()}
+     if(job!=null||inspectJob?.isActive==true)continue
      visibleTarget=d?.target
      refreshModel()
      connectionLabel.text=if(d!=null)"Telegram Web · чат доступен: "+d.title else "Telegram Web · открой чат для подтверждения входа"
@@ -229,7 +281,7 @@ class TelegramWebActivity:Activity(){
   inspectJob=scope.launch{
    try{
     delay(350)
-    val found=destination()
+    val found=withTimeoutOrNull(3000){destination()}
     if(found!=null){s.put("web_verified_at",System.currentTimeMillis().toString());s.put("web_last_check","verified")}else s.put("web_last_check","unconfirmed")
     label.text=if(found==null)"Вход или чат не подтверждён. Войди в Telegram и открой группу или топик." else "Telegram Web: чат подтверждён · "+found.title+" · "+(if(found.target.topic.isBlank())"чат" else "топик "+found.target.topic)+" · готов к запуску"
    }finally{if(active&&job==null){inspect.isEnabled=true;arm.isEnabled=true}}
@@ -287,14 +339,14 @@ class TelegramWebActivity:Activity(){
   if(job!=null||inspectJob?.isActive==true||!active)return
   if(AssistantService.running){label.text="Останови другую службу Amen перед запуском Web";return}
   val epoch=++generation;val useAi=ai.isChecked
-  arm.isEnabled=false;stop.isEnabled=true;ai.isEnabled=false;modelButton.isEnabled=false;inspect.isEnabled=false;pin.isEnabled=false;favorites.isEnabled=false;rotate.isEnabled=false;chatSettings.isEnabled=false
+  arm.isEnabled=false;stop.isEnabled=true;ai.isEnabled=false;modelButton.isEnabled=false;inspect.isEnabled=false;pin.isEnabled=false;favorites.isEnabled=false;rotate.isEnabled=false;chatSettings.isEnabled=false;savedButton.isEnabled=false
   label.text="Проверка открытого чата…"
   // Focus the official client before checking visible, active DOM.
   web.requestFocus()
   job=scope.launch{
    try{
     delay(350)
-    var first=snapshot()?:error("Не удалось однозначно определить чат/топик. Открой его в Telegram Web.")
+    var first=withTimeoutOrNull(3000){snapshot()}?:error("Не удалось однозначно определить чат/топик. Открой его в Telegram Web.")
     if(rotation.isNotEmpty()&&rotation.none{it.target==first.target&&it.title==first.title})error("Открой один из выбранных чатов и повтори запуск")
     visibleTarget=first.target
     if(useAi&&(if(rotation.isEmpty())!localReady(first.target) else rotation.any{!localReady(it.target)}))error("Назначь совместимую модель каждому выбранному чату")

@@ -10,6 +10,7 @@ object WebReplyPolicy {
  const val MAX_RESPONSE_AGE_MS=120000L
  const val MAX_ROTATION_CHATS=3
  fun modelFor(override:String?,default:String)=override.orEmpty().ifBlank{default}
+ fun matchesBookmark(expected:Target,expectedTitle:String,current:Target,currentTitle:String)=expected.valid()&&expected==current&&expectedTitle.isNotBlank()&&expectedTitle==currentTitle
  fun rotationAllowed(targets:List<Target>)=targets.size in 2..MAX_ROTATION_CHATS&&targets.all{it.valid()}&&targets.map{it.peer to it.topic}.distinct().size==targets.size&&targets.map{it.route}.distinct().size==targets.size
  const val CONSENT="/amen_ai_agree_local "
  const val NOTICE="Это автоматический помощник Amen AI. Если согласен на разовую обработку только своего вопроса локальной моделью на устройстве владельца, отправь /amen_ai_agree_local и вопрос. Не отправляй чужие данные или секреты. Нет облачной обработки, сохранения вопроса в Amen или обучения. Ответ виден в этом чате. Для отказа просто не используй команду."

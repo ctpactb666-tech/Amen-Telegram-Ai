@@ -17,6 +17,12 @@ class WebReplyPolicyTest {
   assertFalse(WebReplyPolicy.rotationAllowed(listOf(t,t.copy(topic="6"))))
   assertFalse(WebReplyPolicy.rotationAllowed(listOf(t,t.copy(topic="6",route="#-123_6"),t.copy(topic="7",route="#-123_7"),t.copy(topic="8",route="#-123_8"))))
  }
+ @Test fun savedBookmarkRequiresExactConfirmation(){
+  assertTrue(WebReplyPolicy.matchesBookmark(t,"Test",t,"Test"))
+  assertFalse(WebReplyPolicy.matchesBookmark(t,"Test",t.copy(topic="6"),"Test"))
+  assertFalse(WebReplyPolicy.matchesBookmark(t,"Test",t,"Other"))
+  assertFalse(WebReplyPolicy.matchesBookmark(t,"",t,""))
+ }
  @Test fun chatModelOverride(){
   assertEquals("chat.gguf",WebReplyPolicy.modelFor("chat.gguf","default.task"))
   assertEquals("default.task",WebReplyPolicy.modelFor(null,"default.task"))
