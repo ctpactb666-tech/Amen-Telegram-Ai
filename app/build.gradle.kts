@@ -9,7 +9,7 @@ require(licenseKey.isEmpty() || licenseKey.matches(Regex("[A-Za-z0-9+/=]+")))
 android {
  namespace = "ru.amen.telegram"
  compileSdk = 35
- defaultConfig { applicationId = "ru.amen.telegram"; minSdk = 28; targetSdk = 35; versionCode = 57; versionName = "0.35.4"; buildConfigField("boolean", "ROOT_MANUAL_SALES", manualSales); buildConfigField("String", "ROOT_LICENSE_URL", "\""+licenseUrl+"\""); buildConfigField("String", "ROOT_LICENSE_PUBLIC_KEY", "\""+licenseKey+"\""); ndk { abiFilters += "arm64-v8a" } }
+ defaultConfig { applicationId = "ru.amen.telegram"; minSdk = 28; targetSdk = 35; versionCode = 58; versionName = "0.35.5"; buildConfigField("boolean", "ROOT_MANUAL_SALES", manualSales); buildConfigField("String", "ROOT_LICENSE_URL", "\""+licenseUrl+"\""); buildConfigField("String", "ROOT_LICENSE_PUBLIC_KEY", "\""+licenseKey+"\""); ndk { abiFilters += "arm64-v8a" } }
  val tdEnabled = providers.gradleProperty("amenTdlib").orNull == "true"
  val ggufEnabled = providers.gradleProperty("amenGguf").orNull == "true"
  if(tdEnabled || ggufEnabled){

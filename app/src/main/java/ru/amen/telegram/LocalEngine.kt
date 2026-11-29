@@ -63,7 +63,9 @@ object LocalEngine {
  }
  @Synchronized fun generate(context:Context,file:File,prompt:String,keep:Boolean):String{
   cancelExpiry()
-  val plan=PerformanceSettings.plan(context,Store(context),keep)
+  val store=Store(context)
+  val plan=PerformanceSettings.plan(context,store,keep)
+  val prior=RootRuntime.raisePriority(context,store)
   try{
    val e=open(context,file)
    if(e==null)return GgufEngine.generate(prompt,plan.threads,plan.outputTokens)
@@ -71,7 +73,7 @@ object LocalEngine {
    val session=LlmInferenceSession.createFromOptions(e,opts)
    try{session.addQueryChunk(prompt);return session.generateResponse()}finally{session.close()}
   }catch(e:Exception){closeEngine();throw e}
-  finally{schedule(if(loaded())PerformanceSettings.plan(context,Store(context),keep).keepSeconds else 0)}
+  finally{try{schedule(if(loaded())PerformanceSettings.plan(context,store,keep).keepSeconds else 0)}finally{RootRuntime.restorePriority(prior)}}
  }
  @Synchronized fun trimIfNeeded(context:Context){
   val pm=context.getSystemService(PowerManager::class.java)

@@ -66,6 +66,12 @@ class MainActivity:ComponentActivity(){
  val s=remember{Store(this)}
  val scope=rememberCoroutineScope()
  var page by rememberSaveable{mutableStateOf(if(s.flag("onboard"))"Главная" else "Добро пожаловать")}
+ DisposableEffect(page){
+  val secure=page=="Лицензии Root PRO"||page=="Root PRO"
+  val already=(window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0
+  if(secure&&!already)window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+  onDispose{if(secure&&!already)window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)}
+ }
  val motion=s.flag("ui_motion",true)
  val transition=remember{Animatable(1f)}
  LaunchedEffect(page,motion){if(motion){transition.snapTo(.65f);transition.animateTo(1f,tween(160))}else transition.snapTo(1f)}
@@ -1225,9 +1231,21 @@ class MainActivity:ComponentActivity(){
    Action("Активировать Root PRO",!busy&&activation.isNotBlank()){val code=activation;work{license.activate(code);withContext(Dispatchers.Main){activation=""};"Бессрочная лицензия активирована"}}
   }
  }else{
-  Tile("Root на устройстве",if(s.get("root_verified_at").isNotBlank())"Ранее подтверждён. Повтори диагностику для текущего состояния." else "Права ещё не проверены")
+  Tile("Root на устройстве",if((s.get("root_verified_at").toLongOrNull()?:0L)>0L)"Ранее подтверждён. Повтори диагностику для текущего состояния." else "Права ещё не проверены")
   Action("Проверить Root / Magisk",!busy){work{RootPro(s).diagnostics(applicationContext)}}
+  val verified=(s.get("root_verified_at").toLongOrNull()?:0L)>0L
+  val rootOn=RootRuntime.enabled(s)
+  Text("Дополнительные функции",fontWeight=FontWeight.Bold)
+  ChatToggle("Root-режим","Включается после успешной проверки Root",rootOn,enabled=verified){on->s.setFlag("root_mode",on);if(!on){s.setFlag("root_boot",false);s.setFlag("root_wake",false);s.setFlag("root_priority",false)};s.log(if(on)"Root PRO: режим включён" else "Root PRO: режим выключен");revision++}
+  if(rootOn){
+   Flag("Автозапуск после перезагрузки","Только ранее запущенный Bot API. Нужны восстановление службы и разрешение Android.",s,"root_boot",false,enabled=!running)
+   Flag("Удерживать CPU при выключенном экране","Ограниченное удержание во время получения событий бота; увеличивает расход батареи. Не действует при перегреве, паузе или экономии.",s,"root_wake",false)
+   Flag("Приоритет локального ИИ","Пытается повысить приоритет только потока Amen до обычного уровня; без изменения системных процессов.",s,"root_priority",false)
+   if(!s.flag("bot_recovery"))LinkTile("Восстановление службы","Для автозапуска включи восстановление, затем запусти бота вручную"){nav("Настройки")}
+   Tile("Ограничения","После ручной остановки бот не запускается сам. Web и TDLib не включаются этим автозапуском. Android и энергосбережение могут прервать службу.")
+  }
   LinkTile("Ресурсы устройства","Оперативная память, CPU, батарея"){nav("Ресурсы")}
+  LinkTile("История операций","Диагностика Root и события службы"){nav("История")}
  }
  if(enabled)LinkTile("Кабинет владельца","Вход с закрытым ключом выпуска"){nav("Лицензии Root PRO")}
  Text("Лицензия привязана к установке. После удаления данных нужен новый ключ. Защита от модификации APK на Root-устройстве не абсолютна.",fontSize=12.sp,color=AmenMuted)

@@ -83,6 +83,7 @@ class RootPro(private val s:Store){
  }
  fun diagnostics(context:android.content.Context):String{
   check(ManualRootLicense(s).active()||(configured()&&status() in listOf("paid","owner"))){"Root PRO не активирован"}
+  s.putDurable("root_verified_at","")
   val f=java.io.File.createTempFile("root-check-",".txt",context.cacheDir)
   try{
    val process=try{ProcessBuilder("su","-c","id -u; if command -v magisk >/dev/null 2>&1; then magisk -v; else echo Magisk-not-detected; fi; cat /proc/loadavg; cat /proc/meminfo | head -n 3").redirectErrorStream(true).redirectOutput(f).start()}catch(e:java.io.IOException){error("Root недоступен: su не найден или запуск запрещён") }

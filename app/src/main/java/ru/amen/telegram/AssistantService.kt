@@ -10,14 +10,22 @@ class AssistantService:Service(){
  private lateinit var s:Store
  private var job:Job?=null
  private var metricsJob:Job?=null
+ private var wake:android.os.PowerManager.WakeLock?=null
+ private val wakeLockGuard=Any()
+ private fun acquireWake(){synchronized(wakeLockGuard){if(running&&RootRuntime.wakeAllowed(applicationContext,s,scanOnly))runCatching{
+  if(wake==null)wake=getSystemService(android.os.PowerManager::class.java).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK,"Amen:RootPolling").apply{setReferenceCounted(false)}
+  wake?.acquire(75000L)
+ }}}
+ private fun releaseWake(){synchronized(wakeLockGuard){runCatching{wake?.let{if(it.isHeld)it.release()}}}}
  private var lastBotMenuAt=0L
  private val privateNotices=linkedMapOf<String,Pair<Long,String>>()
  @Volatile private var scanOnly=false
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onCreate(){super.onCreate();s=Store(this);getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("assistant","Amen Telegram AI",NotificationManager.IMPORTANCE_LOW))}
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
- if(intent?.action=="STOP"){ServiceRecovery.clear(s);running=false;personalRunning=false;runEpoch++;job?.cancel();stopSelf();return START_NOT_STICKY}
+ if(intent?.action=="STOP"){ServiceRecovery.clear(s);running=false;personalRunning=false;runEpoch++;job?.cancel();releaseWake();stopSelf();return START_NOT_STICKY}
  if(intent==null&&!ServiceRecovery.eligible(s)){stopSelf();return START_NOT_STICKY}
+ if(intent?.action=="ROOT_BOOT"&&!RootRuntime.bootAllowed(s)){stopSelf();return START_NOT_STICKY}
  if(job?.isActive!=true){scanOnly=intent?.action=="DISCOVER";botDiscoveryOnly=scanOnly;botStatus="Подключение…";businessStatus=""}
  val stop=PendingIntent.getService(this,2,Intent(this,AssistantService::class.java).setAction("STOP"),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
  val open=PendingIntent.getActivity(this,1,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -26,7 +34,7 @@ class AssistantService:Service(){
  startForeground(10,n)
  if((usePersonal&&PersonalAccount.state.value.phase!="ready")||(!usePersonal&&SenderPolicy.mode(s)==SenderMode.PERSONAL)){ServiceRecovery.clear(s);stopSelf();return START_NOT_STICKY}
  if(job?.isActive!=true&&intent!=null){ServiceRecovery.rememberStart(s,scanOnly);ServiceRecovery.clearFailure(s)}
- if(intent==null){s.log("Android восстановил службу бота; прежние события пропускаются");botStatus="Восстановление подключения…"}
+ if(intent==null||intent?.action=="ROOT_BOOT"){s.log(if(intent?.action=="ROOT_BOOT")"Root PRO: автозапуск бота; старые события пропускаются" else "Android восстановил службу бота; прежние события пропускаются");botStatus="Восстановление подключения…"}
  if(job?.isActive!=true){runEpoch++;running=true;personalRunning=usePersonal;personalStartedAt=System.currentTimeMillis();job=scope.launch{if(usePersonal){while(isActive&&running&&s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase=="ready")delay(2000);personalRunning=false;running=false;stopSelf()}else poll()}}
  if(metricsJob?.isActive!=true)metricsJob=scope.launch{
  val monitor=ResourceMonitor(applicationContext)
@@ -59,6 +67,7 @@ class AssistantService:Service(){
  val k="offset_"+bot;var offset=s.get(k).toLongOrNull()?:0L
  val allowed=JSONArray().put("business_connection").put("business_message").put("message").put("my_chat_member").put("callback_query")
  val metadataOnly=initialSync||scanOnly
+ acquireWake()
  val a=Api.telegram(token,"getUpdates",JSONObject().put("offset",offset).put("timeout",if(initialSync)0 else 45).put("allowed_updates",allowed)).getJSONArray("result")
  botStatus=if(scanOnly)"Поиск чатов активен · без автоответов" else "Получение событий активно"
  if(initialSync&&a.length()==0)initialSync=false
@@ -69,6 +78,7 @@ class AssistantService:Service(){
  }
  backoff=1000
  }catch(e:CancellationException){throw e}catch(e:Exception){
+ releaseWake()
  currentCoroutineContext().ensureActive()
  if(!running)return
  if(e is Api.HttpFailure&&ServiceRecoveryPolicy.terminalHttp(e.status)){
@@ -83,7 +93,7 @@ class AssistantService:Service(){
  botStatus="Переподключение через "+(backoff/1000)+" сек. · "+Api.errorMessage(e)
  if(lastErrorLog==0L||now-lastErrorLog>=60000L){s.log("Telegram: "+botStatus);lastErrorLog=now}
  delay(backoff+kotlin.random.Random.nextLong(0,500));backoff=ServiceRecoveryPolicy.nextDelay(backoff)
- }
+ }finally{releaseWake()}
  }
  }
  private suspend fun handle(token:String,u:JSONObject,metadataOnly:Boolean,botUsername:String){
@@ -333,7 +343,7 @@ class AssistantService:Service(){
   if(!enabled()||!policy.allowed(token,id,0,id,"")||ReplyModel.botDefault(s)!=replyModel||!ReplyModel.ready(applicationContext,replyModel)||System.currentTimeMillis()-stamp>WebReplyPolicy.MAX_RESPONSE_AGE_MS)return
   send(LocalReplyProtocol.disclose(response))
  }
- override fun onDestroy(){running=false;personalRunning=false;botDiscoveryOnly=false;runEpoch++;PersonalMemory.sessions.clear();scope.cancel();super.onDestroy()}
+ override fun onDestroy(){running=false;releaseWake();personalRunning=false;botDiscoveryOnly=false;runEpoch++;PersonalMemory.sessions.clear();scope.cancel();super.onDestroy()}
  companion object{@Volatile var botStatus="Ожидает подключения";private set
  @Volatile var businessStatus="";private set
  @Volatile var botDiscoveryOnly=false;private set
