@@ -194,7 +194,7 @@ class MainActivity:ComponentActivity(){
  Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
  Text("Твой аккаунт Telegram",fontSize=17.sp,fontWeight=FontWeight.Bold,lineHeight=21.sp)
  Text(if(webSelected)"Telegram Web · личные чаты и группы" else "TDLib · личные чаты и группы",fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)
- if(webSelected){val verified=(s.get("web_verified_at").toLongOrNull()?:0L)>0L;AmenStatus(verified,"Web проверялся","Проверить вход в Web")}else AmenStatus(account.phase=="ready","TDLib подключён","TDLib не подключён")
+ if(webSelected){val verified=(s.get("web_verified_at").toLongOrNull()?:0L)>0L;AmenStatus(verified&&s.get("web_last_check")!="unconfirmed","Чат Web подтверждался","Проверить вход в Web")}else AmenStatus(account.phase=="ready","TDLib подключён","TDLib не подключён")
  }}
  }
  Text("Способ подключения",fontSize=14.sp,color=AmenMuted,fontWeight=FontWeight.SemiBold)
@@ -221,7 +221,7 @@ class MainActivity:ComponentActivity(){
  ReplyModelPicker("Модель Telegram Web",s.get("web_reply_model"),webModel){s.putDurable("web_reply_model",it);revision++}
  LinkTile("Скачать модели","Можно выбрать отдельно от бота"){nav("Модели")}
  val verified=s.get("web_verified_at").toLongOrNull()?:0L
- Tile("2. Подключение Telegram Web",if(verified>0L)"Последняя успешная проверка: "+DateFormat.getDateTimeInstance().format(Date(verified))+". Текущий вход проверяется в окне Web." else "Вход ещё не подтверждён. Открой Telegram Web, войди по QR или телефону, открой чат и нажми «Проверить чат».")
+ Tile("2. Подключение Telegram Web",if(verified>0L)(if(s.get("web_last_check")=="unconfirmed")"Последняя проверка не подтвердила чат. " else "Последняя проверка подтвердила чат. ")+"Успешная проверка: "+DateFormat.getDateTimeInstance().format(Date(verified))+". Текущий вход проверяется в окне Web." else "Вход ещё не подтверждён. Открой Telegram Web, войди по QR или телефону, открой чат и нажми «Проверить чат».")
  if(running){Tile("Активна другая служба","Останови поиск или ответы Bot API / TDLib перед запуском Web.");Action("Остановить службу"){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}}
  Action("3. Открыть Telegram Web",!running){openWeb()}
  LinkTile("Помощь по подключению","Пошаговая инструкция для Web и бота"){nav("Помощь")}

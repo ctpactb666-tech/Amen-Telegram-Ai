@@ -26,6 +26,10 @@ class TelegramWebActivity:Activity(){
  private lateinit var inspect:Button
  private lateinit var capture:Button
  private lateinit var modelLabel:TextView
+ private lateinit var connectionLabel:TextView
+ private lateinit var modelButton:Button
+ private var statusJob:Job?=null
+ private data class Destination(val target:WebReplyPolicy.Target,val title:String)
  private lateinit var favorites:Button
  private lateinit var pin:Button
  private val selectedChats=linkedMapOf<WebReplyPolicy.Target,String>()
@@ -47,6 +51,8 @@ class TelegramWebActivity:Activity(){
   label=TextView(this).apply{setTextColor(Color.WHITE);setPadding(16,8,16,8);text="Telegram Web · шаг 1: войди. Шаг 2: открой чат. Шаг 3: проверь чат."}
   ai=CheckBox(this).apply{setTextColor(Color.WHITE);text="Локальный ИИ: подтверждаю наличие разрешения Telegram и согласия участников на обработку их собственных вопросов"}
   modelLabel=TextView(this).apply{setTextColor(Color.rgb(160,211,244));setPadding(16,0,16,4)}
+  connectionLabel=TextView(this).apply{setTextColor(Color.rgb(160,211,244));setPadding(16,4,16,4);text="Подключение: проверка…"}
+  modelButton=Button(this).apply{text="Выбрать ИИ"}
   inspect=Button(this).apply{text="Проверить чат"}
   capture=Button(this).apply{text="Скриншоты"}
   val toolsRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;addView(inspect,LinearLayout.LayoutParams(0,-2,1f));addView(capture,LinearLayout.LayoutParams(0,-2,1f))}
@@ -73,7 +79,7 @@ class TelegramWebActivity:Activity(){
     override fun onRenderProcessGone(view:WebView,detail:RenderProcessGoneDetail):Boolean {halt("Сбой WebView");finish();return true}
    }
   }
-  box.addView(label);box.addView(modelLabel);box.addView(ai);box.addView(toolsRow);box.addView(chatRow);box.addView(row);box.addView(web,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
+  box.addView(connectionLabel);box.addView(label);val modelRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;addView(modelLabel,LinearLayout.LayoutParams(0,-2,1f));addView(modelButton)};box.addView(modelRow);box.addView(ai);box.addView(toolsRow);box.addView(chatRow);box.addView(row);box.addView(web,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
   setContentView(box)
   arm.setOnClickListener{start()}
   stop.setOnClickListener{halt("Остановлено")}
@@ -81,6 +87,7 @@ class TelegramWebActivity:Activity(){
   capture.setOnClickListener{toggleCapture()}
   pin.setOnClickListener{pinChat()}
   favorites.setOnClickListener{showSelected()}
+  modelButton.setOnClickListener{chooseModel()}
   refreshModel()
   web.loadUrl("https://web.telegram.org/k/")
  }
@@ -96,7 +103,7 @@ class TelegramWebActivity:Activity(){
    pin.isEnabled=false;favorites.isEnabled=false;arm.isEnabled=false;inspect.isEnabled=false
    try{
     delay(350)
-    val found=snapshot()
+    val found=destination()
     if(found==null){label.text="Открой доступный чат или топик в Telegram Web";return@launch}
     if(found.target !in selectedChats&&selectedChats.size>=50){label.text="Список содержит 50 закладок. Удали ненужные.";return@launch}
     selectedChats[found.target]=found.title
@@ -123,6 +130,38 @@ class TelegramWebActivity:Activity(){
      }.setNegativeButton("Отмена",null).show()
    }.show()
  }
+ private fun chooseModel(){
+  if(job!=null||!active)return
+  val files=ReplyModel.installed(this)
+  val names=listOf("По умолчанию")+files.map{it.name}
+  AlertDialog.Builder(this).setTitle("Модель личного аккаунта").setItems(names.toTypedArray()){_,i->
+   if(active&&job==null){s.putDurable("web_reply_model",if(i==0)"" else files[i-1].name);refreshModel()}
+  }.setNegativeButton("Закрыть",null).show()
+ }
+ private suspend fun destination():Destination?{
+  val result=eval("JSON.stringify(("+adapter+").inspect())")
+  return runCatching{
+   val raw=JSONTokener(result).nextValue() as? String?:return null
+   val t=JSONObject(raw)
+   val target=WebReplyPolicy.Target(t.getString("peer"),t.getString("topic"),t.getString("route"))
+   if(!target.valid())return null
+   Destination(target,t.getString("title"))
+  }.getOrNull()
+ }
+ private fun monitorConnection(){
+  statusJob?.cancel()
+  statusJob=scope.launch{
+   while(isActive&&active){
+    if(job==null&&inspectJob?.isActive!=true){
+     val d=withTimeoutOrNull(2500){destination()}
+     connectionLabel.text=if(d!=null)"Telegram Web · чат доступен: "+d.title else "Telegram Web · открой чат для подтверждения входа"
+     if(d!=null){s.put("web_verified_at",System.currentTimeMillis().toString());s.put("web_last_check","verified")}
+     else s.put("web_last_check","unconfirmed")
+    }
+    delay(3000)
+   }
+  }
+ }
  private fun localReady():Boolean{
   return ReplyModel.ready(this,ReplyModel.webDefault(s))
  }
@@ -131,6 +170,7 @@ class TelegramWebActivity:Activity(){
   modelLabel.text=if(ready)"Локальный ИИ: "+ReplyModel.webDefault(s) else "ИИ не настроен · выбери модель в Amen → Модели"
   if(!ready)ai.isChecked=false
   ai.isEnabled=ready&&job==null
+  modelButton.isEnabled=job==null
  }
  private fun toggleCapture(){
   if((window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE)==0){
@@ -148,14 +188,14 @@ class TelegramWebActivity:Activity(){
   inspectJob=scope.launch{
    try{
     delay(350)
-    val found=snapshot()
-    if(found!=null)s.put("web_verified_at",System.currentTimeMillis().toString())
+    val found=destination()
+    if(found!=null){s.put("web_verified_at",System.currentTimeMillis().toString());s.put("web_last_check","verified")}else s.put("web_last_check","unconfirmed")
     label.text=if(found==null)"Вход или чат не подтверждён. Войди в Telegram и открой группу или топик." else "Telegram Web: чат подтверждён · "+found.title+" · "+(if(found.target.topic.isBlank())"чат" else "топик "+found.target.topic)+" · готов к запуску"
    }finally{if(active&&job==null){inspect.isEnabled=true;arm.isEnabled=true}}
   }
  }
- override fun onResume(){super.onResume();active=true;if(::web.isInitialized){web.onResume();refreshModel()}}
- override fun onPause(){active=false;inspectJob?.cancel();inspectJob=null;window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);capture.text="Скриншоты";halt("Автоответчик остановлен: окно не активно");web.onPause();CookieManager.getInstance().flush();super.onPause()}
+ override fun onResume(){super.onResume();active=true;if(::web.isInitialized){web.onResume();refreshModel();monitorConnection()}}
+ override fun onPause(){active=false;statusJob?.cancel();statusJob=null;inspectJob?.cancel();inspectJob=null;window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);capture.text="Скриншоты";halt("Автоответчик остановлен: окно не активно");web.onPause();CookieManager.getInstance().flush();super.onPause()}
  override fun onDestroy(){halt("");scope.cancel();(web.parent as? ViewGroup)?.removeView(web);web.destroy();super.onDestroy()}
  private fun halt(message:String){
   generation++;job?.cancel();job=null
@@ -182,7 +222,7 @@ class TelegramWebActivity:Activity(){
   if(AssistantService.running){label.text="Останови другую службу Amen перед запуском Web";return}
   val epoch=++generation;val useAi=ai.isChecked;val replyModel=ReplyModel.webDefault(s)
   if(useAi&&!localReady()){refreshModel();label.text="Сначала выбери установленную локальную модель";return}
-  arm.isEnabled=false;stop.isEnabled=true;ai.isEnabled=false;inspect.isEnabled=false;pin.isEnabled=false;favorites.isEnabled=false
+  arm.isEnabled=false;stop.isEnabled=true;ai.isEnabled=false;modelButton.isEnabled=false;inspect.isEnabled=false;pin.isEnabled=false;favorites.isEnabled=false
   label.text="Проверка открытого чата…"
   // Focus the official client before checking visible, active DOM.
   web.requestFocus()
@@ -190,7 +230,10 @@ class TelegramWebActivity:Activity(){
    try{
     delay(350)
     val first=snapshot()?:error("Не удалось однозначно определить чат/топик. Открой его в Telegram Web.")
-    s.put("web_verified_at",System.currentTimeMillis().toString())
+    s.put("web_verified_at",System.currentTimeMillis().toString());s.put("web_last_check","verified")
+    connectionLabel.text="Telegram Web · чат подтверждён: "+first.title
+    selectedChats[first.target]=first.title
+    favorites.text="Выбранные ("+selectedChats.size+")"
     val armedAt=System.currentTimeMillis()
     var last=first.mid;var sentAt=0L
     label.text="Автоответчик: "+first.title+" · "+(if(first.target.topic.isBlank())"чат" else "топик "+first.target.topic)

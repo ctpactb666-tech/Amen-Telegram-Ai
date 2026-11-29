@@ -4,7 +4,7 @@ const visible=e=>!!e&&e.isConnected&&e.getClientRects().length>0&&getComputedSty
 const one=(r,s)=>{const a=Array.from(r.querySelectorAll(s)).filter(visible);return a.length===1?a[0]:null};
 const numeric=s=>/^-?[1-9][0-9]{0,18}$/.test(s||'');
 const positive=s=>/^[1-9][0-9]{0,18}$/.test(s||'');
-function current(){
+function destination(){
  if(location.origin!=='https://web.telegram.org'||!location.pathname.startsWith('/k/')||!document.hasFocus()||document.visibilityState!=='visible')return null;
  const input=one(document,'.chat .input-message-input[contenteditable="true"][data-peer-id]');
  if(!input)return null;
@@ -19,8 +19,14 @@ function current(){
  const title=one(chat,'.chat-info .peer-title');
  if(!title||!title.textContent.trim())return null;
  const target={peer:head.dataset.peerId,topic,route,title:title.textContent.trim().slice(0,120)};
+ return {input,chat,target};
+}
+function inspect(){const d=destination();return d?d.target:null;}
+function current(){
+ const d=destination();if(!d)return null;
+ const {input,chat,target}=d;
  const bubbles=Array.from(chat.querySelectorAll('.bubble[role="article"][data-mid][data-peer-id][data-timestamp]')).filter(b=>visible(b)&&b.dataset.peerId===target.peer&&positive(b.dataset.mid));
- if(!bubbles.length)return null;
+ if(!bubbles.length)return {input,chat,target,bubble:null,mid:'0',stamp:'0'};
  // A later DOM mutation is never interpreted as a new message unless its ID is newer.
  bubbles.sort((a,b)=>a.dataset.mid.length-b.dataset.mid.length||a.dataset.mid.localeCompare(b.dataset.mid));
  const bubble=bubbles[bubbles.length-1];
@@ -28,7 +34,7 @@ function current(){
 }
 function command(c,allowAi){
  const b=c.bubble;
- if(!b.classList.contains('is-in')||b.matches('.forwarded,.is-reply,.service,.is-out,.is-outgoing,.is-error')||
+ if(!b||!b.classList.contains('is-in')||b.matches('.forwarded,.is-reply,.service,.is-out,.is-outgoing,.is-error')||
  b.querySelector('.reply,.bubble-name-forwarded,.attachment,.media-container,.poll,.document,.webpage'))return '';
  const body=one(b,'.bubble-content > .message');
  if(!body)return '';
@@ -64,5 +70,5 @@ function send(expected,answer){
  if(!button||button.disabled||button.getAttribute('aria-disabled')==='true'||Array.from(document.querySelectorAll('.popup,.modal,.btn-send-stars-badge')).some(visible))return 'draft-only';
  button.click();return 'submitted';
 }
-return {snapshot,send};
+return {snapshot,send,inspect};
 })()
