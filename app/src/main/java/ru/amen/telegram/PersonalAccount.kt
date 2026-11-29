@@ -58,8 +58,11 @@ object PersonalAccount {
       if(event.optString("@extra").startsWith("personal-send:"))continue
       if(event.optString("@extra").startsWith("directory:")){PersonalDirectory.event(event){send(id,it)};continue}
       if(type=="error"){
-       val code=event.optInt("code")
-       stateMutable.value=stateMutable.value.copy(detail="Telegram отклонил запрос (код "+code+"). Проверь введённые данные.")
+       val extra=event.optString("@extra")
+       if(extra.startsWith("auth:") || extra=="auth" || extra=="owner") {
+        val message=AuthErrors.describe(event.optInt("code"),event.optString("message"))
+        stateMutable.value=stateMutable.value.copy(detail=message)
+       }
        continue
       }
       val auth=if(type=="updateAuthorizationState")event.optJSONObject("authorization_state") else if(type.startsWith("authorizationState"))event else null
@@ -75,7 +78,7 @@ object PersonalAccount {
           .put("use_chat_info_database",true).put("use_message_database",false).put("use_secret_chats",false)
           .put("api_id",apiId).put("api_hash",hash).put("system_language_code","ru")
           .put("device_model",Build.MODEL.ifBlank{"Android"}).put("system_version",Build.VERSION.RELEASE)
-          .put("application_version",runCatching{app.packageManager.getPackageInfo(app.packageName,0).versionName}.getOrNull()?:"0.29.0"))
+          .put("application_version",runCatching{app.packageManager.getPackageInfo(app.packageName,0).versionName}.getOrNull()?:"0.29.0").put("@extra","auth:parameters"))
         }
         "authorizationStateWaitPhoneNumber"->stateMutable.value=AccountState("phone","Введи номер или выбери QR")
         "authorizationStateWaitCode"->stateMutable.value=AccountState("code","Введи код Telegram")
@@ -103,14 +106,14 @@ object PersonalAccount {
   synchronized(lock){
    val id=client
    if(id==0||stateMutable.value.phase !in phase)return
-   val q=request(type);if(key.isNotBlank())q.put(key,value)
+   val q=request(type).put("@extra","auth:"+type);if(key.isNotBlank())q.put(key,value)
    send(id,q)
   }
  }
  fun phone(value:String){if(value.matches(Regex("[+]?[0-9]{7,16}")))submit(setOf("phone"),"setAuthenticationPhoneNumber","phone_number",value)}
  fun code(value:String){if(value.isNotBlank())submit(setOf("code"),"checkAuthenticationCode","code",value)}
  fun password(value:String){if(value.isNotBlank())submit(setOf("password"),"checkAuthenticationPassword","password",value)}
- fun qr(){synchronized(lock){if(client!=0&&stateMutable.value.phase=="phone")send(client,request("requestQrCodeAuthentication").put("other_user_ids",JSONArray()))}}
+ fun qr(){synchronized(lock){if(client!=0&&stateMutable.value.phase=="phone")send(client,request("requestQrCodeAuthentication").put("other_user_ids",JSONArray()).put("@extra","auth:qr"))}}
  fun close(){synchronized(lock){if(client!=0){stateMutable.value=AccountState("closing","Закрытие клиента");send(client,request("close"))}}}
  fun requestAvatar(owner:Long,photoId:Int){synchronized(lock){val id=client;if(id!=0&&stateMutable.value.phase=="ready"&&PersonalDirectory.state.value.owner==owner)PersonalAvatars.request(photoId){send(id,it)}}}
  fun refreshLists(){synchronized(lock){val id=client;if(id!=0&&stateMutable.value.phase=="ready")PersonalDirectory.refresh{send(id,it)}}}
