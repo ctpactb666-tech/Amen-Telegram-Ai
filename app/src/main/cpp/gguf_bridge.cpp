@@ -7,11 +7,29 @@
 #include <algorithm>
 #include <limits>
 #include <chrono>
+#include <sched.h>
 
 namespace {
 std::mutex guard;
 llama_model * model = nullptr;
 std::once_flag init;
+// Restrict only the calling thread to a subset of its existing CPU mask, and restore on every normal exit.
+class ScopedAffinity {
+ cpu_set_t previous{};
+ bool changed=false;
+ public:
+ ScopedAffinity(JNIEnv* env,jintArray ids){
+  if(!ids||sched_getaffinity(0,sizeof(previous),&previous)!=0)return;
+  const auto count=env->GetArrayLength(ids);if(count<=0||count>256)return;
+  std::vector<jint> cores(static_cast<size_t>(count));env->GetIntArrayRegion(ids,0,count,cores.data());if(env->ExceptionCheck())return;
+  cpu_set_t requested;CPU_ZERO(&requested);
+  for(auto id:cores){if(id<0||id>=CPU_SETSIZE||!CPU_ISSET(id,&previous))return;CPU_SET(id,&requested);}
+  changed=sched_setaffinity(0,sizeof(requested),&requested)==0;
+ }
+ ~ScopedAffinity(){if(changed)sched_setaffinity(0,sizeof(previous),&previous);}
+ ScopedAffinity(const ScopedAffinity&)=delete;
+ ScopedAffinity& operator=(const ScopedAffinity&)=delete;
+};
 std::string bytes(JNIEnv * env,jbyteArray input){
  if(!input)return {};
  auto n=env->GetArrayLength(input);
@@ -44,9 +62,15 @@ extern "C" JNIEXPORT void JNICALL Java_ru_amen_telegram_GgufEngine_closeNative(J
  std::lock_guard<std::mutex> lock(guard);
  if(model){llama_model_free(model);model=nullptr;}
 }
-extern "C" JNIEXPORT jbyteArray JNICALL Java_ru_amen_telegram_GgufEngine_generateBoundedNative(JNIEnv* env,jobject,jbyteArray input,jint threads,jint limit,jint timeout_ms){
+extern "C" JNIEXPORT jintArray JNICALL Java_ru_amen_telegram_GgufEngine_allowedCoresNative(JNIEnv* env,jobject){
+ cpu_set_t allowed;std::vector<jint> cores;
+ if(sched_getaffinity(0,sizeof(allowed),&allowed)==0){for(int i=0;i<CPU_SETSIZE&&i<256;++i)if(CPU_ISSET(i,&allowed))cores.push_back(i);}
+ auto out=env->NewIntArray(static_cast<jsize>(cores.size()));if(out&&!cores.empty())env->SetIntArrayRegion(out,0,static_cast<jsize>(cores.size()),cores.data());return out;
+}
+extern "C" JNIEXPORT jbyteArray JNICALL Java_ru_amen_telegram_GgufEngine_generateAffinityNative(JNIEnv* env,jobject,jbyteArray input,jint threads,jint limit,jint timeout_ms,jintArray cores){
  std::lock_guard<std::mutex> lock(guard);
  try{
+  ScopedAffinity affinity(env,cores);if(env->ExceptionCheck())return nullptr;
   const auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(std::clamp(timeout_ms,15000,120000));
   const auto expired=[&]{return std::chrono::steady_clock::now()>=deadline;};
   if(!model||llama_model_has_encoder(model))return nullptr;

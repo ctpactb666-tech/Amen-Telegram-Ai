@@ -72,7 +72,7 @@ object LocalEngine {
    val e=open(context,file)
    val remaining=(WatchdogPolicy.SLOW_MS-(android.os.SystemClock.elapsedRealtime()-started)).coerceAtMost(120000L)
    check(remaining>=15000L){"Загрузка модели заняла слишком много времени; запрос отменён"}
-   if(e==null)return GgufEngine.generate(prompt,plan.threads,plan.outputTokens,remaining.toInt())
+   if(e==null){val cores=CoreAffinity.chosen(context,store);return GgufEngine.generate(prompt,if(cores.isEmpty())plan.threads else minOf(plan.threads,cores.size),plan.outputTokens,remaining.toInt(),cores)}
    val opts=LlmInferenceSession.LlmInferenceSessionOptions.builder().setTopK(20).setTemperature(0.35f).build()
    val session=LlmInferenceSession.createFromOptions(e,opts)
    try{session.addQueryChunk(prompt);val result=session.generateResponse();check(!WatchdogPolicy.overdue(started,android.os.SystemClock.elapsedRealtime())){"Модель ответила слишком поздно; результат отброшен"};return result}finally{session.close()}
