@@ -33,6 +33,13 @@ class ChatDirectory(private val s:Store,token:String){
   old.filterNot{it.group&&it.id==id}.forEach{v->a.put(JSONObject().put("id",v.id).put("label",v.label).put("group",v.group).put("forum",v.forum).put("topic",v.topic).put("topicLabel",v.topicLabel).put("topicClosed",v.topicClosed))}
   s.put(catalog,a.toString())
  }
+ fun model(c:KnownChat)=s.get(key(c)+"_model")
+ fun setModel(c:KnownChat,name:String){require(name.isBlank()||ReplyModel.validName(name));s.putDurable(key(c)+"_model",name)}
+ fun replyModel(id:Long,topic:Long):String {
+  val direct=model(KnownChat(id,"",topic>0,topic>0,topic))
+  val group=if(topic>0)model(KnownChat(id,"",true,true)) else ""
+  return ReplyModel.choose(direct,group,ReplyModel.botDefault(s))
+ }
  fun enabled(c:KnownChat)=s.flag(key(c))
  fun topicAlias(c:KnownChat)=s.get(key(c)+"_label").ifBlank{c.topicLabel.ifBlank{"Топик #"+c.topic}}
  fun setTopicAlias(c:KnownChat,label:String){require(c.group&&c.topic>0);s.put(key(c)+"_label",label.trim().take(128))}

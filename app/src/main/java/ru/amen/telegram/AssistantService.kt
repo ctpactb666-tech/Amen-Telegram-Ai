@@ -104,6 +104,7 @@ class AssistantService:Service(){
  if(!s.flag("private_enabled")||!s.flag("auto_send")||!ActivityGate.allowed(s)){s.log("Обращение в разрешённом чате "+id+"; автоответ выключен");return}
  val incoming=m.optString("text");val ai=s.flag("local_ai_reply")
  val query=if(ai)LocalReplyProtocol.query(incoming) else null
+ val replyModel=directory.replyModel(chat.getLong("id"),0)
  val help=ai&&incoming.trim() in listOf(LocalReplyProtocol.HELP,"/privacy","/help")
  val greeting=if(s.flag("private_greetings"))GreetingPolicy.reply(incoming) else null
  if(ai&&!help&&query==null&&greeting==null)return
@@ -119,12 +120,12 @@ class AssistantService:Service(){
   s.putDurable(k,now.toString());sendConsentNotice(token,m,0,cid,user);return
  }
  val text=if(greeting!=null)greeting else if(query!=null){
- if(!s.flag("local_ai_reply")||ModelPolicy.provider(s)!="Локальная модель")return
- Api.localReply(applicationContext,s,query)
+ if(!s.flag("local_ai_reply")||!ReplyModel.ready(applicationContext,replyModel))return
+ Api.localReply(applicationContext,s,query,modelOverride=replyModel)
  }else template
  currentCoroutineContext().ensureActive()
  val sendAt=System.currentTimeMillis()
- if(s.secret("bot")!=token||s.flag("local_ai_reply")!=ai||(query!=null&&(ModelPolicy.provider(s)!="Локальная модель"||!consent.allowed(token,chat.getLong("id"),0,user,cid)))||!eligible(sendAt)||(greeting!=null&&!s.flag("private_greetings")))return
+ if(s.secret("bot")!=token||s.flag("local_ai_reply")!=ai||(query!=null&&(directory.replyModel(chat.getLong("id"),0)!=replyModel||!ReplyModel.ready(applicationContext,replyModel)||!consent.allowed(token,chat.getLong("id"),0,user,cid)))||!eligible(sendAt)||(greeting!=null&&!s.flag("private_greetings")))return
  s.putDurable(k,sendAt.toString());if(!ActivityGate.allowed(s))return;Api.telegram(token,"sendMessage",JSONObject().put("business_connection_id",cid).put("chat_id",chat.getLong("id")).put("text",LocalReplyProtocol.disclose(text)).put("reply_parameters",JSONObject().put("message_id",m.getLong("message_id"))))
  s.log((if(greeting!=null)"Отправлено приветствие" else if(query!=null)"Отправлен локальный ИИ-ответ" else if(help)"Отправлено описание ИИ" else "Отправлен шаблон")+" в личный чат "+id)
  }
@@ -157,25 +158,26 @@ class AssistantService:Service(){
  val hello=if(s.flag("group_greetings"))GreetingPolicy.reply(raw) else null
  val help=s.flag("group_local_ai")&&input in listOf(LocalReplyProtocol.HELP,"/privacy","/help")
  val query=if(s.flag("group_local_ai"))LocalReplyProtocol.query(input) else null
+ val replyModel=directory.replyModel(id,topic)
  if(hello==null&&!help&&query==null)return
  val now=System.currentTimeMillis();val stamp=m.optLong("date")*1000L
  val k="group_hello_"+id+"_"+topic
  val interval=if(hello!=null)60000L else 5000L
- fun allowed()=running&&s.secret("bot")==token&&SenderPolicy.permitsBotGroup(SenderPolicy.mode(s))&&s.flag("auto_send")&&ActivityGate.allowed(s)&&directory.groupAllowed(id,forum,topic)&&(if(hello!=null)s.flag("group_greetings") else s.flag("group_local_ai")&&(query==null||!consent.allowed(token,id,topic,user,"")||ModelPolicy.provider(s)=="Локальная модель"))
+ fun allowed()=running&&s.secret("bot")==token&&SenderPolicy.permitsBotGroup(SenderPolicy.mode(s))&&s.flag("auto_send")&&ActivityGate.allowed(s)&&directory.groupAllowed(id,forum,topic)&&(if(hello!=null)s.flag("group_greetings") else s.flag("group_local_ai")&&(query==null||!consent.allowed(token,id,topic,user,"")||ReplyModel.ready(applicationContext,replyModel)))
  currentCoroutineContext().ensureActive()
  if(!ReplyPolicy.eligible(now,stamp,s.get(k).toLongOrNull()?:0L,0L,allowed(),true,running,interval))return
  if(help||(query!=null&&!consent.allowed(token,id,topic,user,""))){
   s.putDurable(k,now.toString());sendConsentNotice(token,m,topic,"",user);return
  }
- if(query!=null&&ModelPolicy.provider(s)!="Локальная модель")return
- val reply=hello?:Api.localReply(applicationContext,s,query?:return)
+ if(query!=null&&!ReplyModel.ready(applicationContext,replyModel))return
+ val reply=hello?:Api.localReply(applicationContext,s,query?:return,modelOverride=replyModel)
  currentCoroutineContext().ensureActive()
  val sentAt=System.currentTimeMillis()
  if(!ReplyPolicy.eligible(sentAt,stamp,s.get(k).toLongOrNull()?:0L,0L,allowed(),true,running,interval))return
  val data=JSONObject().put("chat_id",id).put("text",LocalReplyProtocol.disclose(reply)).put("reply_parameters",JSONObject().put("message_id",m.getLong("message_id")))
  if(forum&&topic>1)data.put("message_thread_id",topic)
- if(!allowed()||(query!=null&&!consent.allowed(token,id,topic,user,"")))return
- s.putDurable(k,sentAt.toString());if(!allowed()||(query!=null&&!consent.allowed(token,id,topic,user,"")))return;Api.telegram(token,"sendMessage",data)
+ if(!allowed()||(query!=null&&(!consent.allowed(token,id,topic,user,"")||directory.replyModel(id,topic)!=replyModel)))return
+ s.putDurable(k,sentAt.toString());if(!allowed()||(query!=null&&(!consent.allowed(token,id,topic,user,"")||directory.replyModel(id,topic)!=replyModel)))return;Api.telegram(token,"sendMessage",data)
  s.log((if(hello!=null)"Приветствие обычного бота" else if(help)"Отправлено описание ИИ" else "Отправлен локальный ИИ-ответ")+" в группе "+id+", топик "+topic)
  }
  private fun sendConsentNotice(token:String,m:JSONObject,topic:Long,cid:String,user:Long){
@@ -299,13 +301,14 @@ class AssistantService:Service(){
   val query=LocalReplyProtocol.query(input)?:return
   if(!enabled())return
   if(!policy.allowed(token,id,0,id,"")){notice();return}
-  if(ModelPolicy.provider(s)!="Локальная модель"){send("Локальная модель не выбрана. Обратись к владельцу.");return}
+  val replyModel=ReplyModel.botDefault(s)
+  if(!ReplyModel.ready(applicationContext,replyModel)){send("Локальная модель бота не выбрана или недоступна. Обратись к владельцу.");return}
   val rate="bot_private_reply_"+BotConsentPolicy.hash(token+"|"+id)
   if(now-(s.get(rate).toLongOrNull()?:0L)<5000L)return
   s.putDurable(rate,now.toString())
-  val response=Api.localReply(applicationContext,s,query)
+  val response=Api.localReply(applicationContext,s,query,modelOverride=replyModel)
   currentCoroutineContext().ensureActive()
-  if(!enabled()||!policy.allowed(token,id,0,id,"")||ModelPolicy.provider(s)!="Локальная модель"||System.currentTimeMillis()-stamp>WebReplyPolicy.MAX_RESPONSE_AGE_MS)return
+  if(!enabled()||!policy.allowed(token,id,0,id,"")||ReplyModel.botDefault(s)!=replyModel||!ReplyModel.ready(applicationContext,replyModel)||System.currentTimeMillis()-stamp>WebReplyPolicy.MAX_RESPONSE_AGE_MS)return
   send(LocalReplyProtocol.disclose(response))
  }
  override fun onDestroy(){running=false;personalRunning=false;botDiscoveryOnly=false;runEpoch++;PersonalMemory.sessions.clear();scope.cancel();super.onDestroy()}

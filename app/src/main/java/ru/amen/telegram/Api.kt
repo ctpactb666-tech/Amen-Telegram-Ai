@@ -67,8 +67,8 @@ object Api {
  val a=request(endpoint(p,s)+"/models",key=key).getJSONArray("data")
  return (0 until a.length()).mapNotNull{a.optJSONObject(it)?.optString("id")?.takeIf{it.isNotBlank()}}.distinct().sorted()
  }
- fun localReply(context:Context,s:Store,prompt:String,conversation:String=""):String{
- val p="Локальная модель";val m=s.get("model_"+p)
+ fun localReply(context:Context,s:Store,prompt:String,conversation:String="",modelOverride:String=""):String{
+ val p="Локальная модель";val m=modelOverride.ifBlank{s.get("model_"+p)}
  val f=File(context.filesDir,"models/"+File(m).name)
  val fixed=TonePolicy.fastReply(prompt,s.flag("firm_boundaries",true))
  if(fixed!=null)return "Amen AI: "+fixed

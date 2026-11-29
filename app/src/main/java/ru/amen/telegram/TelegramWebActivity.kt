@@ -124,12 +124,11 @@ class TelegramWebActivity:Activity(){
    }.show()
  }
  private fun localReady():Boolean{
-  val name=s.get("model_Локальная модель")
-  return ModelPolicy.provider(s)=="Локальная модель"&&name.isNotBlank()&&File(filesDir,"models/"+File(name).name).isFile
+  return ReplyModel.ready(this,ReplyModel.webDefault(s))
  }
  private fun refreshModel(){
   val ready=localReady()
-  modelLabel.text=if(ready)"Локальный ИИ: "+s.get("model_Локальная модель") else "ИИ не настроен · выбери модель в Amen → Модели"
+  modelLabel.text=if(ready)"Локальный ИИ: "+ReplyModel.webDefault(s) else "ИИ не настроен · выбери модель в Amen → Модели"
   if(!ready)ai.isChecked=false
   ai.isEnabled=ready&&job==null
  }
@@ -181,7 +180,7 @@ class TelegramWebActivity:Activity(){
  private fun start(){
   if(job!=null||inspectJob?.isActive==true||!active)return
   if(AssistantService.running){label.text="Останови другую службу Amen перед запуском Web";return}
-  val epoch=++generation;val useAi=ai.isChecked
+  val epoch=++generation;val useAi=ai.isChecked;val replyModel=ReplyModel.webDefault(s)
   if(useAi&&!localReady()){refreshModel();label.text="Сначала выбери установленную локальную модель";return}
   arm.isEnabled=false;stop.isEnabled=true;ai.isEnabled=false;inspect.isEnabled=false;pin.isEnabled=false;favorites.isEnabled=false
   label.text="Проверка открытого чата…"
@@ -208,11 +207,11 @@ class TelegramWebActivity:Activity(){
       val query=WebReplyPolicy.query(next.command)?:continue
       if(!useAi||!localReady())continue
       label.text="Локальный ИИ готовит ответ · "+first.title
-      withContext(Dispatchers.IO){Api.localReply(applicationContext,s,query)}
+      withContext(Dispatchers.IO){Api.localReply(applicationContext,s,query,modelOverride=replyModel)}
      }
      ensureActive()
      if(!active||epoch!=generation||!ActivityGate.allowed(s)||AssistantService.running||System.currentTimeMillis()-next.stamp>WebReplyPolicy.MAX_RESPONSE_AGE_MS){label.text="Запрос устарел или режим остановлен · "+first.title;continue}
-     if(next.command!=LocalReplyProtocol.HELP&&(!useAi||!localReady()))continue
+     if(next.command!=LocalReplyProtocol.HELP&&(!useAi||!localReady()||ReplyModel.webDefault(s)!=replyModel))continue
      val out=LocalReplyProtocol.disclose(answer)
      val res=eval("("+adapter+").send("+next.expected().toString()+","+JSONObject.quote(out)+")")
      val state=runCatching{JSONTokener(res).nextValue() as? String}.getOrNull()

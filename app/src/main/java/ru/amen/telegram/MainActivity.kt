@@ -214,9 +214,11 @@ class MainActivity:ComponentActivity(){
  "Telegram Web без API"->ScreenContent {
  AmenSection("Личный аккаунт без API","Telegram Web · без BotFather, API ID и API Hash")
  Tile("Отправитель","Твой личный аккаунт. Добавлять бота в группу не нужно.")
- val webModel=s.get("model_Локальная модель")
- val webReady=ModelPolicy.provider(s)=="Локальная модель"&&webModel.isNotBlank()&&File(filesDir,"models/"+File(webModel).name).isFile
- LinkTile("1. Локальный ИИ",if(webReady)"Выбрана: "+webModel else "Установи и выбери локальную модель"){nav("Модели")}
+ val webModel=ReplyModel.webDefault(s)
+ val webReady=ReplyModel.ready(this@MainActivity,webModel)
+ Tile("1. Локальный ИИ для личного аккаунта",if(webReady)"Выбрана: "+webModel else "Установи и выбери локальную модель")
+ ReplyModelPicker("Модель Telegram Web",s.get("web_reply_model"),webModel){s.putDurable("web_reply_model",it);revision++}
+ LinkTile("Скачать модели","Можно выбрать отдельно от бота"){nav("Модели")}
  Tile("2. Вход в Telegram","Войди по номеру или QR внутри Amen. Веб-сессия сохраняется, пока действительна.")
  if(running){Tile("Активна другая служба","Останови поиск или ответы Bot API / TDLib перед запуском Web.");Action("Остановить службу"){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}}
  Action("3. Открыть мои группы и чаты",!running){openWeb()}
@@ -462,7 +464,8 @@ class MainActivity:ComponentActivity(){
  Text("Здесь появляются собеседники из доступных боту Business-чатов. Полный список контактов Telegram пока недоступен.")
  val people=entries.filter{!it.group&&visible(it)&&(it.label.contains(query,true)||it.id.toString().contains(query))}
  if(people.isEmpty())Tile("Пока нет собеседников","Запусти службу, получи новое сообщение в подключённом Business-чате.")
- people.take(botLimit).forEach{c->ChatToggle(c.label,"Ответы: "+if(directory.enabled(c))"вкл." else "выкл.",directory.enabled(c),avatar=true){directory.set(c,it);revision++}}
+ people.take(botLimit).forEach{c->ChatToggle(c.label,"Ответы: "+if(directory.enabled(c))"вкл." else "выкл.",directory.enabled(c),avatar=true){directory.set(c,it);revision++}
+ if(directory.enabled(c))ReplyModelPicker("Модель для "+c.label,directory.model(c),directory.replyModel(c.id,0)){directory.setModel(c,it);revision++}}
  if(people.size>botLimit)Action("Показать ещё ("+(people.size-botLimit)+")"){botLimit+=30}
  if(s.chats().isNotEmpty())Tile("Старые разрешения","После обновления выбери собеседников заново. Старые ID не включают ответы автоматически.")
  }else{
@@ -496,6 +499,7 @@ class MainActivity:ComponentActivity(){
  }
  groups.take(botLimit).forEach{g->
  ChatToggle(g.label,if(g.forum)"Форум · "+entries.count{it.id==g.id&&it.topic>0&&!it.topicClosed&&directory.enabled(it)}+" разрешённых топиков" else if(directory.enabled(g))"Ответы: вкл." else "Ответы: выкл.",directory.enabled(g),avatar=true,group=true){directory.set(g,it);revision++}
+ if(directory.enabled(g))ReplyModelPicker("Модель группы",directory.model(g),directory.replyModel(g.id,0)){directory.setModel(g,it);revision++}
  if(g.forum){
  val topics=entries.filter{it.group&&it.id==g.id&&it.topic>0}.sortedBy{directory.topicAlias(it).lowercase()}
  TextButton(onClick={expandedBot=if(expandedBot==g.id)null else g.id},modifier=Modifier.fillMaxWidth()){
@@ -508,6 +512,7 @@ class MainActivity:ComponentActivity(){
    if(t.topicClosed)Tile(directory.topicAlias(t),"Топик закрыт или скрыт")
    else {
     ChatToggle(directory.topicAlias(t),"#"+t.topic+if(directory.enabled(g))" · отдельное разрешение" else " · группа отключена",directory.enabled(t),enabled=directory.enabled(g)){directory.set(t,it);revision++}
+    if(directory.enabled(g)&&directory.enabled(t))ReplyModelPicker("Модель топика",directory.model(t),directory.replyModel(t.id,t.topic)){directory.setModel(t,it);revision++}
     TextButton(onClick={editingTopic=t;topicAlias=directory.topicAlias(t)}){Text("Название в приложении",fontSize=11.sp)}
    }
   }
@@ -966,8 +971,8 @@ class MainActivity:ComponentActivity(){
  AmenSection("Управление ботом","Все настройки здесь · разделы сверху")
  val token=runCatching{s.secret("bot")}.getOrDefault("")
  val botRunning=running&&SenderPolicy.mode(s)==SenderMode.BOT
- val modelName=s.get("model_Локальная модель")
- val modelProblem=BotReadiness.model(ModelPolicy.provider(s)=="Локальная модель",modelName,modelName.isNotBlank()&&File(filesDir,"models/"+File(modelName).name).isFile,GgufEngine.available)
+ val modelName=ReplyModel.botDefault(s)
+ val modelProblem=BotReadiness.model(true,modelName,modelName.isNotBlank()&&File(filesDir,"models/"+File(modelName).name).isFile,GgufEngine.available)
  val consentProblems=BotReadiness.consent(s)
  val problems=BotReadiness.privateReply(s.flag("auto_send"),s.flag("bot_private_ai"),ActivityGate.allowed(s),consentProblems)
  Tile("Состояние",if(token.isBlank())"Токен не настроен" else if(botRunning)AssistantService.botStatus else if(running)"Работает другой режим" else "Бот остановлен")
@@ -982,7 +987,9 @@ class MainActivity:ComponentActivity(){
  if(AssistantService.botDiscoveryOnly&&botRunning)Tile("Поиск чатов","Для ответов останови поиск и запусти бота обычным способом.")
  if(consentProblems.isNotEmpty())LinkTile("Настроить согласия",consentProblems.joinToString("\n")){nav("Согласия пользователей")}
  else Tile("Условия обработки","Настроены · пользователь должен принять согласие")
- if(modelProblem!=null)LinkTile("Настроить ИИ",modelProblem){nav("Модели")}else Tile("Локальная модель",modelName)
+ if(modelProblem!=null)Tile("Настроить ИИ",modelProblem)else Tile("Локальная модель бота",modelName)
+ ReplyModelPicker("Модель бота",s.get("bot_reply_model"),modelName){s.putDurable("bot_reply_model",it);revision++}
+ LinkTile("Скачать или импортировать модель","Каталог и проверка модели"){nav("Модели")}
  if(!ActivityGate.allowed(s))LinkTile("Ответы на паузе","Проверь расписание и паузу"){nav("Режим активности")}
  if(problems.isEmpty()&&modelProblem==null&&botRunning&&!AssistantService.botDiscoveryOnly)Tile("Проверка настроек","Готов к запросам после согласия пользователя. Работу модели проверь тестовым вопросом.")
  else Tile("Почему бот не отвечает",(listOfNotNull(if(!botRunning)"Бот не запущен" else null,if(botRunning&&AssistantService.botDiscoveryOnly)"Включён только поиск" else null,modelProblem)+problems).joinToString("\n").ifBlank{"Проверь подключение"})
@@ -996,7 +1003,7 @@ class MainActivity:ComponentActivity(){
  Field("Шаблон ответа без ИИ",s,"template",minLines=3)
  Flag("Локальный ИИ в Business","Явный вопрос после согласия",s,"local_ai_reply")
  LinkTile("Группы и топики","Управление доступом бота"){nav("Чаты")}
- LinkTile("Проверить модель ИИ",ModelPolicy.provider(s)){nav("Модели")}
+ LinkTile("Проверить модель ИИ",ReplyModel.botDefault(s).ifBlank{"Не выбрана"}){nav("Модели")}
  LinkTile("Манера общения",TonePolicy.selected(s).label){nav("Манера общения")}
  LinkTile("Расписание","Настройка времени ответов"){nav("Режим активности")}
  Tile("Нижнее меню Telegram","После /start в личке бота: задать вопрос, помощь, условия, статус, согласен, не согласен, отзыв и главное меню. Кнопки находятся под полем ввода. В Business эта клавиатура недоступна.")
@@ -1375,6 +1382,15 @@ class MainActivity:ComponentActivity(){
  Switch(on,null,enabled=enabled,modifier=Modifier.scale(.84f),colors=SwitchDefaults.colors(checkedTrackColor=Color(0xFF08AEE8),checkedThumbColor=Color.White,uncheckedTrackColor=Color(0xFF353C50),uncheckedThumbColor=AmenMuted,uncheckedBorderColor=AmenBorder))
  }
  }
+ }
+ @Composable private fun ReplyModelPicker(title:String,explicit:String,effective:String,onSelect:(String)->Unit){
+ var open by remember{mutableStateOf(false)}
+ LinkTile(title,(if(explicit.isBlank())"По умолчанию: " else "Выбрана: ")+effective.ifBlank{"Не выбрана"}){open=true}
+ if(open){val files=remember{ReplyModel.installed(this@MainActivity)};AlertDialog(onDismissRequest={open=false},title={Text(title)},text={Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())){
+ TextButton(onClick={onSelect("");open=false}){Text("По умолчанию")}
+ files.forEach{f->TextButton(onClick={onSelect(f.name);open=false}){Text(f.name)}}
+ if(files.isEmpty())Text("Нет совместимых установленных моделей. Скачай модель в разделе ИИ.")
+ }},confirmButton={TextButton(onClick={open=false}){Text("Закрыть")}})}
  }
  @Composable private fun Flag(title:String,desc:String,s:Store,k:String,d:Boolean=false,enabled:Boolean=true){val stored=s.flag(k,d);var on by remember(k){mutableStateOf(stored)};LaunchedEffect(stored){on=stored};ChatToggle(title,desc,on,enabled=enabled){on=it;s.setFlag(k,it)}}
 }
