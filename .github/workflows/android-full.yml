@@ -56,6 +56,8 @@ jobs:
         run: |
           python3 scripts/check_navigation.py
           node qa/web-adapter-smoke.cjs
+          node qa/check-update.cjs --self-test
+          node scripts/package-apk.cjs --self-test
       - name: Test build verifier
         run: python3 scripts/test_elf_alignment.py
       # Preflight v0.33.1: do not extract old Web messages; check consent and target before sending.
@@ -87,12 +89,14 @@ jobs:
             actual=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
             [[ "$actual" == "$AMEN_SIGNING_CERT_SHA256" ]] || { echo "Certificate mismatch; refusing artifact"; exit 1; }
           fi
+      - name: Package verified versioned APK
+        run: node scripts/package-apk.cjs full-arm64
       - name: Upload full debug APK
         uses: actions/upload-artifact@v4
         with:
           name: amen-debug-full-arm64
           path: |
-            app/build/outputs/apk/debug/app-debug.apk
+            dist-apk/
             app/src/main/jniLibs/arm64-v8a/tdlib-build-info.txt
           if-no-files-found: error
           retention-days: 7

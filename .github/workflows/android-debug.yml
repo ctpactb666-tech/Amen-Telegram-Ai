@@ -54,6 +54,7 @@ jobs:
           python3 scripts/check_navigation.py
           node qa/web-adapter-smoke.cjs
           node qa/check-update.cjs --self-test
+          node scripts/package-apk.cjs --self-test
       - name: Test build verifier
         run: python3 scripts/test_elf_alignment.py
       - name: Prepare persistent signing (when configured)
@@ -76,11 +77,13 @@ jobs:
             actual=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
             [[ "$actual" == "$AMEN_SIGNING_CERT_SHA256" ]] || { echo "Certificate mismatch; refusing artifact"; exit 1; }
           fi
+      - name: Package verified versioned APK
+        run: node scripts/package-apk.cjs basic
       - name: Upload debug APK (without TDLib or GGUF native bridges)
         uses: actions/upload-artifact@v4
         with:
           name: amen-debug-basic
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: dist-apk/
           if-no-files-found: error
           retention-days: 7
       - name: Upload test and lint reports
