@@ -110,7 +110,7 @@ class MainActivity:ComponentActivity(){
  }}
  LaunchedEffect(Unit){while(true){running=AssistantService.running;revision++;delay(2000)}}
  val tabs=listOf("Главная","Чаты","Бот","Обучение","Инструменты")
- val botSections=listOf("Бот" to "Обзор","Telegram Business" to "Подключение","Владелец бота" to "Владелец","Чаты" to "Чаты","Согласия пользователей" to "Согласия","Модели" to "ИИ","Манера общения" to "Стиль","Режим активности" to "Расписание","Помощь" to "Помощь")
+ val botSections=listOf("Бот" to "Обзор","Telegram Business" to "Подключение","Владелец бота" to "Владелец","Чаты" to "Чаты","Согласия пользователей" to "Согласия","Модели" to "ИИ","Манера общения" to "Стиль","Ответы бота" to "Ответы","Режим активности" to "Расписание","Помощь" to "Помощь")
  val botPages=botSections.map{it.first}+listOf("Производительность","Ресурсы","История нагрузки","История","Статистика ИИ")
  var botHub by rememberSaveable{mutableStateOf(page in listOf("Бот","Владелец бота","Согласия пользователей"))}
  val activeTab=if(botHub)"Бот" else LayoutPolicy.tab(page)
@@ -172,10 +172,12 @@ class MainActivity:ComponentActivity(){
  if(page=="Главная"&&!width)AmenStatus(running,activeText="Активен",inactiveText="Стоп")
  if(!width)IconButton(onClick={nav("Настройки")}){Icon(Icons.Outlined.Settings,contentDescription="Настройки",tint=cyan)}
  }
- if(botHub)Surface(color=panel,modifier=Modifier.fillMaxWidth()){
- Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal=10.dp,vertical=4.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)){
- botSections.forEach{(target,label)->AmenFilter(page==target,onClick={nav(target)},label={Text(label,fontSize=12.sp)})}
- }}
+ if(botHub&&page!="Бот")Surface(color=panel,modifier=Modifier.fillMaxWidth()){
+ Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+ TextButton(onClick={nav("Бот")}){Icon(Icons.Outlined.ArrowBack,contentDescription=null);Text("Все настройки бота")}
+ Spacer(Modifier.weight(1f))
+ TextButton(onClick={nav("Помощь")}){Text("Помощь")}
+ }} 
  Box(Modifier.weight(1f).fillMaxWidth()){
  Column(Modifier.widthIn(max=760.dp).fillMaxWidth().align(Alignment.TopCenter).graphicsLayer{alpha=transition.value}.verticalScroll(pageScroll).padding(horizontal=if(screenWidth<360.dp)12.dp else 16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(if(page=="Главная")6.dp else 8.dp)){
  when(page){
@@ -197,11 +199,13 @@ class MainActivity:ComponentActivity(){
  if(webSelected){val verified=(s.get("web_verified_at").toLongOrNull()?:0L)>0L;AmenStatus(verified&&s.get("web_last_check")!="unconfirmed","Чат Web подтверждался","Проверить вход в Web")}else AmenStatus(account.phase=="ready","TDLib подключён","TDLib не подключён")
  }}
  }
- Text("Способ подключения",fontSize=14.sp,color=AmenMuted,fontWeight=FontWeight.SemiBold)
+ Text("Выбери, от чьего имени отвечать",fontSize=17.sp,fontWeight=FontWeight.Bold)
  val webVerified=s.get("web_verified_at").toLongOrNull()?:0L
  Tile("Telegram Web · отдельная сессия",if(webVerified>0L)"Чат успешно распознан: "+DateFormat.getDateTimeInstance().format(Date(webVerified))+". Текущий вход проверяется внутри Web." else "Вход проверяется внутри Web. Статус TDLib не относится к этому способу.")
- LinkTile("Личный аккаунт без API","Telegram Web · группы, архив, топики и локальный ИИ"){nav("Telegram Web без API")}
- Tile("Автоответы от личного аккаунта","TDLib — официальный транспорт для фоновой работы и полного каталога. Web-режим работает только в явно выбранном открытом чате.")
+ LinkTile("От моего имени · Telegram Web","Без API ID и Hash. Только открытый чат."){nav("Telegram Web без API")}
+ LinkTile("От имени бота","Обычный бот в группах, Business в разрешённых личных чатах"){nav("Бот")}
+ Text("Расширенное подключение личного аккаунта",fontWeight=FontWeight.Bold)
+ Tile("TDLib","Для фоновой работы личного аккаунта нужны API ID / Hash и Full-сборка.")
  LinkTile("Войти по номеру телефона (TDLib)","Требуются API ID / API Hash, код и пароль 2FA"){loginPreference="phone";nav("Вход по телефону")}
  LinkTile("Войти через QR-код (TDLib)","Требуются API ID / API Hash и другое устройство"){loginPreference="qr";nav("Вход через QR-код")}
  LinkTile("Подключение бота","BotFather · обычный бот в группах или Telegram Business в личке"){nav("Telegram Business")}
@@ -416,6 +420,7 @@ class MainActivity:ComponentActivity(){
  AmenHero(running)
  LinkTile("Telegram Web без API","Открыть личные группы и локальный автоответчик"){nav("Telegram Web без API")}
  LinkTile("Бот","Управление ассистентом и согласиями"){nav("Бот")}
+ LinkTile("Первичная настройка и помощь","Выбери способ подключения или открой инструкцию"){nav("Помощь")}
  if(webSelected)Tile("Выбран Telegram Web","Группы и топики доступны в Web; счётчики TDLib и Bot API не используются.") else AmenMetrics(s.repliesToday(),allowedGroups,knowledgeCount)
  if(running&&AssistantService.botDiscoveryOnly)Tile("Поиск чатов","Автоответы отключены на время обнаружения.")
  AmenPower(running,autoReply=s.flag("auto_send")&&ActivityGate.allowed(s)&&!AssistantService.botDiscoveryOnly,animate=motion,onClick={
@@ -440,9 +445,9 @@ class MainActivity:ComponentActivity(){
  Action("Открыть мои чаты",!running){openWeb()}
  LinkTile("Сменить способ подключения","TDLib или Bot API"){nav("Отправитель")}
  }else{
- Text("Отдельный список Business / обычного бота",color=violet)
+ Text("Чаты обычного бота и Telegram Business",color=violet)
  val token=runCatching{s.secret("bot")}.getOrDefault("")
- if(token.isBlank())Tile("Telegram не подключён","Добавь токен бота в настройках.")
+ if(token.isBlank())LinkTile("Подключить бота","Добавь токен BotFather"){nav("Telegram Business")}
  else{
  val directory=remember(token){ChatDirectory(s,token)}
  var query by remember{mutableStateOf("")}
@@ -958,18 +963,22 @@ class MainActivity:ComponentActivity(){
  if(clear)AlertDialog(onDismissRequest={clear=false},title={Text("Очистить журнал?")},text={Text("Знания, примеры и статистика ответов останутся.")},confirmButton={TextButton(onClick={s.put("history","[]");clear=false;revision++}){Text("Очистить")}},dismissButton={TextButton(onClick={clear=false}){Text("Отмена")}})
  }
  "Инструменты"->ScreenContent {
+ AmenSection("Инструменты","Дополнительные возможности помощника")
+ Text("Подключение и поддержка",fontWeight=FontWeight.Bold)
+ LinkTile("Подключение Telegram","Личный аккаунт или бот"){nav("Подключение Telegram")}
+ LinkTile("Помощь","Пошаговые инструкции"){nav("Помощь")}
+ LinkTile("Диагностика","Проверить готовность помощника"){nav("Диагностика")}
+ Text("ИИ и задачи",fontWeight=FontWeight.Bold)
  LinkTile("Поручения","Задания, сроки и черновики"){nav("Поручения")}
  LinkTile("Бот","Управление ассистентом, меню и согласия"){nav("Бот")}
- LinkTile("Помощь","Пошаговая настройка Web, бота и моделей"){nav("Помощь")}
- LinkTile("Подключение Telegram","Bot Token и способы входа"){nav("Подключение Telegram")}
  LinkTile("Модели ИИ","Подключение и загрузка"){nav("Модели")}
  LinkTile("Черновики ответов","Редактор ИИ"){nav("Черновики")}
+ Text("Мониторинг",fontWeight=FontWeight.Bold)
  LinkTile("Ресурсы устройства","Нагрузка и батарея"){nav("Ресурсы")}
  LinkTile("Статистика ИИ","Запросы и расходы"){nav("Статистика ИИ")}
  LinkTile("Правила ответов","Настройка автоматизации"){nav("Правила ответов")}
  LinkTile("История","Журнал событий"){nav("История")}
  LinkTile("База знаний","Локальная память"){nav("База знаний")}
- LinkTile("Диагностика","Проверить готовность помощника"){nav("Диагностика")}
  }
  "Помощь"->ScreenContent {
  AmenSection("Помощь","Настройка с нуля · выбери нужный способ")
@@ -989,7 +998,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Настройка Telegram Web","Подключение личного аккаунта"){nav("Telegram Web без API")}
  }
  "Бот"->ScreenContent {
- AmenSection("Управление ботом","Все настройки здесь · разделы сверху")
+ AmenSection("Управление ботом","Настройка, запуск и проверка в одном месте")
  val token=runCatching{s.secret("bot")}.getOrDefault("")
  val botRunning=running&&SenderPolicy.mode(s)==SenderMode.BOT
  val modelName=ReplyModel.botDefault(s)
@@ -1002,31 +1011,41 @@ class MainActivity:ComponentActivity(){
   s.setFlag("web_mode_selected",false);s.put("sender_mode",SenderMode.BOT.name);revision++
   runCatching{startForegroundService(Intent(this@MainActivity,AssistantService::class.java));if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS)}.onFailure{status="Не удалось запустить бота"}
  }
- Text("Готовность к ответам в личке бота",fontWeight=FontWeight.Bold,fontSize=15.sp)
- if(token.isBlank())LinkTile("Настроить подключение","Нет токена"){nav("Telegram Business")}
- if(token.isNotBlank()&&BotOwner(s).id(token)==null)LinkTile("Привязать владельца","Не назначен Telegram ID"){nav("Владелец бота")}
- if(AssistantService.botDiscoveryOnly&&botRunning)Tile("Поиск чатов","Для ответов останови поиск и запусти бота обычным способом.")
- if(consentProblems.isNotEmpty())LinkTile("Настроить согласия",consentProblems.joinToString("\n")){nav("Согласия пользователей")}
- else Tile("Условия обработки","Настроены · пользователь должен принять согласие")
- if(modelProblem!=null)Tile("Настроить ИИ",modelProblem)else Tile("Локальная модель бота",modelName)
- ReplyModelPicker("Модель бота",s.get("bot_reply_model"),modelName){s.putDurable("bot_reply_model",it);revision++}
- LinkTile("Скачать или импортировать модель","Каталог и проверка модели"){nav("Модели")}
- if(!ActivityGate.allowed(s))LinkTile("Ответы на паузе","Проверь расписание и паузу"){nav("Режим активности")}
- if(problems.isEmpty()&&modelProblem==null&&botRunning&&!AssistantService.botDiscoveryOnly)Tile("Проверка настроек","Готов к запросам после согласия пользователя. Работу модели проверь тестовым вопросом.")
- else Tile("Почему бот не отвечает",(listOfNotNull(if(!botRunning)"Бот не запущен" else null,if(botRunning&&AssistantService.botDiscoveryOnly)"Включён только поиск" else null,modelProblem)+problems).joinToString("\n").ifBlank{"Проверь подключение"})
- Text("Переключатели ответов",fontWeight=FontWeight.Bold,fontSize=15.sp)
- Flag("Автоматическая отправка","Только разрешённые чаты",s,"auto_send")
+ val directory=remember(revision,token){if(token.isBlank())null else runCatching{ChatDirectory(s,token)}.getOrNull()}
+ val chats=remember(revision,token){runCatching{directory?.all().orEmpty()}.getOrDefault(emptyList())}
+ val chatReady=directory?.let{dir->chats.any{c->c.topic==0L&&dir.enabled(c)&&(!c.forum||chats.any{it.id==c.id&&it.topic>0&&!it.topicClosed&&dir.enabled(it)})}}==true
+ val steps=SetupGuide.bot(token.isNotBlank(),token.isNotBlank()&&BotOwner(s).id(token)!=null,modelProblem==null,consentProblems.isEmpty(),chatReady||s.flag("bot_private_ai"),s.flag("auto_send")&&(s.flag("bot_private_ai")||s.flag("group_local_ai")||s.flag("group_greetings")||s.flag("private_enabled")))
+ Text("Быстрая настройка",fontWeight=FontWeight.Bold,fontSize=17.sp)
+ Tile("Готовность конфигурации",steps.count{it.ready}.toString()+" из "+steps.size+" · наличие настроек не подтверждает работу Telegram")
+ SetupGuide.next(steps)?.let{step->Action("Следующий шаг: "+step.title){nav(step.destination)}}
+ steps.forEachIndexed{index,step->SetupStepRow(index+1,step){nav(step.destination)}}
+ Text("Настройки бота",fontWeight=FontWeight.Bold,fontSize=17.sp)
+ ReplyModelPicker("Основная модель бота",s.get("bot_reply_model"),modelName){s.putDurable("bot_reply_model",it);revision++}
+ if(modelProblem!=null)Tile("Модель",modelProblem)
+ LinkTile("Ответы и приветствия","Отдельные переключатели и шаблон"){nav("Ответы бота")}
+ LinkTile("Манера общения",TonePolicy.selected(s).label){nav("Манера общения")}
+ LinkTile("Расписание",if(ActivityGate.allowed(s))"Отправка разрешена по времени" else "Пауза или расписание"){nav("Режим активности")}
+ LinkTile("Помощь","Пошаговая инструкция и устранение ошибок"){nav("Помощь")}
+ if(botRunning&&AssistantService.botDiscoveryOnly)Tile("Режим поиска","Автоответы не отправляются. Останови поиск и запусти бота.")
+ if(s.flag("bot_private_ai")&&problems.isNotEmpty())Tile("Почему личка бота не отвечает",problems.joinToString("\n"))
+ }
+ "Ответы бота"->ScreenContent {
+ AmenSection("Ответы бота","Включай только нужные функции")
+ Text("Общий переключатель",fontWeight=FontWeight.Bold)
+ Flag("Автоматическая отправка","Главный выключатель ответов",s,"auto_send")
+ Text("Обычный бот · группы",fontWeight=FontWeight.Bold)
  Flag("Приветствия в группах","Без использования ИИ",s,"group_greetings")
  Flag("Локальный ИИ в группах","Явный вопрос после согласия",s,"group_local_ai")
- Flag("Локальный ИИ в личке бота","Отдельная личка с ботом: нижнее меню, согласие, явный вопрос",s,"bot_private_ai")
+ Text("Обычный бот · личка",fontWeight=FontWeight.Bold)
+ Flag("Локальный ИИ в личке бота","Нижнее меню, согласие, явный вопрос",s,"bot_private_ai")
+ Text("Telegram Business · личные чаты",fontWeight=FontWeight.Bold)
  Flag("Личные сообщения Business","Разрешённые личные чаты",s,"private_enabled")
  Flag("Приветствия в Business","Без использования ИИ",s,"private_greetings")
  Field("Шаблон ответа без ИИ",s,"template",minLines=3)
  Flag("Локальный ИИ в Business","Явный вопрос после согласия",s,"local_ai_reply")
  LinkTile("Группы и топики","Управление доступом бота"){nav("Чаты")}
- LinkTile("Проверить модель ИИ",ReplyModel.botDefault(s).ifBlank{"Не выбрана"}){nav("Модели")}
- LinkTile("Манера общения",TonePolicy.selected(s).label){nav("Манера общения")}
- LinkTile("Расписание","Настройка времени ответов"){nav("Режим активности")}
+ LinkTile("Согласия","Настроить условия обработки"){nav("Согласия пользователей")}
+ val token=runCatching{s.secret("bot")}.getOrDefault("")
  Tile("Нижнее меню Telegram","После /start в личке бота: задать вопрос, помощь, условия, статус, согласен, не согласен, отзыв и главное меню. Кнопки находятся под полем ввода. В Business эта клавиатура недоступна.")
  Action("Установить меню команд в Telegram",!busy&&token.isNotBlank()){work{
   val commands=org.json.JSONArray()
@@ -1206,9 +1225,12 @@ class MainActivity:ComponentActivity(){
  }
  "Настройки"->ScreenContent {
  AmenSection("Настройки","Внешний вид и работа помощника")
+ Text("Приложение",fontWeight=FontWeight.Bold)
+ LinkTile("Помощь","Инструкции и устранение ошибок"){nav("Помощь")}
  LinkTile("Root PRO","Описание и связь с администратором"){nav("Root PRO")}
  if(BuildConfig.ROOT_LICENSE_PUBLIC_KEY.isNotBlank())LinkTile("Кабинет лицензий","Вход с закрытым ключом выпуска"){nav("Лицензии Root PRO")}
  Flag("Анимации интерфейса","Свечение кольца и мягкие переходы",s,"ui_motion",true)
+ Text("Подключение и ИИ",fontWeight=FontWeight.Bold)
  LinkTile("Модели ИИ","OpenAI, Groq, Grok, DeepSeek, Gemini"){nav("Модели")}
  LinkTile("Ресурсы устройства","Мониторинг нагрузки"){nav("Ресурсы")}
  LinkTile("Статистика ИИ","Токены и тарифы"){nav("Статистика ИИ")}
@@ -1406,7 +1428,7 @@ class MainActivity:ComponentActivity(){
  if(fraction==null)LinearProgressIndicator(Modifier.fillMaxWidth(),color=cyan) else LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth(),color=cyan)
  }}
  else if(busy||status.isNotBlank())Box(Modifier.padding(horizontal=12.dp,vertical=4.dp)){AmenResult(status,busy){status=""}}
- if((page in tabs||page=="Личные чаты Telegram"||botHub)&&!width)NavigationBar(containerColor=panel,modifier=Modifier.height(58.dp),windowInsets=WindowInsets(0,0,0,0)){
+ if(page!="Добро пожаловать"&&!width)NavigationBar(containerColor=panel,modifier=Modifier.height(58.dp),windowInsets=WindowInsets(0,0,0,0)){
  tabs.forEachIndexed{i,t->NavigationBarItem(selected=activeTab==t,onClick={tabNav(t)},icon={Icon(if(t=="Бот")Icons.Outlined.SmartToy else amenIcon(t),contentDescription=null,modifier=Modifier.size(21.dp))},colors=NavigationBarItemDefaults.colors(selectedIconColor=cyan,selectedTextColor=cyan,indicatorColor=Color(0xFF25284B),unselectedIconColor=AmenMuted,unselectedTextColor=AmenMuted),label={Text(t,fontSize=10.sp,lineHeight=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)})}
  }
  }
@@ -1453,6 +1475,14 @@ class MainActivity:ComponentActivity(){
  }
  }
  private fun copyRootText(label:String,value:String){(getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText(label,value))}
+ @Composable private fun SetupStepRow(index:Int,step:SetupStep,action:()->Unit){
+ Card(onClick=action,colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(step.ready)AmenGreen.copy(alpha=.45f) else AmenBorder)){
+ Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+ Box(Modifier.size(34.dp).background(if(step.ready)AmenGreen.copy(alpha=.15f) else cyan.copy(alpha=.12f),RoundedCornerShape(10.dp)),contentAlignment=Alignment.Center){Text(if(step.ready)"✓" else index.toString(),color=if(step.ready)AmenGreen else cyan,fontWeight=FontWeight.Bold)}
+ Column(Modifier.weight(1f)){Text(step.title,fontWeight=FontWeight.SemiBold,fontSize=15.sp);Text(step.detail,color=AmenMuted,fontSize=12.sp,lineHeight=17.sp);Text(if(step.ready)"Настройка заполнена" else "Нужно настроить",fontSize=11.sp,color=if(step.ready)AmenGreen else cyan)}
+ Icon(Icons.Outlined.ChevronRight,contentDescription=null,tint=cyan)
+ }}
+ }
  @Composable private fun ReplyModelPicker(title:String,explicit:String,effective:String,onSelect:(String)->Unit){
  var open by remember{mutableStateOf(false)}
  LinkTile(title,(if(explicit.isBlank())"По умолчанию: " else "Выбрана: ")+effective.ifBlank{"Не выбрана"}){open=true}
