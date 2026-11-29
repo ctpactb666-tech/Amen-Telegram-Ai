@@ -706,7 +706,7 @@ class MainActivity:ComponentActivity(){
  var profile by remember{mutableStateOf(PerformanceSettings.mode(s))}
  var measured by remember{mutableStateOf("")}
  Text("Профиль локального движка",fontWeight=FontWeight.Bold)
- PerformanceMode.entries.forEach{m->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){RadioButton(profile==m,onClick={profile=m;s.put("performance_mode",m.name);revision++},enabled=!busy);Text(m.label)}}
+ PerformanceMode.entries.filter{it!=PerformanceMode.CONTINUOUS||RootRuntime.enabled(s)}.forEach{m->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){RadioButton(profile==m,onClick={profile=m;s.put("performance_mode",m.name);revision++},enabled=!busy);Text(m.label)}}
  val plan=PerformanceSettings.plan(applicationContext,s)
  Tile("Текущая конфигурация","Удержание "+plan.keepSeconds+" сек · GGUF: "+plan.threads+" потока, до "+plan.outputTokens+" токенов")
  Tile("Модель в памяти",if(LocalEngine.isResident())"Загружена" else "Не загружена")
@@ -1244,11 +1244,32 @@ class MainActivity:ComponentActivity(){
    if(!s.flag("bot_recovery"))LinkTile("Восстановление службы","Для автозапуска включи восстановление, затем запусти бота вручную"){nav("Настройки")}
    Tile("Ограничения","После ручной остановки бот не запускается сам. Web и TDLib не включаются этим автозапуском. Android и энергосбережение могут прервать службу.")
   }
+  if(rootOn)LinkTile("Центр Root PRO","Профили, диагностика, обслуживание"){nav("Центр Root PRO")}
   LinkTile("Ресурсы устройства","Оперативная память, CPU, батарея"){nav("Ресурсы")}
   LinkTile("История операций","Диагностика Root и события службы"){nav("История")}
  }
  if(enabled)LinkTile("Кабинет владельца","Вход с закрытым ключом выпуска"){nav("Лицензии Root PRO")}
  Text("Лицензия привязана к установке. После удаления данных нужен новый ключ. Защита от модификации APK на Root-устройстве не абсолютна.",fontSize=12.sp,color=AmenMuted)
+ }
+ "Центр Root PRO"->ScreenContent {
+ AmenSection("Центр Root PRO","Производительность и обслуживание")
+ if(!RootRuntime.enabled(s)){Tile("Закрыто","Нужна активная лицензия и подтверждённый Root-режим");Action("Открыть Root PRO"){nav("Root PRO")}}
+ else{
+  var profile by remember{mutableStateOf(s.get("root_profile","BALANCED"))}
+  var threads by remember{mutableStateOf(s.get("root_threads"))}
+  var tab by rememberSaveable{mutableStateOf("Обзор")}
+  FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("Обзор","ИИ","Сеть","Фон","Обслуживание").forEach{item->FilterChip(tab==item,{tab=item},label={Text(item)})}}
+  when(tab){
+   "Обзор"->{Tile("Состояние",if(running)"Служба работает" else "Служба остановлена");Action("Системный отчёт",!busy){work{RootCenter.report(applicationContext,s)}};LinkTile("Мониторинг","ОЗУ, CPU, батарея и история"){nav("Ресурсы")}}
+   "ИИ"->{Text("Профиль",fontWeight=FontWeight.Bold);PerformanceMode.entries.forEach{item->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(profile==item.name,{profile=item.name;s.putDurable("root_profile",profile);revision++});Text(when(item){PerformanceMode.FAST->"TURBO";PerformanceMode.BALANCED->"BALANCE";PerformanceMode.ECO->"ECO";PerformanceMode.CONTINUOUS->"24/7"})}}
+    Text("Потоки GGUF · автоматический или ручной выбор");FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("","1","2","3","4").forEach{item->FilterChip(threads==item,{threads=item;s.putDurable("root_threads",item);revision++},label={Text(item.ifBlank{"Авто"})})}}
+    Tile("Защита","При перегреве или энергосбережении ручные настройки уступают экономичному профилю. Частоты и чужие процессы не изменяются.")
+    LinkTile("Проверка моделей","Установленные модели и пробная генерация"){nav("Модели")};LinkTile("Замер скорости","Холодный и повторный запрос"){nav("Производительность")}}
+   "Сеть"->{Action("Проверить сеть и DNS",!busy){work{RootCenter.report(applicationContext,s)}};Tile("Telegram",ServiceRecovery.lastFailure(s).ifBlank{AssistantService.botStatus});LinkTile("Подключение","Проверка токена и Web"){nav("Подключение Telegram")}}
+   "Фон"->{Tile("Восстановление",if(s.flag("bot_recovery"))"Включено" else "Выключено");Tile("Автозапуск",if(s.flag("root_boot"))"Разрешён" else "Выключен");Tile("Удержание CPU",if(s.flag("root_wake"))"Включено" else "Выключено");LinkTile("Настройки Root","Автозапуск, приоритет, удержание CPU"){nav("Root PRO")};LinkTile("Расписание","Ночной режим и пауза"){nav("Режим активности")}}
+   else->{Text("Проверка контрольной суммы модели");ReplyModel.installed(applicationContext).forEach{file->Action("SHA-256: "+file.name,!busy&&!running&&downloadJob==null){work{RootCenter.hashModel(applicationContext,s,file.name)}}};Action("Удалить старые временные загрузки",!busy&&!running&&downloadJob==null){work{RootCenter.clean(applicationContext,s)}};Text("Удаляются только незавершённые временные файлы старше суток. Лицензия, настройки, модели и база не удаляются.")}
+  }
+ }
  }
  "Лицензии Root PRO"->ScreenContent {
  AmenSection("Кабинет лицензий","Только обладатель закрытого ключа выпуска")

@@ -6,10 +6,16 @@ require(manualSales in listOf("true","false"))
 require(manualSales != "true" || licenseKey.isNotBlank()) { "Root sales require an RSA public key" }
 require(licenseUrl.isEmpty() || licenseUrl.matches(Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9/_-]*)?")))
 require(licenseKey.isEmpty() || licenseKey.matches(Regex("[A-Za-z0-9+/=]+")))
+val signingPath = System.getenv("AMEN_SIGNING_PATH").orEmpty()
+val signingValues = listOf(signingPath, System.getenv("AMEN_SIGNING_STORE_PASSWORD").orEmpty(), System.getenv("AMEN_SIGNING_ALIAS").orEmpty(), System.getenv("AMEN_SIGNING_KEY_PASSWORD").orEmpty())
+val stableSigning = signingValues.all { it.isNotBlank() }
+require(signingValues.all { it.isBlank() } || stableSigning) { "Incomplete persistent signing configuration" }
+require(!stableSigning || file(signingPath).isFile) { "Signing keystore missing" }
+require(manualSales != "true" || stableSigning) { "Paid builds must use persistent signing" }
 android {
  namespace = "ru.amen.telegram"
  compileSdk = 35
- defaultConfig { applicationId = "ru.amen.telegram"; minSdk = 28; targetSdk = 35; versionCode = 58; versionName = "0.35.5"; buildConfigField("boolean", "ROOT_MANUAL_SALES", manualSales); buildConfigField("String", "ROOT_LICENSE_URL", "\""+licenseUrl+"\""); buildConfigField("String", "ROOT_LICENSE_PUBLIC_KEY", "\""+licenseKey+"\""); ndk { abiFilters += "arm64-v8a" } }
+ defaultConfig { applicationId = "ru.amen.telegram"; minSdk = 28; targetSdk = 35; versionCode = 59; versionName = "0.35.6"; buildConfigField("boolean", "ROOT_MANUAL_SALES", manualSales); buildConfigField("String", "ROOT_LICENSE_URL", "\""+licenseUrl+"\""); buildConfigField("String", "ROOT_LICENSE_PUBLIC_KEY", "\""+licenseKey+"\""); ndk { abiFilters += "arm64-v8a" } }
  val tdEnabled = providers.gradleProperty("amenTdlib").orNull == "true"
  val ggufEnabled = providers.gradleProperty("amenGguf").orNull == "true"
  if(tdEnabled || ggufEnabled){
@@ -18,6 +24,15 @@ android {
   if(ggufEnabled)check(file("src/main/cpp/llama.cpp/CMakeLists.txt").isFile) { "llama.cpp missing: see docs/GGUF.md" }
   defaultConfig { externalNativeBuild { cmake { arguments += listOf("-DAMEN_TD="+(if(tdEnabled)"ON" else "OFF"), "-DAMEN_GGUF="+(if(ggufEnabled)"ON" else "OFF")) } } }
   externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
+ }
+ if(stableSigning){
+  signingConfigs.create("persistent") {
+   storeFile = file(signingPath)
+   storePassword = signingValues[1]
+   keyAlias = signingValues[2]
+   keyPassword = signingValues[3]
+  }
+  buildTypes.getByName("debug").signingConfig = signingConfigs.getByName("persistent")
  }
  buildFeatures { compose = true; buildConfig = true }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
