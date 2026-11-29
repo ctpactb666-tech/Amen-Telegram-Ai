@@ -965,6 +965,7 @@ class MainActivity:ComponentActivity(){
  Flag("Автоматическая отправка","Только разрешённые чаты",s,"auto_send")
  Flag("Приветствия в группах","Без использования ИИ",s,"group_greetings")
  Flag("Локальный ИИ в группах","Явный вопрос после согласия",s,"group_local_ai")
+ Flag("Локальный ИИ в личке бота","Отдельная личка с ботом: нижнее меню, согласие, явный вопрос",s,"bot_private_ai")
  Flag("Личные сообщения Business","Разрешённые личные чаты",s,"private_enabled")
  Flag("Приветствия в Business","Без использования ИИ",s,"private_greetings")
  Field("Шаблон ответа без ИИ",s,"template",minLines=3)
@@ -973,7 +974,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Манера общения",TonePolicy.selected(s).label){nav("Манера общения")}
  LinkTile("Режим активности","Расписание и пауза"){nav("Режим активности")}
  LinkTile("Согласия пользователей","Обязательны для локального ИИ в Bot API"){nav("Согласия пользователей")}
- Tile("Меню Telegram","/start · /help · /amen_ai · /privacy · /amen_ai_local · /amen_revoke")
+ Tile("Нижнее меню Telegram","После /start в личке бота: задать вопрос, помощь, условия, статус, согласен, не согласен, отзыв и главное меню. Кнопки находятся под полем ввода. В Business эта клавиатура недоступна.")
  Action("Установить меню команд в Telegram",!busy&&token.isNotBlank()){work{
   val commands=org.json.JSONArray()
   listOf("start" to "Меню помощника","help" to "Справка","amen_ai" to "Условия и согласие","amen_ai_local" to "Задать свой вопрос","amen_revoke" to "Отозвать согласие","privacy" to "Обработка данных").forEach{(command,description)->commands.put(JSONObject().put("command",command).put("description",description))}

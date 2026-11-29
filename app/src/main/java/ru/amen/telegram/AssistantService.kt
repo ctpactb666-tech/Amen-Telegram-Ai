@@ -11,6 +11,7 @@ class AssistantService:Service(){
  private var job:Job?=null
  private var metricsJob:Job?=null
  private var lastBotMenuAt=0L
+ private val privateNotices=linkedMapOf<String,Pair<Long,String>>()
  @Volatile private var scanOnly=false
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onCreate(){super.onCreate();s=Store(this);getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("assistant","Amen Telegram AI",NotificationManager.IMPORTANCE_LOW))}
@@ -78,7 +79,7 @@ class AssistantService:Service(){
  if(membership!=null){val ch=membership.optJSONObject("chat")?:return;val kind=ch.optString("type");if(kind=="group"||kind=="supergroup"){val entry=KnownChat(ch.getLong("id"),ch.optString("title"),true,ch.optBoolean("is_forum"));val member=membership.optJSONObject("new_chat_member");val state=member?.optString("status");if(state=="left"||state=="kicked"||(state=="restricted"&&member?.optBoolean("is_member")!=true))directory.removeGroup(entry.id) else if(state in setOf("member","administrator","creator","restricted"))directory.remember(entry)};return}
  val ordinary=u.optJSONObject("message")
  if(ordinary!=null){
- if(!metadataOnly&&ordinary.optJSONObject("chat")?.optString("type")=="private"){handleBotMenu(token,ordinary,botUsername);return}
+ if(ordinary.optJSONObject("chat")?.optString("type")=="private"){handleBotMenu(token,ordinary,botUsername,metadataOnly);return}
  handleGroup(token,directory,ordinary,metadataOnly,botUsername);return
  }
  val m=u.optJSONObject("business_message")?:return
@@ -217,19 +218,68 @@ class AssistantService:Service(){
   }
   if(consent.grant(token,id,topic,user,cid,choice.version))ack("Согласие на 24 часа. Отправь /amen_ai_local и свой вопрос.") else ack("Условия изменились или не настроены. Отправь /amen_ai.")
  }
- private fun handleBotMenu(token:String,m:JSONObject,botUsername:String){
+ private fun botKeyboard():JSONObject{
+  val rows=JSONArray()
+  BotMenuPolicy.rows.forEach{row->rows.put(JSONArray().apply{row.forEach{put(JSONObject().put("text",it))}})}
+  return JSONObject().put("keyboard",rows).put("resize_keyboard",true).put("is_persistent",true).put("one_time_keyboard",false).put("input_field_placeholder","Выбери действие или введи команду")
+ }
+ private suspend fun handleBotMenu(token:String,m:JSONObject,botUsername:String,metadataOnly:Boolean){
   val chat=m.optJSONObject("chat")?:return;val from=m.optJSONObject("from")?:return
   val id=chat.optLong("id");if(id<=0||from.optLong("id")!=id||from.optBoolean("is_bot"))return
-  val command=m.optString("text").trim().substringBefore(" ")
-  val addressed=command.substringAfter("@","")
-  if(addressed.isNotBlank()&&!addressed.equals(botUsername,true))return
-  if(command.substringBefore("@") !in listOf("/start","/amen_ai","/help","/privacy"))return
-  if(System.currentTimeMillis()-m.optLong("date")*1000L>ReplyPolicy.MAX_AGE||!ActivityGate.allowed(s))return
-  val now=System.currentTimeMillis();if(now-lastBotMenuAt<1000L)return
-  val text="Amen AI · помощник\n/start — меню\n/amen_ai — условия работы\n/amen_ai_local вопрос — в разрешённой группе или Business после согласия\n/amen_revoke — отзыв в исходном чате\n/privacy — информация об обработке\nВ этой личке с ботом доступны только справочные команды."
+  val raw=m.optString("text").trim();if(raw.isBlank())return
+  val command=raw.substringBefore(" ");val addressed=command.substringAfter("@","")
+  if(command.startsWith("/")&&addressed.isNotBlank()&&!addressed.equals(botUsername,true))return
+  val input=if(command.startsWith("/"))command.substringBefore("@")+raw.removePrefix(command) else raw
+  val action=BotMenuPolicy.action(input)
   val policy=BotConsent(s)
-  lastBotMenuAt=now
-  Api.telegram(token,"sendMessage",JSONObject().put("chat_id",id).put("text",if(command.substringBefore("@")=="/privacy"&&policy.configured())policy.notice() else text))
+  val key=BotConsentPolicy.scope(token,id,0,id,"")
+  val now=System.currentTimeMillis()
+  val stamp=m.optLong("date")*1000L
+  if(action=="revoke"||action=="no"){
+   policy.revoke(token,id,0,id,"");privateNotices.remove(key)
+   if(!metadataOnly&&ActivityGate.allowed(s))Api.telegram(token,"sendMessage",JSONObject().put("chat_id",id).put("text","Согласие не действует. Локальный ИИ не обрабатывает твои вопросы.").put("reply_markup",botKeyboard()))
+   return
+  }
+  if(metadataOnly||!running||s.secret("bot")!=token||!ActivityGate.allowed(s)||stamp<=0||stamp>now+1000L||now-stamp>ReplyPolicy.MAX_AGE)return
+  fun send(text:String){Api.telegram(token,"sendMessage",JSONObject().put("chat_id",id).put("text",text).put("reply_markup",botKeyboard()))}
+  fun enabled()=running&&s.secret("bot")==token&&SenderPolicy.mode(s)==SenderMode.BOT&&s.flag("auto_send")&&s.flag("bot_private_ai")&&ActivityGate.allowed(s)
+  fun notice(){
+   if(!policy.configured()||!enabled()){send("Локальные ответы в личке с ботом пока не включены или условия обработки не настроены.");return}
+   val version=policy.revision()
+   send(policy.notice()+"\nВыбери «"+BotMenuPolicy.YES+"» или «"+BotMenuPolicy.NO+"» на нижней клавиатуре.")
+   privateNotices.entries.removeAll{!BotConsentPolicy.fresh(it.value.first,now)}
+   if(privateNotices.size>=5000)privateNotices.remove(privateNotices.keys.first())
+   privateNotices[key]=now to version
+  }
+  if(action!=null){
+   if(now-lastBotMenuAt<1000L&&action!="yes")return
+   lastBotMenuAt=now
+   when(action){
+    "start","menu"->send("🤖 Amen AI · главное меню\nВыбери действие на клавиатуре под полем ввода. Согласие для лички бота не распространяется на другие группы или Business-чаты.")
+    "help"->send("Чтобы получить локальный ответ, открой условия, подтверди согласие и отправь /amen_ai_local вопрос. Кнопка «Отозвать согласие» прекращает обработку.")
+    "privacy"->notice()
+    "yes"->{
+     val pending=privateNotices[key]
+     if(!enabled()||pending==null||!BotConsentPolicy.fresh(pending.first,now)||pending.second!=policy.revision()||!policy.grant(token,id,0,id,"",pending.second)){notice();return}
+     privateNotices.remove(key)
+     send("Согласие принято на 24 часа. Отправь /amen_ai_local и свой вопрос.")
+    }
+    "status"->send(if(policy.allowed(token,id,0,id,""))"Согласие действует в этой личке до истечения 24 часов. Для отзыва используй нижнюю кнопку." else "Согласие не действует. Открой условия обработки.")
+    "question"->if(policy.allowed(token,id,0,id,""))send("Напиши /amen_ai_local и свой вопрос одним сообщением.") else notice()
+   }
+   return
+  }
+  val query=LocalReplyProtocol.query(input)?:return
+  if(!enabled())return
+  if(!policy.allowed(token,id,0,id,"")){notice();return}
+  if(ModelPolicy.provider(s)!="Локальная модель"){send("Локальная модель не выбрана. Обратись к владельцу.");return}
+  val rate="bot_private_reply_"+BotConsentPolicy.hash(token+"|"+id)
+  if(now-(s.get(rate).toLongOrNull()?:0L)<5000L)return
+  s.putDurable(rate,now.toString())
+  val response=Api.localReply(applicationContext,s,query)
+  currentCoroutineContext().ensureActive()
+  if(!enabled()||!policy.allowed(token,id,0,id,"")||ModelPolicy.provider(s)!="Локальная модель"||System.currentTimeMillis()-stamp>WebReplyPolicy.MAX_RESPONSE_AGE_MS)return
+  send(LocalReplyProtocol.disclose(response))
  }
  override fun onDestroy(){running=false;personalRunning=false;botDiscoveryOnly=false;runEpoch++;PersonalMemory.sessions.clear();scope.cancel();super.onDestroy()}
  companion object{@Volatile var botStatus="Ожидает подключения";private set

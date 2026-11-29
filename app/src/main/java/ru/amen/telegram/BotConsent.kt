@@ -55,3 +55,28 @@ class BotConsent(private val s:Store) {
  }
  companion object{private val lock=Any()}
 }
+
+/** ReplyKeyboard buttons are regular incoming text; they never grant consent without a recent notice. */
+object BotMenuPolicy {
+ const val YES="✅ Согласен"
+ const val NO="❌ Не согласен"
+ const val REVOKE="🔒 Отозвать согласие"
+ const val PRIVACY="📄 Условия обработки"
+ const val QUESTION="💬 Задать вопрос"
+ const val STATUS="🛡 Статус согласия"
+ const val HELP="ℹ️ Помощь"
+ const val MENU="🏠 Главное меню"
+ val rows=listOf(listOf(QUESTION,HELP),listOf(PRIVACY,STATUS),listOf(YES,NO),listOf(REVOKE,MENU))
+ fun action(text:String):String?=when(text){
+  "/start"->"start"
+  MENU,"/menu"->"menu"
+  HELP,"/help"->"help"
+  PRIVACY,"/privacy","/amen_ai"->"privacy"
+  YES->"yes"
+  NO->"no"
+  REVOKE,"/amen_revoke"->"revoke"
+  QUESTION->"question"
+  STATUS->"status"
+  else->null
+ }
+}

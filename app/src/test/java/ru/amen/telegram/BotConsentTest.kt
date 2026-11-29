@@ -16,6 +16,14 @@ class BotConsentTest {
   assertFalse(BotConsentPolicy.fresh(2000,1000))
   assertNotEquals(BotConsentPolicy.revision("A","B"),BotConsentPolicy.revision("A","C"))
  }
+ @Test fun replyKeyboardActions(){
+  assertEquals("yes",BotMenuPolicy.action(BotMenuPolicy.YES))
+  assertEquals("no",BotMenuPolicy.action(BotMenuPolicy.NO))
+  assertEquals("revoke",BotMenuPolicy.action("/amen_revoke"))
+  assertEquals("start",BotMenuPolicy.action("/start"))
+  assertNull(BotMenuPolicy.action("согласен"))
+  assertTrue(BotMenuPolicy.rows.flatten().distinct().size==8)
+ }
  @Test fun callbacks(){
   val rev=BotConsentPolicy.revision("A","B")
   val raw=BotConsentPolicy.callback("yes",123,rev)
