@@ -18,8 +18,8 @@ object RootCenter{
   val v=ResourceMonitor(context).sample()
   val cm=context.getSystemService(ConnectivityManager::class.java)
   val net=cm.activeNetwork
-  val cap=cm.getNetworkCapabilities(net)
-  val links=cm.getLinkProperties(net)
+  val cap=net?.let{cm.getNetworkCapabilities(it)}
+  val links=net?.let{cm.getLinkProperties(it)}
   val cores=Runtime.getRuntime().availableProcessors()
   val cpu=(0 until minOf(cores,64)).mapNotNull{i->read("/sys/devices/system/cpu/cpu"+i+"/cpufreq/scaling_cur_freq")?.toLongOrNull()?.let{"CPU "+i+": "+it/1000+" МГц"}}
   val swap=runCatching{File("/proc/meminfo").useLines{lines->lines.filter{it.startsWith("SwapTotal:")||it.startsWith("SwapFree:")}.toList().joinToString("; ")}}.getOrDefault("Нет доступа")

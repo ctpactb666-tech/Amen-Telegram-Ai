@@ -57,10 +57,22 @@ class AssistantService:Service(){
  }
  private suspend fun poll(){
  var backoff=1000L;var lastErrorLog=0L;var activeToken="";var bot="";var botUsername="";var initialSync=true
+ var lastLink:DefaultLink?=null;var offlineWait=2000L
  while(currentCoroutineContext().isActive&&running){
  try{
  if(SenderPolicy.mode(s)!=SenderMode.BOT||s.flag("web_mode_selected")){stopForFailure("Выбран другой способ подключения");return}
  val token=s.secret("bot");if(!token.matches(Regex("[0-9]+:[A-Za-z0-9_-]+"))){stopForFailure("Нет действительного формата Bot Token. Проверь подключение.");return}
+ val link=NetworkRecovery.snapshot(applicationContext)
+ if(NetworkRecoveryPolicy.changed(lastLink,link)){
+  initialSync=true;activeToken="";backoff=1000L
+  s.log("Telegram: изменилось подключение Android · "+link.transport+"; повторная проверка")
+ }
+ if(link.known)lastLink=link
+ if(link.offline){
+  initialSync=true;activeToken="";botStatus="Нет сети · ожидание подключения Android"
+  delay(offlineWait);offlineWait=NetworkRecoveryPolicy.waitMillis(offlineWait);continue
+ }
+ offlineWait=2000L
  if(activeToken!=token){
  val me=Api.telegram(token,"getMe").getJSONObject("result")
  bot=me.getLong("id").toString();botUsername=me.optString("username");botStatus="Бот @"+me.optString("username")+" проверен";initialSync=true
@@ -71,14 +83,21 @@ class AssistantService:Service(){
  }
  val k="offset_"+bot;var offset=s.get(k).toLongOrNull()?:0L
  val allowed=JSONArray().put("business_connection").put("business_message").put("message").put("my_chat_member").put("callback_query")
- val metadataOnly=initialSync||scanOnly
+ var metadataOnly=initialSync||scanOnly
  acquireWake()
  RootWatchdog.pollingSince=android.os.SystemClock.elapsedRealtime()
  val a=try{Api.telegram(token,"getUpdates",JSONObject().put("offset",offset).put("timeout",if(initialSync)0 else 45).put("allowed_updates",allowed)).getJSONArray("result")}finally{RootWatchdog.pollingSince=0L}
  botStatus=if(scanOnly)"Поиск чатов активен · без автоответов" else "Получение событий активно"
- if(initialSync&&a.length()==0)initialSync=false
+ val afterPoll=NetworkRecovery.snapshot(applicationContext)
+ val changedDuringPoll=NetworkRecoveryPolicy.changed(link,afterPoll)
+ if(changedDuringPoll){initialSync=true;activeToken="";metadataOnly=true;s.log("Telegram: сеть изменилась во время получения событий; без ответов")}
+ else if(initialSync&&a.length()==0)initialSync=false
+ if(afterPoll.known)lastLink=afterPoll
  for(i in 0 until a.length()){
  currentCoroutineContext().ensureActive();if(!running||SenderPolicy.mode(s)!=SenderMode.BOT||s.secret("bot")!=token)break
+ val currentLink=NetworkRecovery.snapshot(applicationContext)
+ if(NetworkRecoveryPolicy.changed(lastLink,currentLink)){initialSync=true;activeToken="";metadataOnly=true}
+ if(currentLink.known)lastLink=currentLink
  val u=a.getJSONObject(i);s.putDurable(k,(u.getLong("update_id")+1).toString())
  try{handle(token,u,metadataOnly,botUsername)}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Событие пропущено: ошибка обработки; повторная отправка отключена")}
  }
