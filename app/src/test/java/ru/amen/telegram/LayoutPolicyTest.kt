@@ -9,4 +9,10 @@ class LayoutPolicyTest{
  @Test fun narrowFold(){assertEquals(LayoutPlan(0,leftInsetDp=120),LayoutPolicy.plan(500,110,120))}
  @Test fun onboarding(){assertEquals(LayoutPlan(0),LayoutPolicy.plan(900,onboarding=true))}
  @Test fun parentTab(){assertEquals("Инструменты",LayoutPolicy.tab("Личный аккаунт"));assertEquals("Чаты",LayoutPolicy.tab("Личные чаты Telegram"))}
+ @Test fun telegramAuthRoutes(){
+  for(page in listOf("Вход по телефону","Вход через QR-код","Telegram API","Личный аккаунт","Отправитель","Telegram Business")){
+   assertEquals("Подключение Telegram",LayoutPolicy.parent(page))
+   assertEquals("Инструменты",LayoutPolicy.tab(page))
+  }
+ }
 }
