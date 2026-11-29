@@ -75,8 +75,9 @@ class TelegramWebActivity:Activity(){
   if(!active){continuation.resume("");return@suspendCancellableCoroutine}
   web.evaluateJavascript(expression){raw->if(continuation.isActive)continuation.resume(raw.orEmpty())}
  }
- private suspend fun snapshot(readCommand:Boolean):Snapshot?{
-  val result=eval("JSON.stringify(("+adapter+").snapshot("+readCommand+"))")
+ private suspend fun snapshot(bound:Snapshot?=null,after:Long=0L,armedAt:Long=0L,allowAi:Boolean=false):Snapshot?{
+  val expected=bound?.expected()?.toString()?:"null"
+  val result=eval("JSON.stringify(("+adapter+").snapshot("+expected+","+JSONObject.quote(after.toString())+","+armedAt+","+allowAi+"))")
   return runCatching{
    val value=JSONTokener(result).nextValue() as? String?:return null
    val o=JSONObject(value);val t=o.getJSONObject("target")
@@ -95,26 +96,27 @@ class TelegramWebActivity:Activity(){
   job=scope.launch{
    try{
     delay(350)
-    val first=snapshot(false)?:error("Не удалось однозначно определить чат/топик. Открой его в Telegram Web.")
+    val first=snapshot()?:error("Не удалось однозначно определить чат/топик. Открой его в Telegram Web.")
     val armedAt=System.currentTimeMillis()
     var last=first.mid;var sentAt=0L
     label.text="Автоответчик: "+first.title+" · "+(if(first.target.topic.isBlank())"чат" else "топик "+first.target.topic)
     while(isActive&&active&&epoch==generation){
      delay(2200)
      if(AssistantService.running)error("Останови другую службу Amen перед Web-режимом")
-     val next=snapshot(true)?:error("Web-интерфейс изменился или чат закрыт")
+     val next=snapshot(first,last,armedAt,useAi)?:error("Web-интерфейс изменился или чат закрыт")
      if(next.target!=first.target||next.title!=first.title)error("Выбран другой чат или топик. Запусти снова.")
      val now=System.currentTimeMillis()
      if(!WebReplyPolicy.eligible(first.target,next.target,next.mid,last,next.stamp,armedAt,now))continue
      last=next.mid
      if(next.command.isBlank()||now-sentAt<15000L||!ActivityGate.allowed(s))continue
-     val answer=if(next.command==LocalReplyProtocol.HELP)WebReplyPolicy.NOTICE else {
+     val answer=if(next.command==LocalReplyProtocol.HELP){if(useAi)WebReplyPolicy.NOTICE else "Это автоматический помощник Amen AI. Сейчас включены только служебные ответы, локальный ИИ отключён."} else {
       val query=WebReplyPolicy.query(next.command)?:continue
       if(!useAi||ModelPolicy.provider(s)!="Локальная модель")continue
       withContext(Dispatchers.IO){Api.localReply(applicationContext,s,query)}
      }
      ensureActive()
      if(!active||epoch!=generation||!ActivityGate.allowed(s)||AssistantService.running||System.currentTimeMillis()-next.stamp>30000L)continue
+     if(next.command!=LocalReplyProtocol.HELP&&(!useAi||ModelPolicy.provider(s)!="Локальная модель"))continue
      val out=LocalReplyProtocol.disclose(answer)
      val res=eval("("+adapter+").send("+next.expected().toString()+","+JSONObject.quote(out)+")")
      val state=runCatching{JSONTokener(res).nextValue() as? String}.getOrNull()

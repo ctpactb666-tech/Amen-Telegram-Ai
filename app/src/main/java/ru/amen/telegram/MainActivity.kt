@@ -180,7 +180,7 @@ class MainActivity:ComponentActivity(){
  }
  Text("Способ подключения",fontSize=14.sp,color=AmenMuted,fontWeight=FontWeight.SemiBold)
  LinkTile("Личный аккаунт без API","Telegram Web · экспериментальный автоответчик"){nav("Telegram Web без API")}
- Tile("Автоответы от личного аккаунта","Для автоматического выбора групп и топиков необходим официальный TDLib и API-данные приложения.")
+ Tile("Автоответы от личного аккаунта","TDLib — официальный транспорт для фоновой работы и полного каталога. Web-режим работает только в явно выбранном открытом чате.")
  LinkTile("Войти по номеру телефона","Личный аккаунт · код Telegram и пароль 2FA"){loginPreference="phone";nav("Вход по телефону")}
  LinkTile("Войти через QR-код","Личный аккаунт · сканирование с другого устройства"){loginPreference="qr";nav("Вход через QR-код")}
  LinkTile("Подключение бота","BotFather · обычный бот в группах или Telegram Business в личке"){nav("Telegram Business")}
@@ -297,7 +297,7 @@ class MainActivity:ComponentActivity(){
  Action("Сохранить и продолжить",editable&&apiId.toIntOrNull()?.let{it>0}==true&&(hash.matches(Regex("[a-fA-F0-9]{32}"))||(hash.isBlank()&&savedHash&&apiId==s.get("td_api_id")))){
   try{if(hash.isNotBlank())s.saveSecret("td_api_hash",hash);s.put("td_api_id",apiId);hash="";revision++;nav(loginPage);status="API-данные сохранены"}catch(e:Exception){status="Ошибка сохранения"}
  }
- Text("API ID и API Hash обязательны для TDLib даже при QR-входе. Если Telegram не выдаёт API-данные, доступен ручной режим Telegram Web без API.",fontSize=12.sp,lineHeight=17.sp,color=AmenMuted)
+ Text("API ID и API Hash обязательны для TDLib даже при QR-входе. Если Telegram не выдаёт API-данные, доступен отдельный экспериментальный режим Telegram Web без API.",fontSize=12.sp,lineHeight=17.sp,color=AmenMuted)
  }
  "Вход по телефону","Вход через QR-код"->ScreenContent {
  val account by PersonalAccount.state.collectAsState()
