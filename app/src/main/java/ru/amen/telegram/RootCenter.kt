@@ -40,6 +40,26 @@ object RootCenter{
    finally{connection.disconnect()}
   }
  }
+ private data class CoreTicks(val total:Long,val idle:Long)
+ private fun coreTicks():Map<Int,CoreTicks> = runCatching{
+  File("/proc/stat").useLines{lines->lines.mapNotNull{line->
+   val parts=line.trim().split(Regex("\\s+"))
+   val id=parts.firstOrNull()?.removePrefix("cpu")?.toIntOrNull()?:return@mapNotNull null
+   if(!parts[0].startsWith("cpu")||id !in 0..255||parts.size<5)return@mapNotNull null
+   val ticks=parts.drop(1).take(8).map{it.toLongOrNull()?:return@mapNotNull null}
+   id to CoreTicks(ticks.sum(),ticks[3]+(ticks.getOrNull(4)?:0L))
+  }.toMap()}
+ }.getOrDefault(emptyMap())
+ fun coreReport(s:Store):String{
+  requireAccess(s)
+  val before=coreTicks();Thread.sleep(350);val after=coreTicks()
+  val rows=after.toSortedMap().mapNotNull{(id,end)->
+   val start=before[id]?:return@mapNotNull null
+   val total=end.total-start.total;val idle=end.idle-start.idle
+   if(total<=0||idle<0||idle>total)null else "CPU "+id+": "+((total-idle)*100/total)+"%"
+  }
+  return if(rows.isEmpty())"Прошивка не предоставляет статистику каждого ядра обычному процессу. Доступна общая нагрузка Amen в разделе ресурсов." else rows.joinToString("\n")+"\nСнимок общей нагрузки ядер, не только Amen."
+ }
  fun hashModel(context:Context,s:Store,name:String):String{
   requireAccess(s);require(ReplyModel.validName(name))
   val file=File(ModelFiles.directory(context),name);ModelFiles.validate(file,name)

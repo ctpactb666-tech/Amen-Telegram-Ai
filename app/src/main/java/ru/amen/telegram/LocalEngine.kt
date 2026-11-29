@@ -66,13 +66,16 @@ object LocalEngine {
   val store=Store(context)
   val plan=PerformanceSettings.plan(context,store,keep)
   val prior=RootRuntime.raisePriority(context,store)
-  RootWatchdog.inferenceSince=android.os.SystemClock.elapsedRealtime()
+  val started=android.os.SystemClock.elapsedRealtime()
+  RootWatchdog.inferenceSince=started
   try{
    val e=open(context,file)
-   if(e==null)return GgufEngine.generate(prompt,plan.threads,plan.outputTokens)
+   val remaining=(WatchdogPolicy.SLOW_MS-(android.os.SystemClock.elapsedRealtime()-started)).coerceAtMost(120000L)
+   check(remaining>=15000L){"Загрузка модели заняла слишком много времени; запрос отменён"}
+   if(e==null)return GgufEngine.generate(prompt,plan.threads,plan.outputTokens,remaining.toInt())
    val opts=LlmInferenceSession.LlmInferenceSessionOptions.builder().setTopK(20).setTemperature(0.35f).build()
    val session=LlmInferenceSession.createFromOptions(e,opts)
-   try{session.addQueryChunk(prompt);return session.generateResponse()}finally{session.close()}
+   try{session.addQueryChunk(prompt);val result=session.generateResponse();check(!WatchdogPolicy.overdue(started,android.os.SystemClock.elapsedRealtime())){"Модель ответила слишком поздно; результат отброшен"};return result}finally{session.close()}
   }catch(e:Exception){closeEngine();throw e}
   finally{try{schedule(if(loaded())PerformanceSettings.plan(context,store,keep).keepSeconds else 0)}finally{RootWatchdog.inferenceSince=0L;RootRuntime.restorePriority(prior)}}
  }

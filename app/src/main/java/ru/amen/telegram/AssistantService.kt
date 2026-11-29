@@ -44,6 +44,7 @@ class AssistantService:Service(){
  val monitor=ResourceMonitor(applicationContext)
  while(isActive&&running){
  runCatching{BotConsent(s).purgeExpired()}
+ runCatching{RootMaintenance.run(applicationContext,s)}
  if(s.flag("resource_history",false))runCatching{MetricsDb.get(applicationContext).sample(monitor.sample())}
  if(LocalEngine.isResident())LocalEngine.requestTrim(applicationContext)
  delay(60000)

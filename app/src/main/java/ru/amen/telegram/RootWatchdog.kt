@@ -33,9 +33,9 @@ object RootWatchdog{
   val modelSlow=WatchdogPolicy.shouldNotify(true,model,now,lastInferenceAlert)
   val pollSlow=WatchdogPolicy.shouldNotify(true,poll,now,lastPollingAlert)
   if(!modelSlow&&!pollSlow)return
-  if(modelSlow)lastInferenceAlert=model
+  if(modelSlow){lastInferenceAlert=model;LocalEngine.requestRelease()}
   if(pollSlow)lastPollingAlert=poll
-  val note=if(modelSlow)"Локальный ИИ отвечает дольше двух минут. Проверь модель." else "Получение событий длится дольше двух минут. Проверь сеть."
+  val note=if(modelSlow)"Локальный ИИ отвечает дольше двух минут. Модель будет выгружена после завершения операции." else "Получение событий длится дольше двух минут. Проверь сеть."
   s.log("Root PRO: "+note)
   val manager=context.getSystemService(NotificationManager::class.java)
   manager.createNotificationChannel(NotificationChannel("root_watchdog","Root PRO: диагностика",NotificationManager.IMPORTANCE_DEFAULT))

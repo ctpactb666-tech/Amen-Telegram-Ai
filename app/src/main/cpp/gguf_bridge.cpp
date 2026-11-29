@@ -6,6 +6,7 @@
 #include <mutex>
 #include <algorithm>
 #include <limits>
+#include <chrono>
 
 namespace {
 std::mutex guard;
@@ -43,9 +44,11 @@ extern "C" JNIEXPORT void JNICALL Java_ru_amen_telegram_GgufEngine_closeNative(J
  std::lock_guard<std::mutex> lock(guard);
  if(model){llama_model_free(model);model=nullptr;}
 }
-extern "C" JNIEXPORT jbyteArray JNICALL Java_ru_amen_telegram_GgufEngine_generateNative(JNIEnv* env,jobject,jbyteArray input,jint threads,jint limit){
+extern "C" JNIEXPORT jbyteArray JNICALL Java_ru_amen_telegram_GgufEngine_generateBoundedNative(JNIEnv* env,jobject,jbyteArray input,jint threads,jint limit,jint timeout_ms){
  std::lock_guard<std::mutex> lock(guard);
  try{
+  const auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(std::clamp(timeout_ms,15000,120000));
+  const auto expired=[&]{return std::chrono::steady_clock::now()>=deadline;};
   if(!model||llama_model_has_encoder(model))return nullptr;
   auto prompt=bytes(env,input);
   if(env->ExceptionCheck()||prompt.empty()||prompt.size()>64000)return nullptr;
@@ -64,12 +67,12 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_ru_amen_telegram_GgufEngine_generat
   if(need>=0||need< -1900)return nullptr;
   std::vector<llama_token> tokens(static_cast<size_t>(-need));
   int count=llama_tokenize(vocab,formatted.data(),n,tokens.data(),tokens.size(),true,true);
-  if(count<=0)return nullptr;
+  if(count<=0||expired())return nullptr;
   limit=std::clamp(limit,1,128);
   if(count+limit>2048)return nullptr;
   auto cp=llama_context_default_params();cp.n_ctx=2048;cp.n_batch=count;cp.n_threads=std::clamp(threads,1,4);cp.n_threads_batch=cp.n_threads;
   std::unique_ptr<llama_context,decltype(&llama_free)> ctx(llama_init_from_model(model,cp),llama_free);
-  if(!ctx)return nullptr;
+  if(!ctx||expired())return nullptr;
   std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(llama_sampler_chain_init(llama_sampler_chain_default_params()),llama_sampler_free);
   if(!sampler)return nullptr;
   llama_sampler_chain_add(sampler.get(),llama_sampler_init_greedy());
@@ -79,7 +82,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_ru_amen_telegram_GgufEngine_generat
   std::string out;
   llama_pos pos=count;
   for(int i=0;i<limit;++i){
-   if(llama_process(ctx.get(),LLAMA_PROCESS_TYPE_DECODE,batch.get())!=0)return nullptr;
+   if(expired()||llama_process(ctx.get(),LLAMA_PROCESS_TYPE_DECODE,batch.get())!=0||expired())return nullptr;
    auto token=llama_sampler_sample(sampler.get(),ctx.get(),-1);
    if(llama_vocab_is_eog(vocab,token))break;
    char piece[512];int length=llama_token_to_piece(vocab,token,piece,sizeof(piece),0,false);
@@ -87,6 +90,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_ru_amen_telegram_GgufEngine_generat
    out.append(piece,length);
    batch_set(batch.get(),&token,1,pos++);
   }
+  if(expired())return nullptr;
   auto result=env->NewByteArray(static_cast<jsize>(out.size()));
   if(result&&!out.empty())env->SetByteArrayRegion(result,0,out.size(),reinterpret_cast<const jbyte*>(out.data()));
   return result;
