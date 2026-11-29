@@ -44,7 +44,7 @@ class TelegramWebActivity:Activity(){
   window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
   s=Store(this);adapter=assets.open("amen_web_adapter.js").bufferedReader().use{it.readText().trim()}
   val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(Color.rgb(16,23,39))}
-  label=TextView(this).apply{setTextColor(Color.WHITE);setPadding(16,8,16,8);text="Telegram Web · войди и открой нужную группу или топик"}
+  label=TextView(this).apply{setTextColor(Color.WHITE);setPadding(16,8,16,8);text="Telegram Web · шаг 1: войди. Шаг 2: открой чат. Шаг 3: проверь чат."}
   ai=CheckBox(this).apply{setTextColor(Color.WHITE);text="Локальный ИИ: подтверждаю наличие разрешения Telegram и согласия участников на обработку их собственных вопросов"}
   modelLabel=TextView(this).apply{setTextColor(Color.rgb(160,211,244));setPadding(16,0,16,4)}
   inspect=Button(this).apply{text="Проверить чат"}
@@ -150,7 +150,7 @@ class TelegramWebActivity:Activity(){
     delay(350)
     val found=snapshot()
     if(found!=null)s.put("web_verified_at",System.currentTimeMillis().toString())
-    label.text=if(found==null)"Чат не распознан. Открой группу или топик из списка, архива или поиска Telegram." else "Выбран: "+found.title+" · "+(if(found.target.topic.isBlank())"чат" else "топик "+found.target.topic)+" · готов к запуску"
+    label.text=if(found==null)"Вход или чат не подтверждён. Войди в Telegram и открой группу или топик." else "Telegram Web: чат подтверждён · "+found.title+" · "+(if(found.target.topic.isBlank())"чат" else "топик "+found.target.topic)+" · готов к запуску"
    }finally{if(active&&job==null){inspect.isEnabled=true;arm.isEnabled=true}}
   }
  }
