@@ -10,6 +10,13 @@ class WebReplyPolicyTest {
   assertFalse(WebReplyPolicy.eligible(t,t,12,11,99000,100000,102000))
   assertFalse(WebReplyPolicy.eligible(t,t,12,11,101000,100000,132000))
  }
+ @Test fun rotationRequiresDistinctExplicitTargets(){
+  assertTrue(WebReplyPolicy.rotationAllowed(listOf(t,t.copy(topic="6",route="#-123_6"))))
+  assertFalse(WebReplyPolicy.rotationAllowed(listOf(t,t)))
+  assertFalse(WebReplyPolicy.rotationAllowed(listOf(t)))
+  assertFalse(WebReplyPolicy.rotationAllowed(listOf(t,t.copy(topic="6"))))
+  assertFalse(WebReplyPolicy.rotationAllowed(listOf(t,t.copy(topic="6",route="#-123_6"),t.copy(topic="7",route="#-123_7"),t.copy(topic="8",route="#-123_8"))))
+ }
  @Test fun localInferenceHasBoundedTime(){assertEquals(120000L,WebReplyPolicy.MAX_RESPONSE_AGE_MS)}
  @Test fun consentIsExplicit(){
   assertNull(WebReplyPolicy.query("Привет"))

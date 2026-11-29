@@ -22,6 +22,7 @@ class TelegramWebActivity:Activity(){
  private lateinit var label:TextView
  private lateinit var arm:Button
  private lateinit var stop:Button
+ private lateinit var rotate:Button
  private lateinit var ai:CheckBox
  private lateinit var inspect:Button
  private lateinit var capture:Button
@@ -60,6 +61,7 @@ class TelegramWebActivity:Activity(){
   val toolsRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;addView(inspect,LinearLayout.LayoutParams(0,-2,1f));addView(capture,LinearLayout.LayoutParams(0,-2,1f))}
   arm=Button(this).apply{text="Запустить автоответы"}
   stop=Button(this).apply{text="Стоп";isEnabled=false}
+  rotate=Button(this).apply{text="Несколько чатов"}
   favorites=Button(this).apply{text="Выбранные (0)"}
   pin=Button(this).apply{text="+ Чат / топик"}
   val chatRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;addView(favorites,LinearLayout.LayoutParams(0,-2,1f));addView(pin,LinearLayout.LayoutParams(0,-2,1f))}
@@ -87,13 +89,14 @@ class TelegramWebActivity:Activity(){
   top.addView(back,LinearLayout.LayoutParams(0,-2,1f));top.addView(more,LinearLayout.LayoutParams(0,-2,2f))
   details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;visibility=android.view.View.GONE}
   val modelRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;addView(modelLabel,LinearLayout.LayoutParams(0,-2,1f));addView(modelButton)}
-  details.addView(modelRow);details.addView(ai);details.addView(toolsRow);details.addView(chatRow)
+  details.addView(modelRow);details.addView(ai);details.addView(toolsRow);details.addView(chatRow);details.addView(rotate)
   more.setOnClickListener{expanded=!expanded;details.visibility=if(expanded)android.view.View.VISIBLE else android.view.View.GONE;more.text=if(expanded)"Скрыть настройки ▴" else "Настройки ▾"}
   val settingsScroll=ScrollView(this).apply{isFillViewport=false;addView(details);visibility=android.view.View.VISIBLE}
   box.addView(top);box.addView(connectionLabel);box.addView(label);box.addView(row);box.addView(settingsScroll,LinearLayout.LayoutParams(-1,-2));box.addView(web,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
   setContentView(box)
   arm.setOnClickListener{start()}
   stop.setOnClickListener{halt("Остановлено")}
+  rotate.setOnClickListener{chooseRotation()}
   inspect.setOnClickListener{inspectChat()}
   capture.setOnClickListener{toggleCapture()}
   pin.setOnClickListener{pinChat()}
@@ -106,6 +109,7 @@ class TelegramWebActivity:Activity(){
   favorites.text="Выбранные ("+selectedChats.size+")"
   favorites.isEnabled=job==null&&inspectJob?.isActive!=true
   pin.isEnabled=job==null&&inspectJob?.isActive!=true
+  rotate.isEnabled=job==null&&inspectJob?.isActive!=true
  }
  private fun pinChat(){
   if(job!=null||inspectJob?.isActive==true||!active)return
@@ -228,34 +232,73 @@ class TelegramWebActivity:Activity(){
    Snapshot(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"))
   }.getOrNull()
  }
- private fun start(){
+ private fun chooseRotation(){
+  if(!active||job!=null||inspectJob?.isActive==true)return
+  val items=selectedChats.entries.map{Destination(it.key,it.value)}
+  if(items.size<2){label.text="Добавь минимум два чата через «+ Чат / топик»";return}
+  val checked=BooleanArray(items.size)
+  AlertDialog.Builder(this).setTitle("Чаты для поочерёдной работы (2–3)")
+   .setMultiChoiceItems(items.map{it.title+if(it.target.topic.isBlank())"" else " · топик "+it.target.topic}.toTypedArray(),checked){_,i,on->checked[i]=on}
+   .setNegativeButton("Отмена",null).setPositiveButton("Продолжить"){_,_->
+    val chosen=items.filterIndexed{i,_->checked[i]}
+    if(!WebReplyPolicy.rotationAllowed(chosen.map{it.target})){label.text="Выбери 2 или 3 разных чата / топика";return@setPositiveButton}
+    AlertDialog.Builder(this).setTitle("Запустить поочерёдную проверку?")
+     .setMessage("Amen будет видимо переключать выбранные чаты, что может отмечать сообщения прочитанными. Только новые явные команды; возможны пропуски. Не вводи сообщения во время работы. Подтверди разрешение Telegram и согласие участников на обработку их вопросов. Открытым должен быть один из выбранных чатов.")
+     .setNegativeButton("Отмена",null).setPositiveButton("Подтверждаю"){_,_->if(active)start(chosen)}.show()
+   }.show()
+ }
+ private suspend fun switchTo(from:Snapshot,to:Destination):Snapshot{
+  val result=eval("("+adapter+").navigate("+from.expected().toString()+","+JSONObject.quote(to.target.route)+")")
+  if(runCatching{JSONTokener(result).nextValue() as? String}.getOrNull()!="navigation-requested")error("Переключение остановлено: проверь черновик, окно или адресата")
+  repeat(20){
+   delay(350)
+   val found=withTimeoutOrNull(2000){snapshot()}
+   if(found!=null&&found.target==to.target&&found.title==to.title)return found
+  }
+  error("Не удалось подтвердить выбранный чат: "+to.title)
+ }
+ private fun start(rotation:List<Destination> = emptyList()){
   if(job!=null||inspectJob?.isActive==true||!active)return
   if(AssistantService.running){label.text="Останови другую службу Amen перед запуском Web";return}
   val epoch=++generation;val useAi=ai.isChecked;val replyModel=ReplyModel.webDefault(s)
   if(useAi&&!localReady()){refreshModel();label.text="Сначала выбери установленную локальную модель";return}
-  arm.isEnabled=false;stop.isEnabled=true;ai.isEnabled=false;modelButton.isEnabled=false;inspect.isEnabled=false;pin.isEnabled=false;favorites.isEnabled=false
+  arm.isEnabled=false;stop.isEnabled=true;ai.isEnabled=false;modelButton.isEnabled=false;inspect.isEnabled=false;pin.isEnabled=false;favorites.isEnabled=false;rotate.isEnabled=false
   label.text="Проверка открытого чата…"
   // Focus the official client before checking visible, active DOM.
   web.requestFocus()
   job=scope.launch{
    try{
     delay(350)
-    val first=snapshot()?:error("Не удалось однозначно определить чат/топик. Открой его в Telegram Web.")
+    var first=snapshot()?:error("Не удалось однозначно определить чат/топик. Открой его в Telegram Web.")
+    if(rotation.isNotEmpty()&&rotation.none{it.target==first.target&&it.title==first.title})error("Открой один из выбранных чатов и повтори запуск")
     s.put("web_verified_at",System.currentTimeMillis().toString());s.put("web_last_check","verified")
     connectionLabel.text="Telegram Web · чат подтверждён: "+first.title
     if(first.target in selectedChats||selectedChats.size<50)selectedChats[first.target]=first.title
     favorites.text="Выбранные ("+selectedChats.size+")"
     val armedAt=System.currentTimeMillis()
     var last=first.mid;var sentAt=0L
+    val baselines=mutableMapOf(first.target to first.mid)
+    var switchedAt=android.os.SystemClock.elapsedRealtime()
     label.text="Автоответчик: "+first.title+" · "+(if(first.target.topic.isBlank())"чат" else "топик "+first.target.topic)
     while(isActive&&active&&epoch==generation){
      delay(2200)
      if(AssistantService.running)error("Останови другую службу Amen перед Web-режимом")
-     val next=snapshot(first,last,armedAt,useAi)?:error("Web-интерфейс изменился или чат закрыт")
+     if(rotation.isNotEmpty()&&android.os.SystemClock.elapsedRealtime()-switchedAt>=6500L){
+      val index=rotation.indexOfFirst{it.target==first.target}
+      check(index>=0)
+      val nextTarget=rotation[(index+1)%rotation.size]
+      baselines[first.target]=last
+      first=switchTo(first,nextTarget)
+      last=baselines[first.target]?:first.mid
+      switchedAt=android.os.SystemClock.elapsedRealtime()
+      connectionLabel.text="Telegram Web · "+first.title
+      label.text="Чат "+(rotation.indexOfFirst{it.target==first.target}+1)+"/"+rotation.size+" · "+first.title
+     }
+     val next=withTimeoutOrNull(3000){snapshot(first,last,armedAt,useAi)}?:error("Web-интерфейс изменился или чат закрыт")
      if(next.target!=first.target||next.title!=first.title)error("Выбран другой чат или топик. Запусти снова.")
      val now=System.currentTimeMillis()
      if(!WebReplyPolicy.eligible(first.target,next.target,next.mid,last,next.stamp,armedAt,now))continue
-     last=next.mid
+     last=next.mid;baselines[first.target]=last
      if(next.command.isBlank()||now-sentAt<15000L||!ActivityGate.allowed(s))continue
      val answer=if(next.command==LocalReplyProtocol.HELP){if(useAi)WebReplyPolicy.NOTICE else "Это автоматический помощник Amen AI. Сейчас включены только служебные ответы, локальный ИИ отключён."} else {
       val query=WebReplyPolicy.query(next.command)?:continue

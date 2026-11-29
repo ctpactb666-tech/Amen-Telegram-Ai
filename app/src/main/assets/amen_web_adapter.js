@@ -70,5 +70,15 @@ function send(expected,answer){
  if(!button||button.disabled||button.getAttribute('aria-disabled')==='true'||Array.from(document.querySelectorAll('.popup,.modal,.btn-send-stars-badge')).some(visible))return 'draft-only';
  button.click();return 'submitted';
 }
-return {snapshot,send,inspect};
+function navigate(expected,nextRoute){
+ const d=destination();
+ if(!d||d.target.peer!==expected.peer||d.target.topic!==expected.topic||d.target.route!==expected.route||d.target.title!==expected.title)return 'target-changed';
+ if(typeof nextRoute!=='string'||nextRoute[0]!=='#'||nextRoute.length<2||nextRoute.length>256)return 'invalid-route';
+ if(d.input.textContent.trim()||d.input.querySelector('img,video,svg,[data-document-id]'))return 'draft-exists';
+ if(d.chat.querySelector('.btn-send.has-ai-send-style,.btn-send.edit,.btn-send.forward,.btn-send.schedule,.btn-send.is-applying-ai-send-style'))return 'unsafe-composer';
+ if(Array.from(document.querySelectorAll('.popup,.modal,.btn-send-stars-badge')).some(visible))return 'confirmation-required';
+ location.hash=nextRoute;
+ return 'navigation-requested';
+}
+return {snapshot,send,inspect,navigate};
 })()
