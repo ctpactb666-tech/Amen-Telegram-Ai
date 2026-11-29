@@ -33,6 +33,8 @@ def tx_hash(value):
 
 def matches(tx, invoice, requested_hash, now):
     """Fail closed on missing or ambiguous provider fields. No client-provided amount/recipient."""
+    if raw_address(WALLET) is None:
+        return False
     try:
         msg = tx["in_msg"]
         decoded = msg["message_content"]["decoded"]

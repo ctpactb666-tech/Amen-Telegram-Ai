@@ -1163,9 +1163,22 @@ class MainActivity:ComponentActivity(){
  val pro=remember{RootPro(s)}
  val configured=RootPro.configured()
  var entitlement by remember{mutableStateOf("unknown")}
+ var pollingNote by remember{mutableStateOf("")}
  var tx by remember{mutableStateOf("")}
+ var manual by remember{mutableStateOf(false)}
  var ownerCode by remember{mutableStateOf("")}
  val active=entitlement in listOf("paid","owner")
+ LaunchedEffect(configured){
+  if(configured)while(isActive){
+   try{
+    val value=withContext(Dispatchers.IO){pro.status()}
+    entitlement=value
+    if(value=="none")withContext(Dispatchers.IO){pro.currentInvoice()}
+    pollingNote=if(value=="none")"Сервер проверяет входящие платежи автоматически" else "Лицензия подтверждена сервером"
+   }catch(e:CancellationException){throw e}catch(e:Exception){pollingNote="Нет связи с сервером. Повторная проверка автоматически.";entitlement="unknown"}
+   revision++;delay(15000)
+  }
+ }
  Tile("Лицензия",when(entitlement){"paid"->"Активна · бессрочно";"owner"->"Владелец · бесплатно";"none"->"Не активирована";else->"Не проверена"})
  Tile("Что доступно после активации в этой версии","Проверка root-разрешения через su, UID 0, нагрузка CPU и сведения об оперативной памяти. Обычный режим не требует root.")
  Tile("В разработке","Автозапуск ассистента, восстановление службы, приоритет вычислений и работа при выключенном экране. Эти функции пока не включены.")
@@ -1173,14 +1186,23 @@ class MainActivity:ComponentActivity(){
  if(!configured)Tile("Покупки недоступны","Сервер лицензий не подключён. Не отправляй деньги до открытия продаж.")
  Action("Проверить лицензию",configured&&!busy){work{val value=pro.status();withContext(Dispatchers.Main){entitlement=value};if(value=="none")"Лицензия отсутствует" else "Лицензия подтверждена"}}
  if(configured&&!active){
-  Tile("Оплата","10 GRAM в сети TON, один раз. Сначала получи уникальный счёт. Не отправляй платёж без комментария.")
+  Tile("Оплата","10 GRAM в сети TON, один раз. Получи счёт и подтверди перевод в кошельке. Активация после проверки платежа автоматическая.")
+  if(pollingNote.isNotBlank())Tile("Проверка оплаты",pollingNote)
   Action("Получить счёт",!busy){work{pro.invoice();"Счёт получен"}}
   val invoice=s.get("root_invoice")
-  if(invoice.isNotBlank()){
+  val expires=s.get("root_invoice_expires").toLongOrNull()?:0L
+  if(invoice.isNotBlank()&&expires>System.currentTimeMillis()/1000){
    Tile("Комментарий к переводу",invoice)
    Tile("Получатель",RootPro.WALLET)
+   Action("Оплатить 10 GRAM в кошельке",!busy){runCatching{
+    startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(pro.paymentUri())))
+   }.onFailure{status="Не удалось открыть кошелёк. Используй указанные адрес, сумму и комментарий."}}
+   Text("После подтверждения перевода вернись сюда. Не оплачивай один счёт повторно.",fontSize=12.sp,color=AmenMuted)
+   TextButton(onClick={manual=!manual}){Text(if(manual)"Скрыть ручную проверку" else "Платёж не найден? Ручная проверка")}
+   if(manual){
    OutlinedTextField(tx,{tx=it.take(100)},label={Text("Хеш транзакции")},singleLine=true,modifier=Modifier.fillMaxWidth())
    Action("Проверить оплату",!busy&&tx.length>=40){val hash=tx;work{val value=pro.verify(hash);withContext(Dispatchers.Main){entitlement=value};if(value in listOf("paid","owner"))"Лицензия активирована" else "Оплата не подтверждена"}}
+   }
   }
   Text("Бесплатная активация владельца",fontWeight=FontWeight.Bold)
   OutlinedTextField(ownerCode,{ownerCode=it.take(128)},label={Text("Одноразовый код владельца")},singleLine=true,visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())

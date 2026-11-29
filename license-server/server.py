@@ -1,5 +1,6 @@
 """Standalone Android checkout only. No Telegram bot checkout or wallet keys."""
-import os, time, sqlite3, secrets, hashlib, re, base64, hmac
+import os, time, sqlite3, secrets, hashlib, re, base64, hmac, asyncio, logging
+from contextlib import asynccontextmanager
 from contextlib import contextmanager
 from pathlib import Path
 import httpx
@@ -16,7 +17,17 @@ if not isinstance(key, rsa.RSAPrivateKey) or key.key_size < 2048:
 OWNER_HASH = os.environ.get("AMEN_OWNER_CODE_SHA256", "")
 if OWNER_HASH and not re.fullmatch(r"[a-f0-9]{64}", OWNER_HASH):
     raise RuntimeError("Invalid owner code hash")
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+log = logging.getLogger("amen.payments")
+@asynccontextmanager
+async def lifespan(app):
+    worker = asyncio.create_task(payment_worker())
+    try:
+        yield
+    finally:
+        worker.cancel()
+        try: await worker
+        except asyncio.CancelledError: pass
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 def sha(s): return hashlib.sha256(s.encode()).hexdigest()
 @contextmanager
 def db():
@@ -36,6 +47,61 @@ def auth(value):
     if not value or not re.fullmatch(r"Bearer [a-f0-9]{64}", value):
         raise HTTPException(401, "Invalid install credential")
     return sha(value[7:])
+def credit(invoice, tx, now):
+    requested = tx_hash(tx.get("hash"))
+    if not requested or not matches(tx, invoice, requested, now):
+        return False
+    try:
+        with db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if c.execute("SELECT 1 FROM licenses WHERE install=?", (invoice["install"],)).fetchone():
+                return False
+            c.execute("INSERT INTO licenses VALUES(?,?,?,?)",(invoice["install"],"paid",requested,now))
+        return True
+    except sqlite3.IntegrityError:
+        return False
+
+def scan_payments():
+    now = int(time.time())
+    # Include invoices paid before expiration even if the indexer was unavailable.
+    # Automatic recovery window: seven days after expiry. Older payments use manual review.
+    with db() as c:
+        pending = {row["id"]:dict(row) for row in c.execute(
+            "SELECT i.* FROM invoices i LEFT JOIN licenses l ON i.install=l.install WHERE l.install IS NULL AND i.expires>=?",
+            (now-7*86400,))}
+    if not pending: return
+    headers = {}
+    if os.environ.get("TONCENTER_API_KEY"): headers["X-API-Key"] = os.environ["TONCENTER_API_KEY"]
+    params = {"account":WALLET,"start_utime":min(i["created"] for i in pending.values()),"end_utime":now-60,"sort":"asc","limit":1000}
+    if params["start_utime"]>params["end_utime"]: return
+    last_lt = -1
+    with httpx.Client(timeout=15,headers=headers) as client:
+        for page in range(20):
+            if last_lt>=0: params["start_lt"]=str(last_lt+1)
+            res=client.get("https://toncenter.com/api/v3/transactions",params=params)
+            res.raise_for_status()
+            txs=res.json()["transactions"]
+            if not isinstance(txs,list): raise ValueError("Invalid index response")
+            for tx in txs:
+                lt=int(tx["lt"])
+                if lt<=last_lt: raise ValueError("Non-monotonic transaction order")
+                last_lt=lt
+                comment=((tx.get("in_msg") or {}).get("message_content") or {}).get("decoded") or {}
+                if not isinstance(comment,dict): continue
+                invoice=pending.get(comment.get("comment")) if isinstance(comment.get("comment"),str) else None
+                if invoice and credit(invoice,tx,now): pending.pop(invoice["id"],None)
+            if len(txs)<1000 or not pending: return
+            time.sleep(1.1)
+        log.warning("Payment scan reached page limit; operator review required")
+
+async def payment_worker():
+    while True:
+        try:
+            await asyncio.to_thread(scan_payments)
+        except Exception as exc:
+            log.warning("Payment scan unavailable: %s", type(exc).__name__)
+        await asyncio.sleep(20)
+
 class Challenge(BaseModel):
     nonce: str = Field(pattern=r"^[a-f0-9]{64}$")
 class Claim(BaseModel):
@@ -65,6 +131,14 @@ def invoice(authorization: str = Header(default="")):
             c.execute("INSERT INTO invoices VALUES(?,?,?,?)",(id,install,now,now+86400))
             row = c.execute("SELECT * FROM invoices WHERE id=?",(id,)).fetchone()
     return {"invoice":row["id"],"wallet":WALLET,"amount_nano":PRICE,"expires":row["expires"]}
+@app.post("/v1/current_invoice")
+def current_invoice(authorization: str = Header(default="")):
+    install = auth(authorization)
+    with db() as c:
+        row = c.execute("SELECT * FROM invoices WHERE install=? AND expires>? ORDER BY created DESC LIMIT 1",(install,int(time.time()))).fetchone()
+    if not row: return {"invoice":None}
+    return {"invoice":row["id"],"wallet":WALLET,"amount_nano":PRICE,"expires":row["expires"]}
+
 @app.post("/v1/verify")
 def verify(body: Verify, authorization: str = Header(default="")):
     install = auth(authorization); requested = tx_hash(body.tx)
@@ -85,12 +159,9 @@ def verify(body: Verify, authorization: str = Header(default="")):
         raise HTTPException(503,"Blockchain verification unavailable")
     if not isinstance(transactions,list) or len(transactions)!=1 or not matches(transactions[0],invoice,requested,int(time.time())):
         raise HTTPException(409,"No matching confirmed payment; check comment, amount and transaction hash")
-    try:
+    if not credit(invoice, transactions[0], int(time.time())):
         with db() as c:
-            c.execute("BEGIN IMMEDIATE")
             if c.execute("SELECT 1 FROM licenses WHERE install=?",(install,)).fetchone(): return {"result":"already_licensed"}
-            c.execute("INSERT INTO licenses VALUES(?,?,?,?)",(install,"paid",requested,int(time.time())))
-    except sqlite3.IntegrityError:
         raise HTTPException(409,"Transaction already used")
     return {"result":"confirmed"}
 @app.post("/v1/owner")

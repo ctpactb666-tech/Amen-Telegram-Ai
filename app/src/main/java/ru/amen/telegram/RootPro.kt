@@ -55,7 +55,20 @@ class RootPro(private val s:Store){
   val o=request("/v1/invoice",JSONObject(),credential())
   val id=o.getString("invoice")
   check(o.getString("wallet")==WALLET&&o.getLong("amount_nano")==PRICE&&id.matches(Regex("AMEN-[a-f0-9]{32}"))&&o.getLong("expires")>System.currentTimeMillis()/1000){"Некорректный счёт"}
-  s.putDurable("root_invoice",id);return id
+  s.putDurable("root_invoice",id);s.putDurable("root_invoice_expires",o.getLong("expires").toString());return id
+ }
+ fun currentInvoice():String{
+  val o=request("/v1/current_invoice",JSONObject(),credential())
+  if(o.isNull("invoice")){s.putDurable("root_invoice","");s.putDurable("root_invoice_expires","0");return ""}
+  val id=o.getString("invoice")
+  check(o.getString("wallet")==WALLET&&o.getLong("amount_nano")==PRICE&&id.matches(Regex("AMEN-[a-f0-9]{32}"))&&o.getLong("expires")>System.currentTimeMillis()/1000){"Некорректный счёт"}
+  s.putDurable("root_invoice",id);s.putDurable("root_invoice_expires",o.getLong("expires").toString());return id
+ }
+ fun paymentUri():String{
+  val id=s.get("root_invoice")
+  val expiry=s.get("root_invoice_expires").toLongOrNull()?:0
+  require(configured()&&id.matches(Regex("AMEN-[a-f0-9]{32}"))&&expiry>System.currentTimeMillis()/1000){"Счёт истёк. Получи новый."}
+  return "ton://transfer/"+WALLET+"?amount="+PRICE+"&text="+id+"&exp="+expiry
  }
  fun verify(tx:String):String{
   require(tx.length in 40..100){"Введи хеш транзакции"}
