@@ -2,7 +2,7 @@ import base64
 import binascii
 import re
 
-WALLET = "UQCBgahGCxxgRTzqfjeUwyTjwmmh_KvCUxkdPMIdFWRP7RC9"
+WALLET = "UQDfPEJUhKiUbAcbsuy-PpHwZgDRbd-3CEhW6JOC8cCQX5DV"
 PRICE = 10_000_000_000
 
 def raw_address(value):
