@@ -8,7 +8,7 @@ import org.json.JSONArray
 data class PersonalPeer(val id:Long,val label:String,val kind:String,val forum:Boolean?=null,val userId:Long=0,val photoId:Int=0)
 data class PersonalTopic(val chat:Long,val id:Long,val label:String,val closed:Boolean,val hidden:Boolean)
 data class PersonalLists(val owner:Long=0,val contacts:List<PersonalPeer> = emptyList(),val chats:List<PersonalPeer> = emptyList(),
- val topics:List<PersonalTopic> = emptyList(),val note:String="",val mainDone:Boolean=false,val archiveDone:Boolean=false)
+ val topics:List<PersonalTopic> = emptyList(),val note:String="",val mainDone:Boolean=false,val archiveDone:Boolean=false,val loadingTopics:Set<Long> = emptySet(),val loadedTopics:Set<Long> = emptySet())
 object PersonalPermissions{
  private fun key(owner:Long,kind:String,id:Long,topic:Long=0)="personal_allow_${owner}_${kind}_${id}_${topic}"
  fun enabled(s:Store,owner:Long,kind:String,id:Long,topic:Long=0)=owner>0&&id!=0L&&s.flag(key(owner,kind,id,topic))
@@ -49,7 +49,7 @@ object PersonalDirectory{
  private var note=""
  private fun publish(){
   mutable.value=PersonalLists(owner,contactIds.mapNotNull{users[it]}.filter{it.id!=owner}.sortedBy{it.label.lowercase()},
-   chats.values.filter{it.userId!=owner}.sortedBy{it.label.lowercase()},topicMap.values.sortedWith(compareBy({it.chat},{it.id})),note,mainDone,archiveDone)
+   chats.values.filter{it.userId!=owner}.sortedBy{it.label.lowercase()},topicMap.values.sortedWith(compareBy({it.chat},{it.id})),note,mainDone,archiveDone,topicBusy.toSet(),topicDone.toSet())
  }
  @Synchronized fun reset(){owner=0;ownerNames=emptySet();chats.clear();users.clear();supergroups.clear();chatSuper.clear();chatBasic.clear();basicMember.clear();excludedSuper.clear();pendingChat.clear();candidates.clear();senders.clear();contactIds.clear();topicMap.clear();cursors.clear();topicBusy.clear();topicDone.clear();loading.clear();pendingUsers.clear();userBusy=false;mainDone=false;archiveDone=false;note="";publish()}
  @Synchronized fun bind(id:Long,names:Set<String> = emptySet()){if(id<=0)return;if(owner!=0L&&owner!=id)reset();owner=id;ownerNames=names;publish()}
@@ -124,7 +124,7 @@ object PersonalDirectory{
  }
  @Synchronized fun event(e:JSONObject,send:(JSONObject)->Unit){
   val type=e.optString("@type");val tag=e.optString("@extra")
-  if(!tag.startsWith("directory:")&&type !in setOf("updateNewChat","updateChatMessageSender","updateChatPhoto","updateChatTitle","updateSupergroup","updateBasicGroup","updateChatAddedToList","updateChatPosition","updateUser","updateForumTopic"))return
+  if(!tag.startsWith("directory:")&&type !in setOf("updateNewChat","updateChatMessageSender","updateChatPhoto","updateChatTitle","updateSupergroup","updateBasicGroup","updateChatAddedToList","updateChatPosition","updateUser","updateForumTopic","updateForumTopicInfo","updateForumTopicDeleted"))return
   // Only metadata is projected; message content and last_message are never stored.
   when(type){
    "updateNewChat"->e.optJSONObject("chat")?.let{addChat(it,send)}
@@ -135,7 +135,8 @@ object PersonalDirectory{
    "updateChatTitle"->{val id=e.optLong("chat_id");chats[id]?.let{chats[id]=it.copy(label=e.optString("title"))};candidates[id]?.let{candidates[id]=it.copy(label=e.optString("title"))}}
    "updateSupergroup"->e.optJSONObject("supergroup")?.let{addSuper(it)}
    "updateUser"->e.optJSONObject("user")?.let{addUser(it)}
-   "updateForumTopic"->{val info=e.optJSONObject("info")?:e.optJSONObject("forum_topic_info");if(info!=null)addTopic(info,e.optLong("chat_id"))}
+   "updateForumTopic","updateForumTopicInfo"->{val info=e.optJSONObject("info")?:e.optJSONObject("forum_topic_info");if(info!=null)addTopic(info,e.optLong("chat_id"))}
+   "updateForumTopicDeleted"->{topicMap.remove(e.optLong("chat_id") to e.optLong("forum_topic_id"))}
   }
   if(tag.startsWith("directory:")){
    val action=tag.removePrefix("directory:")
@@ -163,7 +164,8 @@ object PersonalDirectory{
       val old=cursors[id]?:Cursor()
       val next=Cursor(e.optInt("next_offset_date"),e.optLong("next_offset_message_id"),e.optLong("next_offset_forum_topic_id"))
       if(topics.length()==0||next==old||next==Cursor())topicDone.add(id) else cursors[id]=next
-      note=if(id in topicDone)"Все доступные топики получены" else "Порция топиков получена; можно загрузить ещё"
+      note=if(id in topicDone)"Все доступные топики получены" else "Загрузка следующей страницы топиков"
+      if(id !in topicDone)this.topics(id,false,send)
      }else note="Не удалось получить топики; проверь версию TDLib"
     }
    }
