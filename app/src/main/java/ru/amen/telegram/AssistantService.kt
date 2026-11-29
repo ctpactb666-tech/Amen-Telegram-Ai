@@ -71,7 +71,7 @@ class AssistantService:Service(){
  }
  val directory=ChatDirectory(s,token)
  val membership=u.optJSONObject("my_chat_member")
- if(membership!=null){val ch=membership.optJSONObject("chat")?:return;val kind=ch.optString("type");if(kind=="group"||kind=="supergroup"){val entry=KnownChat(ch.getLong("id"),ch.optString("title"),true,ch.optBoolean("is_forum"));directory.remember(entry);val state=membership.optJSONObject("new_chat_member")?.optString("status");if(state=="left"||state=="kicked")directory.set(entry,false)};return}
+ if(membership!=null){val ch=membership.optJSONObject("chat")?:return;val kind=ch.optString("type");if(kind=="group"||kind=="supergroup"){val entry=KnownChat(ch.getLong("id"),ch.optString("title"),true,ch.optBoolean("is_forum"));val member=membership.optJSONObject("new_chat_member");val state=member?.optString("status");if(state=="left"||state=="kicked"||(state=="restricted"&&member?.optBoolean("is_member")!=true))directory.removeGroup(entry.id) else if(state in setOf("member","administrator","creator","restricted"))directory.remember(entry)};return}
  val ordinary=u.optJSONObject("message")
  if(ordinary!=null){handleGroup(token,directory,ordinary,metadataOnly);return}
  val m=u.optJSONObject("business_message")?:return
@@ -118,6 +118,9 @@ class AssistantService:Service(){
  val chat=m.optJSONObject("chat")?:return
  if(chat.optString("type") !in listOf("group","supergroup"))return
  val id=chat.getLong("id");val forum=chat.optBoolean("is_forum")
+ val migratedTo=m.optLong("migrate_to_chat_id");val migratedFrom=m.optLong("migrate_from_chat_id")
+ if(migratedTo!=0L){directory.removeGroup(id);return}
+ if(migratedFrom!=0L)directory.removeGroup(migratedFrom)
  val topic=if(forum)m.optLong("message_thread_id",1L).coerceAtLeast(1L) else 0L
  val entry=KnownChat(id,chat.optString("title",id.toString()),true,forum)
  directory.remember(entry)
@@ -141,7 +144,7 @@ class AssistantService:Service(){
  s.putDurable(k,now.toString());if(!allowed())return;Api.telegram(token,"sendMessage",data)
  s.log("Приветствие обычного бота: группа "+id+", топик "+topic)
  }
- override fun onDestroy(){running=false;personalRunning=false;runEpoch++;PersonalMemory.sessions.clear();scope.cancel();super.onDestroy()}
+ override fun onDestroy(){running=false;personalRunning=false;botDiscoveryOnly=false;runEpoch++;PersonalMemory.sessions.clear();scope.cancel();super.onDestroy()}
  companion object{@Volatile var botStatus="Ожидает подключения";private set
  @Volatile var businessStatus="";private set
  @Volatile var botDiscoveryOnly=false;private set
