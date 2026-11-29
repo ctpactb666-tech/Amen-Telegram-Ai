@@ -179,6 +179,8 @@ class MainActivity:ComponentActivity(){
  }}
  }
  Text("Способ подключения",fontSize=14.sp,color=AmenMuted,fontWeight=FontWeight.SemiBold)
+ LinkTile("Личный аккаунт без API","Telegram Web · ручная работа от своего имени"){nav("Telegram Web без API")}
+ Tile("Автоответы от личного аккаунта","Для автоматического выбора групп и топиков необходим официальный TDLib и API-данные приложения.")
  LinkTile("Войти по номеру телефона","Личный аккаунт · код Telegram и пароль 2FA"){loginPreference="phone";nav("Вход по телефону")}
  LinkTile("Войти через QR-код","Личный аккаунт · сканирование с другого устройства"){loginPreference="qr";nav("Вход через QR-код")}
  LinkTile("Подключение бота","BotFather · обычный бот в группах или Telegram Business в личке"){nav("Telegram Business")}
@@ -187,6 +189,15 @@ class MainActivity:ComponentActivity(){
  var security by rememberSaveable{mutableStateOf(false)}
  TextButton(onClick={security=!security},modifier=Modifier.fillMaxWidth()){Text(if(security)"Скрыть безопасность" else "Безопасность подключения");Icon(if(security)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
  if(security)Tile("Безопасность","API-ключи зашифрованы Android Keystore. Личная сессия сохраняется на устройстве. Для входа нужны собственные API ID и API Hash.")
+ }
+ "Telegram Web без API"->ScreenContent {
+ AmenSection("Личный аккаунт без API","Официальный Telegram Web · ручной режим")
+ Tile("Авторизация","В браузере Telegram Web выбери вход по номеру телефона или QR-коду. QR сканируется с другого устройства. Код и пароль вводятся только на сайте Telegram.")
+ Action("Открыть официальный Telegram Web"){runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://web.telegram.org/k/")))}.onFailure{status="Не удалось открыть браузер"}}
+ Tile("Группы и топики","В Telegram Web видны твои доступные группы и топики. Дополнительный бот не нужен. Выбирай чат и отправляй сообщения вручную.")
+ Tile("Ограничение","Это не подключение к службе Amen. Приложение не получает браузерную сессию, переписки и разрешения на автоматическую отправку. Статус личного аккаунта не меняется.")
+ LinkTile("Подготовить ответ ИИ","Создать черновик, затем выбрать Telegram в меню отправки"){nav("Черновики")}
+ LinkTile("Автоматический режим TDLib","Настроить API приложения для автоответов и выбора топиков"){nav("Личный аккаунт")}
  }
  "Telegram Business"->ScreenContent {
  AmenSection("Подключение бота","Один токен для обоих способов")
@@ -268,6 +279,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Войти по номеру телефона","Код и пароль двухэтапной проверки"){loginPreference="phone";nav("Вход по телефону")}
  LinkTile("Войти через QR-код","Подтверждение с другого устройства"){loginPreference="qr";nav("Вход через QR-код")}
  LinkTile("Telegram API","API ID и API Hash — настройка один раз"){nav("Telegram API")}
+ LinkTile("Личный аккаунт без API","Официальный Telegram Web · ручная отправка"){nav("Telegram Web без API")}
  }
  "Telegram API"->ScreenContent {
  val account by PersonalAccount.state.collectAsState()
@@ -284,7 +296,7 @@ class MainActivity:ComponentActivity(){
  Action("Сохранить и продолжить",editable&&apiId.toIntOrNull()?.let{it>0}==true&&(hash.matches(Regex("[a-fA-F0-9]{32}"))||(hash.isBlank()&&savedHash&&apiId==s.get("td_api_id")))){
   try{if(hash.isNotBlank())s.saveSecret("td_api_hash",hash);s.put("td_api_id",apiId);hash="";revision++;nav(loginPage);status="API-данные сохранены"}catch(e:Exception){status="Ошибка сохранения"}
  }
- Text("API ID и API Hash обязательны для TDLib даже при QR-входе. При ошибке выдачи данных на сайте Telegram используй режим бота, пока не получишь свои API-данные.",fontSize=12.sp,lineHeight=17.sp,color=AmenMuted)
+ Text("API ID и API Hash обязательны для TDLib даже при QR-входе. Если Telegram не выдаёт API-данные, доступен ручной режим Telegram Web без API.",fontSize=12.sp,lineHeight=17.sp,color=AmenMuted)
  }
  "Вход по телефону","Вход через QR-код"->ScreenContent {
  val account by PersonalAccount.state.collectAsState()
@@ -514,7 +526,7 @@ class MainActivity:ComponentActivity(){
  TextButton(onClick={advancedRules=!advancedRules},modifier=Modifier.fillMaxWidth()){Text(if(advancedRules)"Скрыть дополнительные правила" else "Дополнительные правила");Icon(if(advancedRules)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
  if(advancedRules)ScreenContent {
  Flag("Личный аккаунт (TDLib)","Экспериментальный транспорт; останови службу перед переключением",s,"personal_transport",enabled=!running)
- Flag("Приветствия от моего аккаунта","Только выбранные чаты и топики, с пометкой Amen AI",s,"personal_greetings",true)
+ Flag("Приветствия от моего аккаунта","Только выбранные чаты и топики, с пометкой «Amen AI · Автоответчик»",s,"personal_greetings",true)
  Flag("Локальный ИИ от моего аккаунта","Только явный запрос собеседника",s,"personal_local_ai")
  LinkTile("Контекстная память","Сеансы, разрешения и очистка"){nav("Контекстная память")}
  Text("Личный режим работает отдельно от Business. На обращение отправляется короткое уведомление с маркировкой Amen AI. Для содержательного ответа ИИ нужна явная команда собеседника. Старые сообщения не обрабатываются.")
@@ -766,6 +778,11 @@ class MainActivity:ComponentActivity(){
  Action("Скопировать ответ",!busy&&answer.isNotBlank()){
  val cb=getSystemService(android.content.ClipboardManager::class.java);cb.setPrimaryClip(android.content.ClipData.newPlainText("Amen",answer));status="Ответ скопирован"
  }
+ Action("Поделиться черновиком",!busy&&answer.isNotBlank()){
+ val send=Intent(Intent.ACTION_SEND).apply{type="text/plain";putExtra(Intent.EXTRA_TEXT,LocalReplyProtocol.disclose(answer))}
+ runCatching{startActivity(Intent.createChooser(send,"Выбери Telegram и нужный чат"))}.onFailure{status="Не удалось открыть меню отправки"}
+ }
+ Text("Выбирай получателя и подтверждай отправку самостоятельно. Доступ к переписке не предоставляется.",fontSize=12.sp,color=AmenMuted)
  Action("Запомнить исправленный пример",!busy&&question.isNotBlank()&&answer.isNotBlank()){
  val q=question;val a=answer;work{LearningStore(s).add(q,a);s.log("Владелец сохранил пример ответа");"Пример сохранён"}
  }
