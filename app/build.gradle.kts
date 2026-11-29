@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 android {
  namespace = "ru.amen.telegram"
  compileSdk = 35
- defaultConfig { applicationId = "ru.amen.telegram"; minSdk = 28; targetSdk = 35; versionCode = 34; versionName = "0.33.1"; ndk { abiFilters += "arm64-v8a" } }
+ defaultConfig { applicationId = "ru.amen.telegram"; minSdk = 28; targetSdk = 35; versionCode = 35; versionName = "0.33.2"; ndk { abiFilters += "arm64-v8a" } }
  val tdEnabled = providers.gradleProperty("amenTdlib").orNull == "true"
  val ggufEnabled = providers.gradleProperty("amenGguf").orNull == "true"
  if(tdEnabled || ggufEnabled){

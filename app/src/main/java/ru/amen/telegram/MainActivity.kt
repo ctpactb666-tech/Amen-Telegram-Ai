@@ -11,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.geometry.Offset
@@ -191,31 +193,43 @@ class MainActivity:ComponentActivity(){
  if(security)Tile("Безопасность","API-ключи зашифрованы Android Keystore. Личная сессия сохраняется на устройстве. Для входа нужны собственные API ID и API Hash.")
  }
  "Telegram Web без API"->ScreenContent {
- AmenSection("Личный аккаунт без API","Официальный Telegram Web · экспериментальный режим")
- Tile("Авторизация","В браузере Telegram Web выбери вход по номеру телефона или QR-коду. QR сканируется с другого устройства. Код и пароль вводятся только на сайте Telegram.")
- Action("Открыть Telegram Web внутри Amen"){startActivity(Intent(this@MainActivity,TelegramWebActivity::class.java))}
- Action("Открыть официальный Telegram Web в браузере"){runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://web.telegram.org/k/")))}.onFailure{status="Не удалось открыть браузер"}}
- Tile("Группы и топики","В Telegram Web видны твои доступные группы и топики. Дополнительный бот не нужен. Открой один чат или топик и явно запусти автоответчик.")
- Tile("Ограничение","Эксперимент: только открытый чат и новые явные команды, без обработки истории. При смене чата, сворачивании или изменении интерфейса автоответчик остановится. Автообход всех групп и фоновый режим не поддерживаются. Для ИИ требуется разрешение Telegram и индивидуальное согласие.")
- LinkTile("Подготовить ответ ИИ","Создать черновик, затем выбрать Telegram в меню отправки"){nav("Черновики")}
- LinkTile("Автоматический режим TDLib","Настроить API приложения для автоответов и выбора топиков"){nav("Личный аккаунт")}
+ AmenSection("Личный аккаунт без API","Telegram Web · без BotFather, API ID и API Hash")
+ Tile("Отправитель","Твой личный аккаунт. Добавлять бота в группу не нужно.")
+ val webModel=s.get("model_Локальная модель")
+ val webReady=ModelPolicy.provider(s)=="Локальная модель"&&webModel.isNotBlank()&&File(filesDir,"models/"+File(webModel).name).isFile
+ LinkTile("1. Локальный ИИ",if(webReady)"Выбрана: "+webModel else "Установи и выбери локальную модель"){nav("Модели")}
+ Tile("2. Вход в Telegram","Войди по номеру или QR внутри Amen. Веб-сессия сохраняется, пока действительна.")
+ if(running){Tile("Активна другая служба","Останови поиск или ответы Bot API / TDLib перед запуском Web.");Action("Остановить службу"){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}}
+ Action("3. Открыть мои группы и чаты"){startActivity(Intent(this@MainActivity,TelegramWebActivity::class.java))}
+ Tile("4. Выбери чат или топик","Внутри Telegram Web доступны обычные, закрытые группы, архив и папки твоего аккаунта. Используй поиск Telegram или открой Архив. Нажми «Проверить чат», затем «Запустить автоответы».")
+ Tile("Команды","/amen_ai — справка; /amen_ai_agree_local вопрос — добровольный запрос к локальному ИИ.")
+ Tile("Ограничения","Экспериментальный режим: только выбранный открытый чат и новые явные команды. Без сбора истории, скрытого фонового доступа и обхода ограничений Telegram. Для ИИ нужны разрешение Telegram и индивидуальное согласие.")
+ LinkTile("TDLib с API","Полный каталог и фоновая служба"){nav("Личный аккаунт")}
+ LinkTile("Черновики","Подготовить ответ вручную"){nav("Черновики")}
  }
  "Telegram Business"->ScreenContent {
- AmenSection("Подключение бота","Один токен для обоих способов")
+ AmenSection("Подключение бота","Bot API · отдельный способ подключения")
+ Tile("Обычный бот в группе","Добавляется в группу и отправляет сообщения от своего имени.")
+ Tile("Telegram Business","Отвечает от твоего имени только в разрешённых личных чатах, после привязки.")
+ LinkTile("Хочу отвечать от себя в группе","Telegram Web без API, без добавления бота"){nav("Telegram Web без API")}
  Text("1. Получи токен своего бота",fontWeight=FontWeight.SemiBold,fontSize=14.sp)
  Text("В @BotFather создай бота командой /newbot или открой уже созданного через /mybots. Скопируй его Bot Token.",fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)
  TextButton(onClick={runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://t.me/BotFather")))}.onFailure{status="Не удалось открыть BotFather"}}){Text("Открыть BotFather")}
- SecretField("Токен бота (Bot Token)",s,"bot")
+ SecretField("Токен бота (Bot Token)",s,"bot"){revision++}
  Text("2. Подключи получение событий",fontWeight=FontWeight.SemiBold,fontSize=14.sp)
  val token=runCatching{s.secret("bot")}.getOrDefault("")
  val count=remember(revision,token){if(token.isBlank())0 else ChatDirectory(s,token).all().count{it.group&&it.topic==0L}}
- Tile("Состояние",if(running&&SenderPolicy.mode(s)==SenderMode.BOT)AssistantService.botStatus else "Служба не запущена · "+AssistantService.botStatus)
- if(AssistantService.businessStatus.isNotBlank())Tile("Личный Business",AssistantService.businessStatus)
- Action("Проверить токен и права",!busy&&token.isNotBlank()){work{
+ Tile("Состояние",if(running&&SenderPolicy.mode(s)==SenderMode.BOT)AssistantService.botStatus else if(running)"Работает другой режим" else "Служба остановлена")
+ if(AssistantService.businessStatus.isNotBlank())Tile("Последнее событие Business",AssistantService.businessStatus)
+ var botCheck by remember(token){mutableStateOf("")}
+ Action("Проверить токен и возможности",!busy&&token.isNotBlank()){work{
   val me=Api.telegram(token,"getMe").getJSONObject("result")
   val webhook=Api.telegram(token,"getWebhookInfo").getJSONObject("result").optString("url")
-  "Бот @"+me.optString("username")+" · группы: "+(if(me.optBoolean("can_join_groups"))"да" else "нет")+" · Business: "+(if(me.optBoolean("can_connect_to_business"))"да" else "нет")+(if(webhook.isNotBlank())" · активен webhook" else "")
+  val report="Бот @"+me.optString("username")+" · вступление в группы: "+(if(me.optBoolean("can_join_groups"))"да" else "нет")+" · Business: "+(if(me.optBoolean("can_connect_to_business"))"да" else "нет")+(if(webhook.isNotBlank())" · активен webhook" else " · webhook отсутствует")
+ withContext(Dispatchers.Main){botCheck=report}
+ "Токен действителен. Права конкретного чата проверяются отдельно."
  }}
+ if(botCheck.isNotBlank())Tile("Результат проверки",botCheck)
  Action("Запустить поиск чатов бота",!busy&&!running&&token.isNotBlank()){
   work{
    Api.telegram(token,"getMe")
@@ -267,6 +281,7 @@ class MainActivity:ComponentActivity(){
   LinkTile("Личный аккаунт",if(account.phase=="ready")"Сессия подключена" else "Войти по телефону или QR-коду"){nav("Личный аккаунт")}
   if(account.phase=="ready")LinkTile("Мои группы и чаты","Открытые, закрытые, архив и топики"){nav("Личные чаты Telegram")}
  }else LinkTile("Подключение бота","Токен и проверка доступа"){nav("Telegram Business")}
+ LinkTile("От моего имени через Web","Без API ID и API Hash"){nav("Telegram Web без API")}
  LinkTile("Правила ответов","Разрешения и автоматическая отправка"){nav("Правила ответов")}
  }
  "Личный аккаунт"->ScreenContent {
@@ -359,6 +374,7 @@ class MainActivity:ComponentActivity(){
  val allowedGroups=if(SenderPolicy.mode(s)==SenderMode.PERSONAL)personalLists.chats.count{it.kind=="group"&&PersonalPermissions.enabled(s,personalLists.owner,"group",it.id)} else remember(revision){runCatching{val token=s.secret("bot");if(token.isBlank())0 else ChatDirectory(s,token).let{d->d.all().count{it.group&&it.topic==0L&&d.enabled(it)}}}.getOrDefault(0)}
  val knowledgeCount=remember(revision){KnowledgeFolders.count(s)+runCatching{LearningStore(s).examples().count{it.enabled}}.getOrDefault(0)}
  AmenHero(running)
+ LinkTile("Telegram Web без API","Открыть личные группы и локальный автоответчик"){nav("Telegram Web без API")}
  AmenMetrics(s.repliesToday(),allowedGroups,knowledgeCount)
  if(running&&AssistantService.botDiscoveryOnly)Tile("Поиск чатов","Автоответы отключены на время обнаружения.")
  AmenPower(running,autoReply=s.flag("auto_send")&&ActivityGate.allowed(s)&&!AssistantService.botDiscoveryOnly,animate=motion,onClick={
@@ -374,7 +390,8 @@ class MainActivity:ComponentActivity(){
  if(showMore)AmenShortcuts(listOf(AmenShortcut("Модели",ModelPolicy.provider(s),"Модели"),AmenShortcut("Поручения","Задания и сроки","Поручения"),AmenShortcut("Ресурсы","ОЗУ и батарея","Ресурсы"),AmenShortcut("История","Журнал событий","История"),AmenShortcut("Статистика ИИ","Задержка и токены","Статистика ИИ"),AmenShortcut("Черновики","Редактор ответов","Черновики")),nav=nav)
  }
  "Чаты"->ScreenContent {
- AmenSection("Группы и чаты","Выбери, где разрешены ответы")
+ AmenSection("Группы и чаты","Выбери способ подключения")
+ LinkTile("Мои чаты через Telegram Web","Личные, закрытые группы, архив, папки и топики без API"){nav("Telegram Web без API")}
  LinkTile("Личный аккаунт Telegram","Контакты, группы, топики и фотографии"){nav("Личные чаты Telegram")}
  Text("Отдельный список Business / обычного бота",color=violet)
  val token=runCatching{s.secret("bot")}.getOrDefault("")
@@ -464,6 +481,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Журнал действий","Полученные события"){nav("История")}
  }
  "Личные чаты Telegram"->ScreenContent {
+ LinkTile("Мои чаты через Web без API","Открыть группы, архив и топики в веб-сессии"){nav("Telegram Web без API")}
  val account by PersonalAccount.state.collectAsState()
  val lists by PersonalDirectory.state.collectAsState()
  var tab by rememberSaveable{mutableIntStateOf(2)}
@@ -1199,7 +1217,7 @@ class MainActivity:ComponentActivity(){
  @Composable private fun LinkTile(title:String,description:String,action:()->Unit){Card(onClick=action,colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,AmenBorder)){Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){Box(Modifier.size(36.dp).background(Color(0xFF222744),RoundedCornerShape(13.dp)),contentAlignment=Alignment.Center){Icon(amenIcon(title),contentDescription=null,tint=cyan,modifier=Modifier.size(24.dp))};Column(Modifier.weight(1f)){Text(title,fontSize=14.sp,lineHeight=18.sp,fontWeight=FontWeight.SemiBold);Text(description,fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)};Icon(Icons.Outlined.ChevronRight,contentDescription=null,tint=cyan)}}}
  @Composable private fun Action(title:String,enabled:Boolean=true,onClick:()->Unit){AmenGradientButton(title,enabled,onClick)}
  @Composable private fun Field(label:String,s:Store,k:String,d:String="",minLines:Int=1){var value by remember(k){mutableStateOf(s.get(k,d))};OutlinedTextField(value,{value=it;s.put(k,it)},label={Text(label)},minLines=minLines,modifier=Modifier.fillMaxWidth())}
- @Composable private fun SecretField(label:String,s:Store,k:String){var value by remember(k){mutableStateOf(runCatching{s.secret(k)}.getOrDefault(""))};var note by remember{mutableStateOf("")};OutlinedTextField(value,{value=it},label={Text(label)},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth());TextButton(onClick={note=runCatching{s.saveSecret(k,value.trim());"Сохранено в Android Keystore"}.getOrElse{"Не удалось сохранить ключ"}}){Text("Сохранить ключ")};if(note.isNotEmpty())Text(note)}
+ @Composable private fun SecretField(label:String,s:Store,k:String,onSaved:()->Unit={}){val focus=LocalFocusManager.current;val keyboard=LocalSoftwareKeyboardController.current;var value by remember(k){mutableStateOf(runCatching{s.secret(k)}.getOrDefault(""))};var note by remember{mutableStateOf("")};OutlinedTextField(value,{value=it},label={Text(label)},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth());TextButton(onClick={note=runCatching{s.saveSecret(k,value.trim());onSaved();focus.clearFocus();keyboard?.hide();"Сохранено в Android Keystore"}.getOrElse{"Не удалось сохранить ключ"}}){Text("Сохранить ключ")};if(note.isNotEmpty())Text(note)}
  @Composable private fun ChatToggle(title:String,desc:String,on:Boolean,avatar:Boolean=false,group:Boolean=false,enabled:Boolean=true,photoOwner:Long=0,photoId:Int=0,change:(Boolean)->Unit){
  Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,AmenBorder)){
  Row(Modifier.fillMaxWidth().heightIn(min=50.dp).toggleable(value=on,enabled=enabled,role=Role.Switch,onValueChange=change).padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
