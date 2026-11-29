@@ -45,6 +45,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Require permanent signing key
+        env:
+          AMEN_SIGNING_BASE64: ${{ secrets.AMEN_SIGNING_BASE64 }}
+          AMEN_SIGNING_STORE_PASSWORD: ${{ secrets.AMEN_SIGNING_STORE_PASSWORD }}
+          AMEN_SIGNING_ALIAS: ${{ secrets.AMEN_SIGNING_ALIAS }}
+          AMEN_SIGNING_KEY_PASSWORD: ${{ secrets.AMEN_SIGNING_KEY_PASSWORD }}
+        run: bash scripts/prepare-signing.sh
       - name: Native build tools
         run: |
           sudo apt-get update
@@ -61,14 +68,6 @@ jobs:
       - name: Test build verifier
         run: python3 scripts/test_elf_alignment.py
       # Preflight v0.33.1: do not extract old Web messages; check consent and target before sending.
-      - name: Prepare persistent signing (when configured)
-        env:
-          AMEN_SIGNING_BASE64: ${{ secrets.AMEN_SIGNING_BASE64 }}
-          AMEN_SIGNING_STORE_PASSWORD: ${{ secrets.AMEN_SIGNING_STORE_PASSWORD }}
-          AMEN_SIGNING_ALIAS: ${{ secrets.AMEN_SIGNING_ALIAS }}
-          AMEN_SIGNING_KEY_PASSWORD: ${{ secrets.AMEN_SIGNING_KEY_PASSWORD }}
-          AMEN_SIGNING_CERT_SHA256: ${{ vars.AMEN_SIGNING_CERT_SHA256 }}
-        run: bash scripts/prepare-signing.sh
       - name: Verify Kotlin, unit tests and lint before native compilation
         run: gradle --no-daemon --stacktrace :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug
       - name: Fetch and build pinned official TDLib
@@ -85,10 +84,9 @@ jobs:
       - name: Verify expected update certificate
         shell: bash
         run: |
-          if [[ -n "${AMEN_SIGNING_CERT_SHA256:-}" ]]; then
-            actual=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
-            [[ "$actual" == "$AMEN_SIGNING_CERT_SHA256" ]] || { echo "Certificate mismatch; refusing artifact"; exit 1; }
-          fi
+          test -n "${AMEN_SIGNING_CERT_SHA256:-}"
+          actual=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          [[ "$actual" == "$AMEN_SIGNING_CERT_SHA256" ]] || { echo "Certificate mismatch; refusing artifact"; exit 1; }
       - name: Package verified versioned APK
         run: node scripts/package-apk.cjs full-arm64
       - name: Upload full debug APK

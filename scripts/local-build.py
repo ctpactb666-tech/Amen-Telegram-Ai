@@ -43,6 +43,8 @@ def main():
     check(sdk is not None and (sdk / "platforms/android-35/android.jar").is_file(), "Android SDK platform 35")
     check(build_tools is not None and build_tools.is_dir(), "Android build-tools 35.0.0")
     if args.full:
+        if args.build:
+            check(all(os.environ.get(k) for k in ("AMEN_SIGNING_PATH", "AMEN_SIGNING_STORE_PASSWORD", "AMEN_SIGNING_ALIAS", "AMEN_SIGNING_KEY_PASSWORD")), "Permanent signing configuration")
         check(sdk is not None and (sdk / "platforms/android-34/android.jar").is_file(), "Android SDK platform 34")
         check(sdk is not None and (sdk / "ndk" / NDK / "source.properties").is_file(), "NDK r28c")
         check(sdk is not None and (sdk / "cmake" / CMAKE).is_dir(), "CMake 3.22.1")
@@ -76,6 +78,12 @@ def main():
     suffix = ".exe" if os.name == "nt" else ""
     signer = build_tools / ("apksigner.bat" if os.name == "nt" else "apksigner")
     subprocess.run([str(signer), "verify", "--verbose", str(apk)], check=True)
+    if args.full:
+        pinned = (ROOT / "signing/certificate-sha256.txt").read_text().strip()
+        result = subprocess.run([str(signer), "verify", "--print-certs", str(apk)], capture_output=True, text=True, check=True)
+        certs = re.findall(r"^Signer #\d+ certificate SHA-256 digest:\s*([a-f0-9]{64})\s*$", result.stdout, re.M)
+        if certs != [pinned]:
+            raise RuntimeError("Full APK signing certificate differs from pinned permanent certificate")
     subprocess.run([str(build_tools / ("zipalign" + suffix)), "-c", "-P", "16", "-v", "4", str(apk)], check=True)
     print("Debug APK:", apk)
     print("APK signature, ZIP and ELF alignment verified; live Telegram/model functionality remains untested.")
