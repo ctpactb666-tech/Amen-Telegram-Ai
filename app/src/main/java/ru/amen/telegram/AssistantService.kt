@@ -52,6 +52,7 @@ class AssistantService:Service(){
  val me=Api.telegram(token,"getMe").getJSONObject("result")
  bot=me.getLong("id").toString();botUsername=me.optString("username");botStatus="Бот @"+me.optString("username")+" проверен";initialSync=true
  val webhook=Api.telegram(token,"getWebhookInfo").getJSONObject("result").optString("url")
+ BotConnection.record(s,token,webhook.isNotBlank())
  if(webhook.isNotBlank()){stopForFailure("У бота активен webhook. Останови другой обработчик и запусти Amen вручную.");return}
  activeToken=token
  }
@@ -71,6 +72,7 @@ class AssistantService:Service(){
  currentCoroutineContext().ensureActive()
  if(!running)return
  if(e is Api.HttpFailure&&ServiceRecoveryPolicy.terminalHttp(e.status)){
+  BotConnection.clear(s)
   stopForFailure(if(e.status==409)"HTTP 409: другой получатель getUpdates или webhook. Останови его и запусти бота снова." else "Telegram HTTP "+e.status+": проверь токен и доступ, затем запусти бота снова.")
   return
  }

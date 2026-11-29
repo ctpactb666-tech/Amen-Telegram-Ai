@@ -112,10 +112,10 @@ class MainActivity:ComponentActivity(){
  val tabs=listOf("Главная","Чаты","Бот","Обучение","Инструменты")
  val botSections=listOf("Бот" to "Обзор","Telegram Business" to "Подключение","Владелец бота" to "Владелец","Чаты" to "Чаты","Согласия пользователей" to "Согласия","Модели" to "ИИ","Манера общения" to "Стиль","Ответы бота" to "Ответы","Режим активности" to "Расписание","Помощь" to "Помощь")
  val botPages=botSections.map{it.first}+listOf("Производительность","Ресурсы","История нагрузки","История","Статистика ИИ")
- var botHub by rememberSaveable{mutableStateOf(page in listOf("Бот","Владелец бота","Согласия пользователей"))}
+ var botHub by rememberSaveable{mutableStateOf(page in listOf("Бот","Владелец бота","Согласия пользователей","Ответы бота","Telegram Business"))}
  val activeTab=if(botHub)"Бот" else LayoutPolicy.tab(page)
  val nav: (String)->Unit={target->
-  botHub=target=="Бот"||target in listOf("Владелец бота","Согласия пользователей","Telegram Business")||(botHub&&target in botPages)
+  botHub=target=="Бот"||target in listOf("Владелец бота","Согласия пользователей","Telegram Business","Ответы бота")||(botHub&&target in botPages)
   if(page!=target){page=target;status=""}
  }
  val loginPage=if(loginPreference=="qr")"Вход через QR-код" else "Вход по телефону"
@@ -250,19 +250,23 @@ class MainActivity:ComponentActivity(){
  Text("1. Получи токен своего бота",fontWeight=FontWeight.SemiBold,fontSize=14.sp)
  Text("В @BotFather создай бота командой /newbot или открой уже созданного через /mybots. Скопируй его Bot Token.",fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)
  TextButton(onClick={runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://t.me/BotFather")))}.onFailure{status="Не удалось открыть BotFather"}}){Text("Открыть BotFather")}
- SecretField("Токен бота (Bot Token)",s,"bot"){revision++}
+ if(running)Tile("Изменение токена","Останови работающую службу, прежде чем менять токен.")
+ else SecretField("Токен бота (Bot Token)",s,"bot"){BotConnection.clear(s);ServiceRecovery.clear(s);revision++}
  Text("2. Подключи получение событий",fontWeight=FontWeight.SemiBold,fontSize=14.sp)
  val token=runCatching{s.secret("bot")}.getOrDefault("")
  val count=remember(revision,token){if(token.isBlank())0 else ChatDirectory(s,token).all().count{it.group&&it.topic==0L}}
  Tile("Состояние",if(running&&SenderPolicy.mode(s)==SenderMode.BOT)AssistantService.botStatus else if(running)"Работает другой режим" else "Служба остановлена")
  if(AssistantService.businessStatus.isNotBlank())Tile("Последнее событие Business",AssistantService.businessStatus)
  var botCheck by remember(token){mutableStateOf("")}
- Action("Проверить токен и возможности",!busy&&token.isNotBlank()){work{
+ Tile("Проверка подключения",when{token.isBlank()->"Токен ещё не сохранён";!BotConnectionPolicy.validFormat(token)->"Неверный формат токена";BotConnection.confirmed(s,token)->"Токен и отсутствие webhook подтверждались за последние 24 часа";else->"Нужно проверить токен и отсутствие webhook"})
+ Action("Проверить токен и возможности",!busy&&BotConnectionPolicy.validFormat(token)){work{
+  BotConnection.clear(s)
   val me=Api.telegram(token,"getMe").getJSONObject("result")
   val webhook=Api.telegram(token,"getWebhookInfo").getJSONObject("result").optString("url")
   val report="Бот @"+me.optString("username")+" · вступление в группы: "+(if(me.optBoolean("can_join_groups"))"да" else "нет")+" · Business: "+(if(me.optBoolean("can_connect_to_business"))"да" else "нет")+(if(webhook.isNotBlank())" · активен webhook" else " · webhook отсутствует")
+ BotConnection.record(s,token,webhook.isNotBlank())
  withContext(Dispatchers.Main){botCheck=report}
- "Токен действителен. Права конкретного чата проверяются отдельно."
+ if(webhook.isNotBlank())"Токен действителен, но активен webhook другого сервиса." else "Токен действителен. Права конкретного чата проверяются отдельно."
  }}
  if(botCheck.isNotBlank())Tile("Результат проверки",botCheck)
  Action("Запустить поиск чатов бота",!busy&&!running&&token.isNotBlank()){
@@ -298,7 +302,7 @@ class MainActivity:ComponentActivity(){
  Text("Выбери, кто отправляет сообщения",fontSize=15.sp,fontWeight=FontWeight.Bold)
  Text("Режимы не переключаются автоматически. Для смены режима останови службу.",fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)
  if(running)Action("Остановить службу для смены режима"){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
- Surface(onClick={s.setFlag("web_mode_selected",true);revision++;status="Выбран Web. Открой чат и запусти автоответчик."},enabled=!running&&!busy,color=panel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(webSelected)cyan else AmenBorder),modifier=Modifier.fillMaxWidth()){
+ Surface(onClick={ServiceRecovery.clear(s);s.setFlag("web_mode_selected",true);revision++;status="Выбран Web. Открой чат и запусти автоответчик."},enabled=!running&&!busy,color=panel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(webSelected)cyan else AmenBorder),modifier=Modifier.fillMaxWidth()){
   Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
    Icon(Icons.Outlined.AccountCircle,contentDescription=null,tint=cyan,modifier=Modifier.size(30.dp))
    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
@@ -311,7 +315,7 @@ class MainActivity:ComponentActivity(){
  }
  SenderMode.entries.forEach{item->
   val selected=!webSelected&&sender==item
-  Surface(onClick={s.setFlag("web_mode_selected",false);s.put("sender_mode",item.name);revision++;status="Режим сохранён. Настрой разрешения перед запуском."},enabled=!running&&!busy,color=panel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(selected)cyan else AmenBorder),modifier=Modifier.fillMaxWidth()){
+  Surface(onClick={ServiceRecovery.clear(s);s.setFlag("web_mode_selected",false);s.put("sender_mode",item.name);revision++;status="Режим сохранён. Настрой разрешения перед запуском."},enabled=!running&&!busy,color=panel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(selected)cyan else AmenBorder),modifier=Modifier.fillMaxWidth()){
    Row(Modifier.background(Brush.horizontalGradient(listOf(if(selected)cyan.copy(alpha=.08f) else Color.Transparent,Color.Transparent))).padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
     Icon(if(item==SenderMode.PERSONAL)Icons.Outlined.AccountCircle else Icons.Outlined.SmartToy,contentDescription=null,tint=if(selected)cyan else violet,modifier=Modifier.size(30.dp))
     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
@@ -492,7 +496,7 @@ class MainActivity:ComponentActivity(){
  if(!running)LinkTile("Запустить обнаружение групп","Без автоматических ответов"){nav("Telegram Business")}
  Text("Закрытая группа не обязана иметь @username. Добавь в неё бота и отправь команду /amen_ai@имя_бота, пока поиск чатов активен. Можно также указать числовой ID.",fontSize=12.sp,color=AmenMuted,lineHeight=16.sp)
  if(running&&SenderPolicy.mode(s)==SenderMode.BOT)Tile("Получение групп",AssistantService.botStatus)
- Text(if(SenderPolicy.permitsBotGroup(SenderPolicy.mode(s)))"Приветствия отправляются от имени обычного бота." else "Личный режим: обычный бот не отправляет сообщения в группах. Список личного аккаунта находится в отдельном разделе.")
+ Text("В этом разделе сообщения отправляются от имени обычного бота после его запуска. Личный аккаунт настраивается отдельно.")
  val groups=entries.filter{it.group&&it.topic==0L&&visible(it)&&(it.label.contains(query,true)||it.id.toString().contains(query))}
  if(groups.isEmpty())Tile("Пока нет групп","Добавь бота, запусти обнаружение и отправь в группе команду боту.")
  var chatLookup by rememberSaveable{mutableStateOf("")}
@@ -1010,7 +1014,7 @@ class MainActivity:ComponentActivity(){
  val token=runCatching{s.secret("bot")}.getOrDefault("")
  val botRunning=running&&SenderPolicy.mode(s)==SenderMode.BOT
  val modelName=ReplyModel.botDefault(s)
- val modelProblem=BotReadiness.model(true,modelName,modelName.isNotBlank()&&File(filesDir,"models/"+File(modelName).name).isFile,GgufEngine.available)
+ val modelProblem=BotReadiness.model(true,modelName,ReplyModel.validName(modelName)&&File(filesDir,"models/"+modelName).let{it.isFile&&it.length()>0},GgufEngine.available)
  val consentProblems=BotReadiness.consent(s)
  val problems=BotReadiness.privateReply(s.flag("auto_send"),s.flag("bot_private_ai"),ActivityGate.allowed(s),consentProblems)
  Tile("Состояние",if(token.isBlank())"Токен не настроен" else if(botRunning)AssistantService.botStatus else if(running)"Работает другой режим" else "Бот остановлен")
@@ -1023,7 +1027,7 @@ class MainActivity:ComponentActivity(){
  val directory=remember(revision,token){if(token.isBlank())null else runCatching{ChatDirectory(s,token)}.getOrNull()}
  val chats=remember(revision,token){runCatching{directory?.all().orEmpty()}.getOrDefault(emptyList())}
  val chatReady=directory?.let{dir->chats.any{c->c.topic==0L&&dir.enabled(c)&&(!c.forum||chats.any{it.id==c.id&&it.topic>0&&!it.topicClosed&&dir.enabled(it)})}}==true
- val steps=SetupGuide.bot(token.isNotBlank(),token.isNotBlank()&&BotOwner(s).id(token)!=null,modelProblem==null,consentProblems.isEmpty(),chatReady||s.flag("bot_private_ai"),s.flag("auto_send")&&(s.flag("bot_private_ai")||s.flag("group_local_ai")||s.flag("group_greetings")||s.flag("private_enabled")))
+ val steps=SetupGuide.bot(BotConnection.confirmed(s,token),token.isNotBlank()&&BotOwner(s).id(token)!=null,modelProblem==null,consentProblems.isEmpty(),chatReady||s.flag("bot_private_ai"),s.flag("auto_send")&&(s.flag("bot_private_ai")||s.flag("group_local_ai")||s.flag("group_greetings")||s.flag("private_enabled")))
  Text("Быстрая настройка",fontWeight=FontWeight.Bold,fontSize=17.sp)
  Tile("Готовность конфигурации",steps.count{it.ready}.toString()+" из "+steps.size+" · наличие настроек не подтверждает работу Telegram")
  SetupGuide.next(steps)?.let{step->Action("Следующий шаг: "+step.title){nav(step.destination)}}

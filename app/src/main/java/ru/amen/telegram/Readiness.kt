@@ -19,7 +19,9 @@ object Readiness{
   val native=runCatching{PersonalAccount.available}.getOrDefault(false)
   val phase=PersonalAccount.state.value.phase
   val credentials=(s.get("td_api_id").toIntOrNull()?:0)>0&&runCatching{s.secret("td_api_hash").matches(Regex("[a-fA-F0-9]{32}"))}.getOrDefault(false)
-  val token=runCatching{s.secret("bot").isNotBlank()}.getOrDefault(false)
+  val botToken=runCatching{s.secret("bot")}.getOrDefault("")
+  val token=botToken.isNotBlank()
+  val botConfirmed=BotConnection.confirmed(s,botToken)
   val provider=if(personal)ModelPolicy.provider(s) else "Локальная модель"
   val selected=if(personal)s.get("model_Локальная модель") else ReplyModel.botDefault(s)
   val file=File(ModelFiles.directory(context),File(selected).name)
@@ -30,8 +32,8 @@ object Readiness{
   val transport=if(personal)native&&credentials&&phase=="ready"&&s.flag("personal_transport") else token
   return listOf(
    ReadinessItem("Способ подключения",if(personal)"Личный аккаунт TDLib" else "Telegram Business / обычный бот",true,"Отправитель"),
-   ReadinessItem("Авторизация",if(personal)when{!native->"TDLib не включён в сборку";!credentials->"Нужны API ID и API Hash";phase!="ready"->"Сессия не подтверждена";!s.flag("personal_transport")->"Личный транспорт отключён";else->"Сессия подтверждена"} else if(token)"Токен сохранён; доступ к Telegram ещё нужно проверить" else "Нет токена",if(personal)transport else false,"Подключение Telegram"),
-   ReadinessItem("Разрешения",if(permitted)"Есть явно разрешённые чаты" else "Нет доступных разрешённых чатов",permitted||(!personal&&s.flag("bot_private_ai")),if(personal)"Личные чаты Telegram" else "Чаты"),
+   ReadinessItem("Авторизация",if(personal)when{!native->"TDLib не включён в сборку";!credentials->"Нужны API ID и API Hash";phase!="ready"->"Сессия не подтверждена";!s.flag("personal_transport")->"Личный транспорт отключён";else->"Сессия подтверждена"} else if(botConfirmed)"Токен и отсутствие webhook проверялись за последние 24 часа" else if(token)"Токен сохранён; проверь доступ к Telegram" else "Нет токена",if(personal)transport else botConfirmed,"Подключение Telegram"),
+   ReadinessItem("Разрешения",if(permitted)"Есть явно разрешённые чаты" else if(!personal&&s.flag("bot_private_ai"))"Личка бота включена; отдельный список групп необязателен" else "Нет доступных разрешённых чатов",permitted||(!personal&&s.flag("bot_private_ai")),if(personal)"Личные чаты Telegram" else "Чаты"),
    ReadinessItem("Автоматическая отправка",if(s.flag("auto_send"))"Общий переключатель включён" else "Выключена",s.flag("auto_send"),if(personal)"Правила ответов" else "Ответы бота"),
    ReadinessItem("Расписание",if(ActivityGate.allowed(s))"Отправка разрешена по времени" else "Пауза или закрытое окно",ActivityGate.allowed(s),"Режим активности"),
    ReadinessItem("Локальная модель",if(provider!="Локальная модель")"Выбран онлайн-провайдер; локальная генерация автоответов недоступна" else if(!valid)"Модель не выбрана или файл недействителен" else if(!engineReady)"Нет GGUF-движка" else "Файл доступен; требуется пробная генерация",provider=="Локальная модель"&&engineReady,"Модели"),
