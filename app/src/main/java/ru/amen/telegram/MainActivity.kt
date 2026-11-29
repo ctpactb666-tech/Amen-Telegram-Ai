@@ -153,7 +153,7 @@ class MainActivity:ComponentActivity(){
  Column(Modifier.weight(1f).fillMaxHeight()){
  if(page!="Добро пожаловать")Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
  if(page !in tabs && page!="Добро пожаловать")IconButton(onClick={nav(backDestination())}){Icon(Icons.Outlined.ArrowBack,contentDescription="Назад",tint=cyan)}
- if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(34.dp));Column{Text("Amen AI",fontSize=17.sp,lineHeight=21.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)}}}else Text(page,fontSize=if(screenWidth<360.dp)17.sp else 19.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
+ if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(34.dp));Column{Text("Amen AI",fontSize=17.sp,lineHeight=21.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)}}}else Text(if(page=="Telegram Business")"Подключение бота" else if(page=="Отправитель")"От чьего имени отвечать" else page,fontSize=if(screenWidth<360.dp)17.sp else 19.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
  if(page=="Главная"&&!width)AmenStatus(running,activeText="Активен",inactiveText="Стоп")
  if(!width)IconButton(onClick={nav("Настройки")}){Icon(Icons.Outlined.Settings,contentDescription="Настройки",tint=cyan)}
  }
@@ -281,7 +281,7 @@ class MainActivity:ComponentActivity(){
  if(!editable)Tile("Сессия уже открыта","Чтобы изменить API-данные, сначала закрой текущее подключение. Не выходи из аккаунта без необходимости.")
  OutlinedTextField(apiId,{apiId=it.filter{c->c.isDigit()}},enabled=editable,label={Text("API ID")},modifier=Modifier.fillMaxWidth(),singleLine=true)
  OutlinedTextField(hash,{hash=it.trim()},enabled=editable,label={Text(if(savedHash)"API Hash (сохранён; замена необязательна)" else "API Hash (32 символа)")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth(),singleLine=true)
- Action("Сохранить и продолжить",editable&&apiId.toIntOrNull()?.let{it>0}==true&&(hash.matches(Regex("[a-fA-F0-9]{32}"))||(hash.isBlank()&&savedHash))){
+ Action("Сохранить и продолжить",editable&&apiId.toIntOrNull()?.let{it>0}==true&&(hash.matches(Regex("[a-fA-F0-9]{32}"))||(hash.isBlank()&&savedHash&&apiId==s.get("td_api_id")))){
   try{if(hash.isNotBlank())s.saveSecret("td_api_hash",hash);s.put("td_api_id",apiId);hash="";revision++;nav(loginPage);status="API-данные сохранены"}catch(e:Exception){status="Ошибка сохранения"}
  }
  Text("API ID и API Hash обязательны для TDLib даже при QR-входе. При ошибке выдачи данных на сайте Telegram используй режим бота, пока не получишь свои API-данные.",fontSize=12.sp,lineHeight=17.sp,color=AmenMuted)
@@ -293,13 +293,14 @@ class MainActivity:ComponentActivity(){
  val editable=account.phase in listOf("idle","unavailable")
  var phone by remember{mutableStateOf("")}
  var pendingPhone by remember{mutableStateOf("")}
+ var pendingQr by remember{mutableStateOf(false)}
  var code by remember{mutableStateOf("")}
  var password by remember{mutableStateOf("")}
  var confirmLogout by remember{mutableStateOf(false)}
- LaunchedEffect(page,account.phase,pendingPhone){
-  if(account.phase=="phone"&&qrMode)PersonalAccount.qr()
-  else if(account.phase=="phone"&&pendingPhone.isNotBlank()){val n=pendingPhone;pendingPhone="";PersonalAccount.phone(n);phone=""}
-  else if(account.phase=="ready")pendingPhone=""
+ LaunchedEffect(page,account.phase,pendingPhone,pendingQr){
+  if(account.phase=="phone"&&qrMode&&pendingQr){pendingQr=false;PersonalAccount.qr()}
+  else if(account.phase=="phone"&&!qrMode&&pendingPhone.isNotBlank()){val n=pendingPhone;pendingPhone="";PersonalAccount.phone(n);phone=""}
+  else if(account.phase=="ready"){pendingPhone="";pendingQr=false}
  }
  Box(Modifier.fillMaxWidth().padding(vertical=8.dp),contentAlignment=Alignment.Center){
   Box(Modifier.size(88.dp).background(Brush.radialGradient(listOf(cyan.copy(alpha=.24f),Color.Transparent))),contentAlignment=Alignment.Center){
@@ -308,7 +309,7 @@ class MainActivity:ComponentActivity(){
  }
  Text(if(qrMode)"Подключение по QR-коду" else "Введи номер своего Telegram",fontSize=17.sp,lineHeight=22.sp,fontWeight=FontWeight.Bold,modifier=Modifier.align(Alignment.CenterHorizontally))
  Text(if(qrMode)"Подтверди вход через Telegram на другом устройстве." else "Telegram отправит код подтверждения. Если включена двухэтапная проверка, потребуется пароль.",fontSize=12.sp,lineHeight=17.sp,color=AmenMuted)
- AmenAuthProgress(account.phase)
+ AmenAuthProgress(if(savedCredentials&&editable)"phone" else account.phase)
  if(!PersonalAccount.available)Tile("Нужна полная версия","TDLib не включена в эту сборку. Вход по телефону и QR недоступен.")
  else if(!savedCredentials&&editable){
   Tile("Однократная настройка","Перед первым входом нужны API ID и API Hash приложения Telegram. После сохранения они не будут запрашиваться каждый раз.")
@@ -317,7 +318,7 @@ class MainActivity:ComponentActivity(){
   "idle","unavailable","phone"->{
    if(qrMode){
     Action(if(editable)"Получить QR-код" else "Запросить QR-код повторно"){
-     if(editable)PersonalAccount.start(this@MainActivity,s) else PersonalAccount.qr()
+     if(editable){pendingQr=true;PersonalAccount.start(this@MainActivity,s)} else PersonalAccount.qr()
     }
     Tile("Как отсканировать","Telegram на другом устройстве → Настройки → Устройства → Подключить устройство. Наведи камеру на QR-код, который появится здесь.")
    }else{
@@ -328,13 +329,13 @@ class MainActivity:ComponentActivity(){
    }
   }
   "starting","parameters","identifying"->{LinearProgressIndicator(Modifier.fillMaxWidth());Text("Подключение к Telegram…",fontSize=12.sp,color=AmenMuted)}
-  "code"->{OutlinedTextField(code,{code=it},label={Text("Код из Telegram")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth(),singleLine=true);Action("Подтвердить код",code.isNotBlank()){PersonalAccount.code(code);code=""}}
+  "code"->{if(qrMode){Tile("Ожидается код входа по телефону","Продолжи начатую авторизацию или отмени её, чтобы получить QR-код.");LinkTile("Продолжить вход по телефону","Ввести код Telegram"){loginPreference="phone";nav("Вход по телефону")}}else{OutlinedTextField(code,{code=it},label={Text("Код из Telegram")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth(),singleLine=true);Action("Подтвердить код",code.isNotBlank()){PersonalAccount.code(code);code=""}}}
   "password"->{OutlinedTextField(password,{password=it},label={Text("Пароль двухэтапной проверки")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth(),singleLine=true);Action("Подтвердить пароль",password.isNotBlank()){PersonalAccount.password(password);password=""}}
   "qr"->{if(qrMode){if(account.qr.isNotBlank())QrImage(account.qr);Text("Открой Telegram на другом устройстве → Настройки → Устройства → Подключить устройство.",fontSize=12.sp,lineHeight=17.sp,color=AmenMuted)}else{Tile("Открыта QR-авторизация","Чтобы начать вход по номеру, закрой текущую попытку подключения.");LinkTile("Вернуться к QR-коду","Продолжить текущую авторизацию"){loginPreference="qr";nav("Вход через QR-код")}}}
   "ready"->{Tile("Личный аккаунт подключён",account.account);Action("Мои группы и чаты"){nav("Личные чаты Telegram")};LinkTile("От чьего имени отвечать","Выбрать личный режим"){nav("Отправитель")};TextButton(onClick={confirmLogout=true}){Text("Выйти из аккаунта")}}
  }
  if(account.detail.isNotBlank())Tile("Состояние подключения",account.detail)
- if(!editable&&account.phase!="closing")TextButton(onClick={pendingPhone="";PersonalAccount.close()}){Text(if(account.phase=="ready")"Закрыть подключение, сохранив сессию" else "Отменить текущую попытку")}
+ if(!editable&&account.phase!="closing")TextButton(onClick={pendingPhone="";pendingQr=false;PersonalAccount.close()}){Text(if(account.phase=="ready")"Закрыть подключение, сохранив сессию" else "Отменить текущую попытку")}
  if(editable&&savedCredentials)TextButton(onClick={nav("Telegram API")}){Text("Изменить API-данные")}
  if(confirmLogout)AlertDialog(onDismissRequest={confirmLogout=false},title={Text("Завершить сессию Telegram?")},text={Text("Для следующего входа потребуется авторизация.")},confirmButton={TextButton(onClick={confirmLogout=false;PersonalAccount.logout()}){Text("Выйти")}},dismissButton={TextButton(onClick={confirmLogout=false}){Text("Отмена")}})
  if(editable)TextButton(onClick={loginPreference=if(qrMode)"phone" else "qr";nav(if(qrMode)"Вход по телефону" else "Вход через QR-код")},modifier=Modifier.align(Alignment.CenterHorizontally)){Text(if(qrMode)"Войти по номеру телефона" else "Войти через QR-код")}
