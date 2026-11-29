@@ -218,9 +218,10 @@ class AssistantService:Service(){
   }
   if(consent.grant(token,id,topic,user,cid,choice.version))ack("Согласие на 24 часа. Отправь /amen_ai_local и свой вопрос.") else ack("Условия изменились или не настроены. Отправь /amen_ai.")
  }
- private fun botKeyboard():JSONObject{
+ private fun botKeyboard(owner:Boolean=false,panel:Boolean=false):JSONObject{
   val rows=JSONArray()
-  BotMenuPolicy.rows.forEach{row->rows.put(JSONArray().apply{row.forEach{put(JSONObject().put("text",it))}})}
+  val layout=if(owner&&panel)BotOwnerPolicy.rows else BotMenuPolicy.rows+(if(owner)listOf(listOf(BotOwnerPolicy.PANEL)) else emptyList())
+  layout.forEach{row->rows.put(JSONArray().apply{row.forEach{put(JSONObject().put("text",it))}})}
   return JSONObject().put("keyboard",rows).put("resize_keyboard",true).put("is_persistent",true).put("one_time_keyboard",false).put("input_field_placeholder","Выбери действие или введи команду")
  }
  private suspend fun handleBotMenu(token:String,m:JSONObject,botUsername:String,metadataOnly:Boolean){
@@ -235,13 +236,33 @@ class AssistantService:Service(){
   val key=BotConsentPolicy.scope(token,id,0,id,"")
   val now=System.currentTimeMillis()
   val stamp=m.optLong("date")*1000L
+  fun isOwner()=BotOwnerPolicy.authorized(BotOwner(s).id(token),from.optLong("id"),id,chat.optString("type")=="private",from.optBoolean("is_bot"))
+  val ownerAction=BotOwnerPolicy.action(input)
+  if(input=="/myid"||ownerAction!=null){
+   if(metadataOnly||!running||s.secret("bot")!=token||SenderPolicy.mode(s)!=SenderMode.BOT||!BotOwnerPolicy.fresh(stamp,now))return
+   fun ownerSend(text:String,panel:Boolean=false){Api.telegram(token,"sendMessage",JSONObject().put("chat_id",id).put("text",text).put("reply_markup",botKeyboard(isOwner(),panel&&isOwner())))}
+   if(input=="/myid"){ownerSend("Твой Telegram ID: "+id+"\nВведи его в настройках Amen, если ты владелец. Эта команда сама не выдаёт права.");return}
+   if(!isOwner()){ownerSend("Команда доступна только владельцу бота.");return}
+   when(ownerAction){
+    "panel"->ownerSend("⚙ Панель владельца\nУправление автоответами. Согласия, разрешения чатов и расписание остаются обязательными.",true)
+    "status"->ownerSend("Бот: "+botStatus+"\nАвтоответы: "+(if(s.flag("auto_send"))"включены" else "выключены")+"\nРежим активности: "+(if(ActivityGate.allowed(s))"разрешено" else "пауза")+"\nМодель: "+ModelPolicy.provider(s),true)
+    "on","off"->{
+     if(!isOwner()||s.secret("bot")!=token||!running)return
+     s.setFlag("auto_send",ownerAction=="on")
+     s.log(if(ownerAction=="on")"Владелец: автоответы включены через Telegram" else "Владелец: автоответы выключены через Telegram")
+     ownerSend(if(ownerAction=="on")"Автоответы включены. Остальные ограничения продолжают действовать." else "Автоответы выключены.",true)
+    }
+    "back"->ownerSend("Главное меню")
+   }
+   return
+  }
   if(action=="revoke"||action=="no"){
    policy.revoke(token,id,0,id,"");privateNotices.remove(key)
-   if(!metadataOnly&&ActivityGate.allowed(s))Api.telegram(token,"sendMessage",JSONObject().put("chat_id",id).put("text","Согласие не действует. Локальный ИИ не обрабатывает твои вопросы.").put("reply_markup",botKeyboard()))
+   if(!metadataOnly&&ActivityGate.allowed(s))Api.telegram(token,"sendMessage",JSONObject().put("chat_id",id).put("text","Согласие не действует. Локальный ИИ не обрабатывает твои вопросы.").put("reply_markup",botKeyboard(isOwner())))
    return
   }
   if(metadataOnly||!running||s.secret("bot")!=token||!ActivityGate.allowed(s)||stamp<=0||stamp>now+1000L||now-stamp>ReplyPolicy.MAX_AGE)return
-  fun send(text:String){Api.telegram(token,"sendMessage",JSONObject().put("chat_id",id).put("text",text).put("reply_markup",botKeyboard()))}
+  fun send(text:String){Api.telegram(token,"sendMessage",JSONObject().put("chat_id",id).put("text",text).put("reply_markup",botKeyboard(isOwner())))}
   fun enabled()=running&&s.secret("bot")==token&&SenderPolicy.mode(s)==SenderMode.BOT&&s.flag("auto_send")&&s.flag("bot_private_ai")&&ActivityGate.allowed(s)
   fun notice(){
    if(!policy.configured()||!enabled()){send("Локальные ответы в личке с ботом пока не включены или условия обработки не настроены.");return}

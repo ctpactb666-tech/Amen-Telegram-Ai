@@ -953,6 +953,7 @@ class MainActivity:ComponentActivity(){
  }
  "Бот"->ScreenContent {
  AmenSection("Бот · управление","Настройка обычного бота и Telegram Business")
+ LinkTile("Владелец бота","Telegram ID и права управляющих команд"){nav("Владелец бота")}
  val token=runCatching{s.secret("bot")}.getOrDefault("")
  Tile("Состояние",if(token.isBlank())"Токен не настроен" else if(running&&SenderPolicy.mode(s)==SenderMode.BOT)AssistantService.botStatus else "Служба бота остановлена")
  LinkTile("Подключение бота","BotFather, токен и права"){nav("Telegram Business")}
@@ -981,6 +982,27 @@ class MainActivity:ComponentActivity(){
   Api.telegram(token,"setMyCommands",JSONObject().put("commands",commands))
   "Меню команд обновлено."
  }}
+ }
+ "Владелец бота"->ScreenContent {
+ AmenSection("Владелец / суперадминистратор","Привязка к Telegram ID")
+ val token=runCatching{s.secret("bot")}.getOrDefault("")
+ val owner=remember{BotOwner(s)}
+ val current=remember(revision,token){owner.id(token)}
+ var input by remember(token){mutableStateOf(current?.toString().orEmpty())}
+ var confirm by remember{mutableStateOf(false)}
+ var clear by remember{mutableStateOf(false)}
+ Tile("Роль",if(current!=null)"Владелец · ID "+current else "Владелец не назначен. Управляющие команды закрыты.")
+ Tile("Как узнать свой ID","Запусти бота и в личном чате отправь /myid. Скопируй число сюда. Не используй @username или ID группы.")
+ OutlinedTextField(input,{input=it.filter{ch->ch in '0'..'9'}.take(16)},label={Text("Мой Telegram ID")},singleLine=true,modifier=Modifier.fillMaxWidth())
+ Action("Привязать владельца",!running&&!busy&&token.isNotBlank()&&BotOwnerPolicy.parseId(input)!=null&&BotOwnerPolicy.parseId(input)!=current){confirm=true}
+ if(running)Tile("Изменение владельца","Останови службу в разделе «Бот», чтобы изменить ID.")
+ if(token.isBlank())LinkTile("Подключение бота","Сначала сохрани токен"){nav("Telegram Business")}
+ if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Назначить владельца?")},text={Text("ID "+input+" получит доступ к управляющим командам этого бота. Проверь число.")},confirmButton={TextButton(onClick={confirm=false;val id=BotOwnerPolicy.parseId(input);if(!AssistantService.running&&id!=null)runCatching{owner.save(token,id);revision++;status="Владелец привязан"}.onFailure{status="Не удалось сохранить ID"}}){Text("Подтвердить")}},dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
+ Action("Удалить привязку",!running&&current!=null){clear=true}
+ if(clear)AlertDialog(onDismissRequest={clear=false},title={Text("Удалить привязку владельца?")},text={Text("Управляющие команды в Telegram станут недоступны.")},confirmButton={TextButton(onClick={clear=false;if(!AssistantService.running)runCatching{owner.clear();input="";revision++;status="Привязка удалена"}.onFailure{status="Не удалось удалить привязку"}}){Text("Удалить")}},dismissButton={TextButton(onClick={clear=false}){Text("Отмена")}})
+ Tile("Панель владельца","После привязки запусти бота и отправь /start или /owner со своего аккаунта. Дополнительное нижнее меню: состояние, включение и выключение автоответов.")
+ Tile("Защита","Проверяется Telegram from.id в личке самого бота. В группах и Business управляющие команды не выполняются. Смена токена требует новой привязки. Привязка не блокирует настройки Android от человека с доступом к разблокированному устройству.")
+ LinkTile("Управление ботом","Запуск, остановка и остальные настройки"){nav("Бот")}
  }
  "Согласия пользователей"->ScreenContent {
  AmenSection("Согласия пользователей","Локальный ИИ · Bot API")
@@ -1089,6 +1111,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Ресурсы устройства","Мониторинг нагрузки"){nav("Ресурсы")}
  LinkTile("Статистика ИИ","Токены и тарифы"){nav("Статистика ИИ")}
  LinkTile("Бот","Настройки ассистента и согласия"){nav("Бот")}
+ LinkTile("Владелец бота","Привязка моего Telegram ID"){nav("Владелец бота")}
  LinkTile("Подключение Telegram","Авторизация и бот"){nav("Подключение Telegram")}
  LinkTile("Правила ответов","Управление автоматизацией"){nav("Правила ответов")}
  LinkTile("Режим активности","Расписание и временная пауза"){nav("Режим активности")}
