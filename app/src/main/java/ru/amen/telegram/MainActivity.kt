@@ -217,6 +217,7 @@ class MainActivity:ComponentActivity(){
  }
  "Telegram Business"->ScreenContent {
  AmenSection("Подключение бота","Bot API · отдельный способ подключения")
+ LinkTile("Управление ботом","Настройки ассистента, команды и согласия"){nav("Бот")}
  Tile("Обычный бот в группе","Добавляется в группу и отправляет сообщения от своего имени.")
  Tile("Telegram Business","Отвечает от твоего имени только в разрешённых личных чатах, после привязки.")
  LinkTile("Хочу отвечать от себя в группе","Telegram Web без API, без добавления бота"){nav("Telegram Web без API")}
@@ -938,6 +939,7 @@ class MainActivity:ComponentActivity(){
  }
  "Инструменты"->ScreenContent {
  LinkTile("Поручения","Задания, сроки и черновики"){nav("Поручения")}
+ LinkTile("Бот","Управление ассистентом, меню и согласия"){nav("Бот")}
  LinkTile("Подключение Telegram","Bot Token и способы входа"){nav("Подключение Telegram")}
  LinkTile("Модели ИИ","Подключение и загрузка"){nav("Модели")}
  LinkTile("Черновики ответов","Редактор ИИ"){nav("Черновики")}
@@ -947,6 +949,57 @@ class MainActivity:ComponentActivity(){
  LinkTile("История","Журнал событий"){nav("История")}
  LinkTile("База знаний","Локальная память"){nav("База знаний")}
  LinkTile("Диагностика","Проверить готовность помощника"){nav("Диагностика")}
+ }
+ "Бот"->ScreenContent {
+ AmenSection("Бот · управление","Настройка обычного бота и Telegram Business")
+ val token=runCatching{s.secret("bot")}.getOrDefault("")
+ Tile("Состояние",if(token.isBlank())"Токен не настроен" else if(running&&SenderPolicy.mode(s)==SenderMode.BOT)AssistantService.botStatus else "Служба бота остановлена")
+ LinkTile("Подключение бота","BotFather, токен и права"){nav("Telegram Business")}
+ Action("Запустить бота",!running&&!busy&&token.isNotBlank()){
+  s.setFlag("web_mode_selected",false);s.put("sender_mode",SenderMode.BOT.name);revision++
+  runCatching{startForegroundService(Intent(this@MainActivity,AssistantService::class.java));if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS)}.onFailure{status="Не удалось запустить бота"}
+ }
+ if(running&&SenderPolicy.mode(s)==SenderMode.BOT)Action("Остановить бота"){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
+ LinkTile("Группы и чаты бота","Разрешения для конкретных групп и топиков"){nav("Чаты")}
+ Flag("Автоматическая отправка","Только разрешённые чаты",s,"auto_send")
+ Flag("Приветствия в группах","Без использования ИИ",s,"group_greetings")
+ Flag("Локальный ИИ в группах","Явный вопрос после согласия",s,"group_local_ai")
+ Flag("Личные сообщения Business","Разрешённые личные чаты",s,"private_enabled")
+ Flag("Локальный ИИ в Business","Явный вопрос после согласия",s,"local_ai_reply")
+ LinkTile("Модель ИИ",ModelPolicy.provider(s)){nav("Модели")}
+ LinkTile("Манера общения",TonePolicy.selected(s).label){nav("Манера общения")}
+ LinkTile("Режим активности","Расписание и пауза"){nav("Режим активности")}
+ LinkTile("Согласия пользователей","Обязательны для локального ИИ в Bot API"){nav("Согласия пользователей")}
+ Tile("Меню Telegram","/start · /help · /amen_ai · /privacy · /amen_ai_local · /amen_revoke")
+ Action("Установить меню команд в Telegram",!busy&&token.isNotBlank()){work{
+  val commands=org.json.JSONArray()
+  listOf("start" to "Меню помощника","help" to "Справка","amen_ai" to "Условия и согласие","amen_ai_local" to "Задать свой вопрос","amen_revoke" to "Отозвать согласие","privacy" to "Обработка данных").forEach{(command,description)->commands.put(JSONObject().put("command",command).put("description",description))}
+  Api.telegram(token,"setMyCommands",JSONObject().put("commands",commands))
+  "Меню команд обновлено."
+ }}
+ }
+ "Согласия пользователей"->ScreenContent {
+ AmenSection("Согласия пользователей","Локальный ИИ · Bot API")
+ val token=runCatching{s.secret("bot")}.getOrDefault("")
+ val policy=remember{BotConsent(s)}
+ Field("Оператор персональных данных",s,"consent_operator")
+ Field("Контакт для отзыва и удаления данных",s,"consent_contact")
+ Flag("Разрешение платформы подтверждено","Включай только если условия Telegram допускают этот сценарий и получено необходимое разрешение",s,"consent_platform_permission")
+ Tile("Готовность",if(policy.configured())"Уведомление настроено" else "ИИ заблокирован до заполнения полей и подтверждения разрешения")
+ Tile("Текст уведомления",policy.notice())
+ Tile("Правила","Согласие действует 24 часа в одном чате/топике. Каждый вопрос — отдельная команда. Изменение текста оператора или контакта аннулирует старую версию. Отказ и отзыв удаляют запись.")
+ val entries=remember(revision,token){if(token.isBlank())emptyList() else policy.entries(token)}
+ Text("Записи согласий: "+entries.size)
+ var confirmClear by remember{mutableStateOf(false)}
+ var removeEntry by remember{mutableStateOf<BotConsent.Entry?>(null)}
+ Action("Аннулировать все согласия этого бота",entries.isNotEmpty()){confirmClear=true}
+ if(confirmClear)AlertDialog(onDismissRequest={confirmClear=false},title={Text("Аннулировать все согласия?")},text={Text("Пользователи должны будут подтвердить согласие заново.")},confirmButton={TextButton(onClick={policy.clear(token);revision++;confirmClear=false}){Text("Аннулировать")}},dismissButton={TextButton(onClick={confirmClear=false}){Text("Отмена")}})
+ entries.take(100).forEach{entry->
+  Tile("Пользователь "+entry.user,"Чат "+entry.chat+" · топик "+entry.topic+"\n"+DateFormat.getDateTimeInstance().format(Date(entry.at))+" · "+if(policy.configured()&&entry.revision==policy.revision())"Действует" else "Не действует")
+  TextButton(onClick={removeEntry=entry}){Text("Аннулировать")}
+ }
+ if(entries.size>100)Text("Показаны последние 100 записей.")
+ removeEntry?.let{entry->AlertDialog(onDismissRequest={removeEntry=null},title={Text("Аннулировать согласие?")},confirmButton={TextButton(onClick={policy.remove(entry.key);revision++;removeEntry=null}){Text("Аннулировать")}},dismissButton={TextButton(onClick={removeEntry=null}){Text("Отмена")}})}
  }
  "Поручения"->ScreenContent {
  AmenSection("Поручения","Задания, сроки и черновики")
@@ -1031,6 +1084,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Модели ИИ","OpenAI, Groq, Grok, DeepSeek, Gemini"){nav("Модели")}
  LinkTile("Ресурсы устройства","Мониторинг нагрузки"){nav("Ресурсы")}
  LinkTile("Статистика ИИ","Токены и тарифы"){nav("Статистика ИИ")}
+ LinkTile("Бот","Настройки ассистента и согласия"){nav("Бот")}
  LinkTile("Подключение Telegram","Авторизация и бот"){nav("Подключение Telegram")}
  LinkTile("Правила ответов","Управление автоматизацией"){nav("Правила ответов")}
  LinkTile("Режим активности","Расписание и временная пауза"){nav("Режим активности")}

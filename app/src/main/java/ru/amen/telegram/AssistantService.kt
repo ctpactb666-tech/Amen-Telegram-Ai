@@ -47,7 +47,7 @@ class AssistantService:Service(){
  activeToken=token
  }
  val k="offset_"+bot;var offset=s.get(k).toLongOrNull()?:0L
- val allowed=JSONArray().put("business_connection").put("business_message").put("message").put("my_chat_member")
+ val allowed=JSONArray().put("business_connection").put("business_message").put("message").put("my_chat_member").put("callback_query")
  val metadataOnly=initialSync||scanOnly
  val a=Api.telegram(token,"getUpdates",JSONObject().put("offset",offset).put("timeout",if(initialSync)0 else 45).put("allowed_updates",allowed)).getJSONArray("result")
  botStatus=if(scanOnly)"Поиск чатов активен · без автоответов" else "Получение событий активно"
@@ -70,10 +70,15 @@ class AssistantService:Service(){
   s.log(businessStatus);return
  }
  val directory=ChatDirectory(s,token)
+ val callback=u.optJSONObject("callback_query")
+ if(callback!=null){if(!metadataOnly)handleConsentCallback(token,directory,callback);return}
  val membership=u.optJSONObject("my_chat_member")
  if(membership!=null){val ch=membership.optJSONObject("chat")?:return;val kind=ch.optString("type");if(kind=="group"||kind=="supergroup"){val entry=KnownChat(ch.getLong("id"),ch.optString("title"),true,ch.optBoolean("is_forum"));val member=membership.optJSONObject("new_chat_member");val state=member?.optString("status");if(state=="left"||state=="kicked"||(state=="restricted"&&member?.optBoolean("is_member")!=true))directory.removeGroup(entry.id) else if(state in setOf("member","administrator","creator","restricted"))directory.remember(entry)};return}
  val ordinary=u.optJSONObject("message")
- if(ordinary!=null){handleGroup(token,directory,ordinary,metadataOnly,botUsername);return}
+ if(ordinary!=null){
+ if(!metadataOnly&&ordinary.optJSONObject("chat")?.optString("type")=="private"){handleBotMenu(token,ordinary,botUsername);return}
+ handleGroup(token,directory,ordinary,metadataOnly,botUsername);return
+ }
  val m=u.optJSONObject("business_message")?:return
  val chat=m.optJSONObject("chat")?:return;if(chat.optString("type")!="private")return
  val id=chat.optLong("id").toString();val from=m.optJSONObject("from")?:return
@@ -87,6 +92,10 @@ class AssistantService:Service(){
  if(permitted()){s.put("last_owner_"+id,System.currentTimeMillis().toString());s.log("Ручной ответ: пауза автоответа в чате "+id)};return
  }
  if(m.optString("text").isBlank())return
+ val cid=m.optString("business_connection_id");if(cid.isBlank())return
+ val user=from.optLong("id");val consent=BotConsent(s)
+ val input=m.optString("text").trim()
+ if(input=="/amen_revoke"){consent.revoke(token,chat.getLong("id"),0,user,cid);return}
  if(System.currentTimeMillis()-m.optLong("date")*1000L>ReplyPolicy.MAX_AGE)return
  if(!permitted()){s.log("Пропущен личный чат ID "+id+" (вне списка)");return}
  if(!s.flag("private_enabled")||!s.flag("auto_send")||!ActivityGate.allowed(s)){s.log("Обращение в разрешённом чате "+id+"; автоответ выключен");return}
@@ -96,7 +105,6 @@ class AssistantService:Service(){
  val greeting=if(s.flag("private_greetings"))GreetingPolicy.reply(incoming) else null
  if(ai&&!help&&query==null&&greeting==null)return
  val template=s.get("template").trim();if(!ai&&greeting==null&&(template.isBlank()||template.length>4096))return
- val cid=m.optString("business_connection_id");if(cid.isBlank())return
  val c=Api.telegram(token,"getBusinessConnection",JSONObject().put("business_connection_id",cid)).getJSONObject("result")
  if(!c.optBoolean("is_enabled")||!(c.optJSONObject("rights")?.optBoolean("can_reply")?:c.optBoolean("can_reply")))return
  val k="last_reply_"+id;val interval=if(ai)5000L else ReplyPolicy.MIN_INTERVAL
@@ -104,13 +112,16 @@ class AssistantService:Service(){
  val now=System.currentTimeMillis()
  currentCoroutineContext().ensureActive()
  if(s.secret("bot")!=token||!eligible(now))return
- val text=if(greeting!=null)greeting else if(help)LocalReplyProtocol.NOTICE else if(query!=null){
+ if(help||(query!=null&&!consent.allowed(token,chat.getLong("id"),0,user,cid))){
+  s.putDurable(k,now.toString());sendConsentNotice(token,m,0,cid,user);return
+ }
+ val text=if(greeting!=null)greeting else if(query!=null){
  if(!s.flag("local_ai_reply")||ModelPolicy.provider(s)!="Локальная модель")return
  Api.localReply(applicationContext,s,query)
  }else template
  currentCoroutineContext().ensureActive()
  val sendAt=System.currentTimeMillis()
- if(s.secret("bot")!=token||s.flag("local_ai_reply")!=ai||(query!=null&&ModelPolicy.provider(s)!="Локальная модель")||!eligible(sendAt)||(greeting!=null&&!s.flag("private_greetings")))return
+ if(s.secret("bot")!=token||s.flag("local_ai_reply")!=ai||(query!=null&&(ModelPolicy.provider(s)!="Локальная модель"||!consent.allowed(token,chat.getLong("id"),0,user,cid)))||!eligible(sendAt)||(greeting!=null&&!s.flag("private_greetings")))return
  s.putDurable(k,sendAt.toString());if(!ActivityGate.allowed(s))return;Api.telegram(token,"sendMessage",JSONObject().put("business_connection_id",cid).put("chat_id",chat.getLong("id")).put("text",LocalReplyProtocol.disclose(text)).put("reply_parameters",JSONObject().put("message_id",m.getLong("message_id"))))
  s.log((if(greeting!=null)"Отправлено приветствие" else if(query!=null)"Отправлен локальный ИИ-ответ" else if(help)"Отправлено описание ИИ" else "Отправлен шаблон")+" в личный чат "+id)
  }
@@ -133,11 +144,13 @@ class AssistantService:Service(){
  if(metadataOnly)return
  val from=m.optJSONObject("from")?:return
  if(from.optBoolean("is_bot")||m.has("sender_chat")||m.has("via_bot"))return
- if(!SenderPolicy.permitsBotGroup(SenderPolicy.mode(s))||!s.flag("auto_send")||!directory.groupAllowed(id,forum,topic))return
  val raw=m.optString("text").trim()
  val command=raw.substringBefore(" ");val addressed=command.substringAfter("@","")
  if(addressed.isNotBlank()&&!addressed.equals(botUsername,true))return
  val input=command.substringBefore("@")+raw.removePrefix(command)
+ val user=from.optLong("id");val consent=BotConsent(s)
+ if(input=="/amen_revoke"){consent.revoke(token,id,topic,user,"");return}
+ if(!SenderPolicy.permitsBotGroup(SenderPolicy.mode(s))||!s.flag("auto_send")||!directory.groupAllowed(id,forum,topic))return
  val hello=if(s.flag("group_greetings"))GreetingPolicy.reply(raw) else null
  val help=s.flag("group_local_ai")&&input==LocalReplyProtocol.HELP
  val query=if(s.flag("group_local_ai"))LocalReplyProtocol.query(input) else null
@@ -149,15 +162,73 @@ class AssistantService:Service(){
  fun allowed()=running&&s.secret("bot")==token&&SenderPolicy.permitsBotGroup(SenderPolicy.mode(s))&&s.flag("auto_send")&&ActivityGate.allowed(s)&&directory.groupAllowed(id,forum,topic)&&(if(hello!=null)s.flag("group_greetings") else s.flag("group_local_ai")&&(query==null||ModelPolicy.provider(s)=="Локальная модель"))
  currentCoroutineContext().ensureActive()
  if(!ReplyPolicy.eligible(now,stamp,s.get(k).toLongOrNull()?:0L,0L,allowed(),true,running,interval))return
- val reply=hello?:if(help)LocalReplyProtocol.NOTICE else Api.localReply(applicationContext,s,query?:return)
+ if(help||(query!=null&&!consent.allowed(token,id,topic,user,""))){
+  s.putDurable(k,now.toString());sendConsentNotice(token,m,topic,"",user);return
+ }
+ val reply=hello?:Api.localReply(applicationContext,s,query?:return)
  currentCoroutineContext().ensureActive()
  val sentAt=System.currentTimeMillis()
  if(!ReplyPolicy.eligible(sentAt,stamp,s.get(k).toLongOrNull()?:0L,0L,allowed(),true,running,interval))return
  val data=JSONObject().put("chat_id",id).put("text",LocalReplyProtocol.disclose(reply)).put("reply_parameters",JSONObject().put("message_id",m.getLong("message_id")))
  if(forum&&topic>1)data.put("message_thread_id",topic)
- if(!allowed())return
- s.putDurable(k,sentAt.toString());if(!allowed())return;Api.telegram(token,"sendMessage",data)
+ if(!allowed()||(query!=null&&!consent.allowed(token,id,topic,user,"")))return
+ s.putDurable(k,sentAt.toString());if(!allowed()||(query!=null&&!consent.allowed(token,id,topic,user,"")))return;Api.telegram(token,"sendMessage",data)
  s.log((if(hello!=null)"Приветствие обычного бота" else if(help)"Отправлено описание ИИ" else "Отправлен локальный ИИ-ответ")+" в группе "+id+", топик "+topic)
+ }
+ private fun sendConsentNotice(token:String,m:JSONObject,topic:Long,cid:String,user:Long){
+  val consent=BotConsent(s)
+  val chat=m.getJSONObject("chat").getLong("id")
+  if(user<=0||!running||s.secret("bot")!=token||!ActivityGate.allowed(s))return
+  val configured=consent.configured()
+  val data=JSONObject().put("chat_id",chat).put("text",if(configured)consent.notice() else "Amen AI: локальные ответы пока отключены. Оператор не завершил настройку условий обработки данных.")
+   .put("reply_parameters",JSONObject().put("message_id",m.getLong("message_id")))
+  if(topic>1)data.put("message_thread_id",topic)
+  if(cid.isNotBlank())data.put("business_connection_id",cid)
+  if(configured){
+   fun button(label:String,action:String)=JSONObject().put("text",label).put("callback_data",BotConsentPolicy.callback(action,user,consent.revision()))
+   data.put("reply_markup",JSONObject().put("inline_keyboard",JSONArray().put(JSONArray().put(button("Согласен","yes")).put(button("Не согласен","no"))).put(JSONArray().put(button("Отозвать согласие","stop")))))
+  }
+  Api.telegram(token,"sendMessage",data)
+ }
+ private fun handleConsentCallback(token:String,directory:ChatDirectory,q:JSONObject){
+  val choice=BotConsentPolicy.parse(q.optString("data"))?:return
+  val qid=q.optString("id");if(qid.isBlank())return
+  fun ack(text:String){Api.telegram(token,"answerCallbackQuery",JSONObject().put("callback_query_id",qid).put("text",text).put("show_alert",true))}
+  val user=q.optJSONObject("from")?.optLong("id")?:0L
+  if(user!=choice.user){ack("Эта кнопка предназначена автору запроса.");return}
+  val msg=q.optJSONObject("message")?:run{ack("Открой новое уведомление /amen_ai.");return}
+  val chat=msg.optJSONObject("chat")?:return
+  val id=chat.optLong("id");val kind=chat.optString("type");val cid=msg.optString("business_connection_id")
+  val forum=chat.optBoolean("is_forum")
+  val topic=if(!forum)0L else msg.optLong("message_thread_id",1L)
+  if(id==0L||topic<0L||user<=0L||kind !in listOf("group","supergroup","private")){ack("Чат не распознан.");return}
+  if(kind=="private"&&(cid.isBlank()||id!=user)){ack("Открой уведомление в исходном чате Business.");return}
+  val consent=BotConsent(s)
+  if(choice.action!="yes"){consent.revoke(token,id,topic,user,cid);ack("Согласие отозвано. ИИ не будет отвечать на твои вопросы.");return}
+  val allowed=if(kind=="private")directory.privateAllowed(id)&&s.flag("private_enabled")&&s.flag("local_ai_reply") else directory.groupAllowed(id,forum,topic)&&s.flag("group_local_ai")
+  if(!allowed||!s.flag("auto_send")||!ActivityGate.allowed(s)||!BotConsentPolicy.fresh(msg.optLong("date")*1000L,System.currentTimeMillis())){
+   ack("Уведомление устарело или автоответы выключены. Отправь /amen_ai.");return
+  }
+  if(cid.isNotBlank()){
+   val c=Api.telegram(token,"getBusinessConnection",JSONObject().put("business_connection_id",cid)).getJSONObject("result")
+   if(!c.optBoolean("is_enabled")||!(c.optJSONObject("rights")?.optBoolean("can_reply")?:c.optBoolean("can_reply"))){ack("Business не разрешает ответы.");return}
+  }
+  if(consent.grant(token,id,topic,user,cid,choice.version))ack("Согласие на 24 часа. Отправь /amen_ai_local и свой вопрос.") else ack("Условия изменились или не настроены. Отправь /amen_ai.")
+ }
+ private fun handleBotMenu(token:String,m:JSONObject,botUsername:String){
+  val chat=m.optJSONObject("chat")?:return;val from=m.optJSONObject("from")?:return
+  val id=chat.optLong("id");if(id<=0||from.optLong("id")!=id||from.optBoolean("is_bot"))return
+  val command=m.optString("text").trim().substringBefore(" ")
+  val addressed=command.substringAfter("@","")
+  if(addressed.isNotBlank()&&!addressed.equals(botUsername,true))return
+  if(command.substringBefore("@") !in listOf("/start","/amen_ai","/help","/privacy"))return
+  if(System.currentTimeMillis()-m.optLong("date")*1000L>ReplyPolicy.MAX_AGE||!ActivityGate.allowed(s))return
+  val key="bot_menu_"+BotConsentPolicy.hash(token+"|"+id)
+  val now=System.currentTimeMillis();if(now-(s.get(key).toLongOrNull()?:0L)<15000L)return
+  val text="Amen AI · помощник\n/start — меню\n/amen_ai — условия работы\n/amen_ai_local вопрос — в разрешённой группе или Business после согласия\n/amen_revoke — отзыв в исходном чате\n/privacy — информация об обработке\nВ этой личке с ботом доступны только справочные команды."
+  val policy=BotConsent(s)
+  s.putDurable(key,now.toString())
+  Api.telegram(token,"sendMessage",JSONObject().put("chat_id",id).put("text",if(command.substringBefore("@")=="/privacy"&&policy.configured())policy.notice() else text))
  }
  override fun onDestroy(){running=false;personalRunning=false;botDiscoveryOnly=false;runEpoch++;PersonalMemory.sessions.clear();scope.cancel();super.onDestroy()}
  companion object{@Volatile var botStatus="Ожидает подключения";private set
