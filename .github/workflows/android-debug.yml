@@ -3,7 +3,7 @@ name: Android debug build
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, "next/**"]
     paths:
       - 'app/**'
       - '*.gradle.kts'
@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 35
     env:
       ORG_GRADLE_PROJECT_amenLicensePublicKey: ${{ vars.AMEN_LICENSE_PUBLIC_KEY }}
-      ORG_GRADLE_PROJECT_amenRootSales: ${{ vars.AMEN_ROOT_SALES }}
+      ORG_GRADLE_PROJECT_amenRootSales: ${{ github.ref == 'refs/heads/main' && vars.AMEN_ROOT_SALES || 'false' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -53,9 +53,11 @@ jobs:
         run: |
           python3 scripts/check_navigation.py
           node qa/web-adapter-smoke.cjs
+          node qa/check-update.cjs --self-test
       - name: Test build verifier
         run: python3 scripts/test_elf_alignment.py
       - name: Prepare persistent signing (when configured)
+        if: github.ref == 'refs/heads/main'
         env:
           AMEN_SIGNING_BASE64: ${{ secrets.AMEN_SIGNING_BASE64 }}
           AMEN_SIGNING_STORE_PASSWORD: ${{ secrets.AMEN_SIGNING_STORE_PASSWORD }}

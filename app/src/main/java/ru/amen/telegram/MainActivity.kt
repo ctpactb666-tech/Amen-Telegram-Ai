@@ -65,12 +65,17 @@ class MainActivity:ComponentActivity(){
  @Composable private fun Amen(){
  val s=remember{Store(this)}
  val scope=rememberCoroutineScope()
+ val cabinetSession=remember{CabinetSession()}
+ val keyguard=remember{getSystemService(android.app.KeyguardManager::class.java)}
+ fun cabinetAllowed()=cabinetSession.allowed(android.os.SystemClock.elapsedRealtime(),keyguard.isDeviceLocked,keyguard.isDeviceSecure)
+ fun requireCabinet(){check(cabinetAllowed()){"Сеанс кабинета закрыт. Подтверди вход снова."}}
  var page by rememberSaveable{mutableStateOf(if(s.flag("onboard"))"Главная" else "Добро пожаловать")}
  DisposableEffect(page){
-  val secure=page=="Лицензии Root PRO"||page=="Root PRO"
+  val cabinetPage=page=="Лицензии Root PRO"
+  val secure=cabinetPage||page=="Root PRO"
   val already=(window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0
   if(secure&&!already)window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-  onDispose{if(secure&&!already)window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)}
+  onDispose{if(secure&&!already)window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);if(cabinetPage)cabinetSession.lock()}
  }
  val motion=s.flag("ui_motion",true)
  val transition=remember{Animatable(1f)}
@@ -122,7 +127,7 @@ class MainActivity:ComponentActivity(){
  val activeTab=if(botHub)"Бот" else LayoutPolicy.tab(page)
  val nav: (String)->Unit={target->
   botHub=target=="Бот"||target in listOf("Владелец бота","Согласия пользователей","Telegram Business","Ответы бота")||(botHub&&target in botPages)
-  if(page!=target){page=target;status=""}
+  if(page!=target){if(page=="Лицензии Root PRO")cabinetSession.lock();page=target;status=""}
  }
  val loginPage=if(loginPreference=="qr")"Вход через QR-код" else "Вход по телефону"
  fun backDestination()=if(botHub&&page!="Бот")"Бот" else if(page=="Telegram API")loginPage else LayoutPolicy.parent(page)
@@ -1277,6 +1282,17 @@ class MainActivity:ComponentActivity(){
  }
  "Лицензии Root PRO"->ScreenContent {
  AmenSection("Кабинет лицензий","Только обладатель закрытого ключа выпуска")
+ var unlocked by remember{mutableStateOf(false)}
+ val confirmCredential=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
+  if(result.resultCode==android.app.Activity.RESULT_OK&&page=="Лицензии Root PRO"&&keyguard.isDeviceSecure){cabinetSession.unlock(android.os.SystemClock.elapsedRealtime());unlocked=cabinetAllowed();revision++}else{cabinetSession.lock();unlocked=false;status="Вход не подтверждён"}
+ }
+ LaunchedEffect(Unit){while(true){if(!cabinetAllowed()){cabinetSession.lock();unlocked=false};delay(500)}}
+ if(!unlocked||!cabinetAllowed()){
+  Tile("Кабинет закрыт",if(keyguard.isDeviceSecure)"Подтверди PIN, пароль или графический ключ Android. Сеанс действует 5 минут." else "Сначала установи защищённую блокировку экрана в настройках Android.")
+  Action("Подтвердить вход",!busy&&keyguard.isDeviceSecure){val intent=keyguard.createConfirmDeviceCredentialIntent("Кабинет Amen Root PRO","Подтверди право доступа к выпуску лицензий");if(intent!=null)confirmCredential.launch(intent) else status="Android не предоставил подтверждение"}
+  if(!keyguard.isDeviceSecure)Action("Настройки блокировки экрана"){startActivity(Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS))}
+ }else{
+ Action("Заблокировать кабинет",!busy){cabinetSession.lock();unlocked=false;status="Кабинет закрыт"}
  val license=remember{ManualRootLicense(s)}
  val ready=remember(revision){license.issuerReady()}
  var key by remember{mutableStateOf("")}
@@ -1293,7 +1309,7 @@ class MainActivity:ComponentActivity(){
  var days by remember{mutableIntStateOf(0)}
  var salesStats by remember{mutableStateOf(LicenseStats(0,0))}
  val exportStats=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")){uri->if(uri!=null){val period=days;work{
-  check(license.issuerReady()){"Кабинет закрыт"}
+  requireCabinet();check(license.issuerReady()){"Кабинет закрыт"}
   val stats=LicenseLedger(applicationContext).use{it.statistics(LicenseStatsPolicy.start(period))}
   contentResolver.openOutputStream(uri,"wt")?.use{it.write(LicenseStatsPolicy.csv(period,stats).toByteArray(Charsets.UTF_8))}?:error("Файл недоступен")
   "Отчёт сохранён без идентификаторов покупателей"
@@ -1302,12 +1318,13 @@ class MainActivity:ComponentActivity(){
  var search by remember{mutableStateOf("")}
  var offset by remember{mutableIntStateOf(0)}
  val importIssuer=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)work{
+  requireCabinet()
   val raw=contentResolver.openInputStream(uri)?.use{input->val data=ByteArray(16001);var n=0;while(n<data.size){val read=input.read(data,n,data.size-n);if(read<0)break;n+=read};require(n<=16000){"Файл ключа слишком большой"};String(data,0,n,Charsets.UTF_8)}?:error("Файл недоступен")
-  license.importIssuer(raw);withContext(Dispatchers.Main){key=""};"Ключ владельца подключён"
+  requireCabinet();license.importIssuer(raw);withContext(Dispatchers.Main){key=""};"Ключ владельца подключён"
  }}
  val exportLedger=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->
   if(uri!=null)work{
-   check(license.issuerReady()){"Кабинет закрыт"}
+   requireCabinet();check(license.issuerReady()){"Кабинет закрыт"}
    val rows=LicenseLedger(applicationContext).use{it.allForBackup()}
    contentResolver.openOutputStream(uri,"wt")?.use{LicenseBackup.write(it,rows,license)}?:error("Файл недоступен")
    "Резервная копия создана: "+rows.size+" записей"
@@ -1315,7 +1332,9 @@ class MainActivity:ComponentActivity(){
  }
  val importLedger=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
   if(uri!=null)work{
+   requireCabinet();check(license.issuerReady()){"Кабинет закрыт"}
    val rows=contentResolver.openInputStream(uri)?.use{LicenseBackup.read(it,license)}?:error("Файл недоступен")
+   requireCabinet()
    val added=LicenseLedger(applicationContext).use{it.merge(rows)}
    withContext(Dispatchers.Main){ledgerRevision++}
    "Восстановлено: "+added+" · совпадающие записи сохранены без изменений"
@@ -1327,7 +1346,7 @@ class MainActivity:ComponentActivity(){
  if(!ready){
   Action("Импортировать файл ключа владельца",!busy&&ManualRootLicense.configured()){importIssuer.launch(arrayOf("application/x-pem-file","application/octet-stream","text/plain","*/*"))}
   OutlinedTextField(key,{key=it.take(16000)},label={Text("Закрытый ключ RSA PKCS#8 (вручную)")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
-  Action("Подключить ключ администратора",key.isNotBlank()){runCatching{license.importIssuer(key);key="";revision++;status="Ключ администратора подключён"}.onFailure{status="Ключ не принят. Проверь соответствие публичному ключу сборки."}}
+  Action("Подключить ключ администратора",key.isNotBlank()){runCatching{requireCabinet();license.importIssuer(key);key="";revision++;status="Ключ администратора подключён"}.onFailure{status="Ключ не принят. Проверь соответствие публичному ключу сборки."}}
  }else{
   Tile("Реестр лицензий","Всего: "+recordCount+" · оплачено: "+paidCount+" · бесплатно: "+(recordCount-paidCount))
   Text("Статистика выдачи",fontWeight=FontWeight.Bold)
@@ -1349,13 +1368,14 @@ class MainActivity:ComponentActivity(){
    val req=request;val gift=free;val verified=checkedPayment;val hash=payment
    val tx=if(gift)null else LicenseLedgerPolicy.paymentHash(hash)
    work{
+    requireCabinet()
     check(gift||ManualRootLicense.salesEnabled()&&verified&&tx!=null){"Продажи закрыты или платёж не подтверждён"}
     val target=LicenseLedgerPolicy.target(req)?:error("Неверный запрос")
     val code=LicenseLedger(applicationContext).use{ledger->
      check(ledger.find(target)==null){"Лицензия уже выдана. Используй повторную выдачу."}
      val serial=license.newSerial()
      val signed=license.issue(req,serial)
-     ledger.add(IssuedLicense(target,serial,tx,System.currentTimeMillis()))
+     requireCabinet();ledger.add(IssuedLicense(target,serial,tx,System.currentTimeMillis()))
      signed
     }
     withContext(Dispatchers.Main){issued=code;ledgerRevision++;checkedPayment=false;payment=""}
@@ -1363,6 +1383,7 @@ class MainActivity:ComponentActivity(){
    }
   }){Text("Выдать")}},dismissButton={TextButton(onClick={confirmation=false}){Text("Отмена")}})
   Action("Повторно получить ключ по запросу",!busy&&LicenseLedgerPolicy.target(request)!=null){val req=request;work{
+   requireCabinet()
    val target=LicenseLedgerPolicy.target(req)?:error("Неверный запрос")
    val row=LicenseLedger(applicationContext).use{it.find(target)}?:error("Запрос не найден в реестре")
    val code=license.issue(req,row.serial)
@@ -1378,10 +1399,11 @@ class MainActivity:ComponentActivity(){
   if(recent.isEmpty())Text("Нет записей по этому запросу",color=AmenMuted)
   recent.take(50).forEach{row->LinkTile(row.serial.take(12),DateFormat.getDateTimeInstance().format(Date(row.created))+" · "+(if(row.payment==null)"Бесплатно" else "Оплата отмечена")){request="AMEN-REQUEST-V1:"+row.target;issued=""}}
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){TextButton(enabled=offset>0,onClick={offset=(offset-50).coerceAtLeast(0)}){Text("Назад")};Text("Стр. "+(offset/50+1),modifier=Modifier.align(Alignment.CenterVertically));TextButton(enabled=recent.size>50,onClick={offset+=50}){Text("Далее")}}
-  if(issued.isNotBlank()){Tile("Ключ активации",issued);Action("Скопировать ключ"){copyRootText("Ключ Root PRO",issued);status="Ключ скопирован"};Action("Отправить ключ покупателю"){shareRootText("Ключ Root PRO",issued)}}
-  Action("Отключить кабинет",!busy){license.removeIssuer();issued="";request="";payment="";revision++}
+  if(issued.isNotBlank()){Tile("Ключ активации",issued);Action("Скопировать ключ"){if(cabinetAllowed()){copyRootText("Ключ Root PRO",issued);status="Ключ скопирован"}};Action("Отправить ключ покупателю"){if(cabinetAllowed())shareRootText("Ключ Root PRO",issued)}}
+  Action("Удалить ключ выпуска с устройства",!busy){if(cabinetAllowed()){license.removeIssuer();issued="";request="";payment="";cabinetSession.lock();unlocked=false;revision++}}
  }
  Tile("Безопасность","Не передавай закрытый ключ покупателям. Он не входит в обычную сборку. Каждый ключ подписан для конкретного запроса; число выпусков не ограничено.")
+ }
  }
  "Настройки"->ScreenContent {
  AmenSection("Настройки","Внешний вид и работа помощника")
