@@ -14,19 +14,23 @@ DB = os.environ.get("AMEN_LICENSE_DB", "licenses.sqlite3")
 key = serialization.load_pem_private_key(Path(os.environ["AMEN_LICENSE_PRIVATE_KEY"]).read_bytes(), password=None)
 if not isinstance(key, rsa.RSAPrivateKey) or key.key_size < 2048:
     raise RuntimeError("RSA signing key required")
+SALES_ENABLED = os.environ.get("AMEN_ROOT_SALES_ENABLED", "0") == "1"
+def require_sales():
+    if not SALES_ENABLED: raise HTTPException(503, "Root PRO activation paused")
 OWNER_HASH = os.environ.get("AMEN_OWNER_CODE_SHA256", "")
 if OWNER_HASH and not re.fullmatch(r"[a-f0-9]{64}", OWNER_HASH):
     raise RuntimeError("Invalid owner code hash")
 log = logging.getLogger("amen.payments")
 @asynccontextmanager
 async def lifespan(app):
-    worker = asyncio.create_task(payment_worker())
+    worker = asyncio.create_task(payment_worker()) if SALES_ENABLED else None
     try:
         yield
     finally:
-        worker.cancel()
-        try: await worker
-        except asyncio.CancelledError: pass
+        if worker is not None:
+            worker.cancel()
+            try: await worker
+            except asyncio.CancelledError: pass
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 def sha(s): return hashlib.sha256(s.encode()).hexdigest()
 @contextmanager
@@ -120,6 +124,7 @@ def status(body: Challenge, authorization: str = Header(default="")):
     return {"payload": payload, "signature": base64.b64encode(sig).decode()}
 @app.post("/v1/invoice")
 def invoice(authorization: str = Header(default="")):
+    require_sales()
     install = auth(authorization); now = int(time.time())
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
@@ -133,6 +138,7 @@ def invoice(authorization: str = Header(default="")):
     return {"invoice":row["id"],"wallet":WALLET,"amount_nano":PRICE,"expires":row["expires"]}
 @app.post("/v1/current_invoice")
 def current_invoice(authorization: str = Header(default="")):
+    require_sales()
     install = auth(authorization)
     with db() as c:
         row = c.execute("SELECT * FROM invoices WHERE install=? AND expires>? ORDER BY created DESC LIMIT 1",(install,int(time.time()))).fetchone()
@@ -141,6 +147,7 @@ def current_invoice(authorization: str = Header(default="")):
 
 @app.post("/v1/verify")
 def verify(body: Verify, authorization: str = Header(default="")):
+    require_sales()
     install = auth(authorization); requested = tx_hash(body.tx)
     if not requested: raise HTTPException(400,"Invalid transaction hash")
     with db() as c:
@@ -166,6 +173,7 @@ def verify(body: Verify, authorization: str = Header(default="")):
     return {"result":"confirmed"}
 @app.post("/v1/owner")
 def owner(body: Claim, authorization: str = Header(default="")):
+    require_sales()
     install = auth(authorization)
     if not OWNER_HASH or not hmac.compare_digest(sha(body.code),OWNER_HASH):
         raise HTTPException(403,"Invalid owner activation")

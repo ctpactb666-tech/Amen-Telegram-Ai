@@ -15,7 +15,8 @@ class RootPro(private val s:Store){
   const val WALLET="UQDfPEJUhKiUbAcbsuy-PpHwZgDRbd-3CEhW6JOC8cCQX5DV"
   const val PRICE=10000000000L
   private val lock=Any()
-  fun configured()=BuildConfig.ROOT_LICENSE_URL.startsWith("https://")&&BuildConfig.ROOT_LICENSE_PUBLIC_KEY.isNotBlank()
+  const val ONLINE_SALES_ENABLED=false
+  fun configured()=ONLINE_SALES_ENABLED&&BuildConfig.ROOT_LICENSE_URL.startsWith("https://")&&BuildConfig.ROOT_LICENSE_PUBLIC_KEY.isNotBlank()
   private fun random()=ByteArray(32).also{SecureRandom().nextBytes(it)}.joinToString(""){"%02x".format(it.toInt() and 255)}
   private fun digest(v:String)=MessageDigest.getInstance("SHA-256").digest(v.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it.toInt() and 255)}
  }
@@ -81,7 +82,7 @@ class RootPro(private val s:Store){
   request("/v1/owner",JSONObject().put("code",code),credential());return status()
  }
  fun diagnostics():String{
-  check(status() in listOf("paid","owner")){"Root PRO не активирован"}
+  check(ManualRootLicense(s).active()||(configured()&&status() in listOf("paid","owner"))){"Root PRO не активирован"}
   val f=java.io.File.createTempFile("root-check-",".txt")
   try{
    val process=ProcessBuilder("su","-c","id -u; cat /proc/loadavg; cat /proc/meminfo | head -n 3").redirectErrorStream(true).redirectOutput(f).start()
