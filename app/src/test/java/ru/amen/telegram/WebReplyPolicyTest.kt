@@ -28,6 +28,16 @@ class WebReplyPolicyTest {
   assertEquals("default.task",WebReplyPolicy.modelFor(null,"default.task"))
   assertEquals("default.task",WebReplyPolicy.modelFor("","default.task"))
  }
+ @Test fun webFailuresAndInspection(){
+  assertTrue(WebReplyPolicy.canInspect(true,false,false,true))
+  assertFalse(WebReplyPolicy.canInspect(true,true,false,true))
+  assertFalse(WebReplyPolicy.canInspect(true,false,true,true))
+  assertFalse(WebReplyPolicy.canInspect(true,false,false,false))
+  assertFalse(WebReplyPolicy.canInspect(false,false,false,true))
+  assertTrue(WebReplyPolicy.sendFailure(null).contains("автоматического повтора не будет"))
+  assertTrue(WebReplyPolicy.sendFailure("draft-exists").contains("черновик"))
+  assertTrue(WebReplyPolicy.httpFailure(429).contains("429"))
+ }
  @Test fun localInferenceHasBoundedTime(){assertEquals(120000L,WebReplyPolicy.MAX_RESPONSE_AGE_MS)}
  @Test fun consentIsExplicit(){
   assertNull(WebReplyPolicy.query("Привет"))

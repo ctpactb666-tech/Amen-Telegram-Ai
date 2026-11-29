@@ -9,6 +9,22 @@ object WebReplyPolicy {
  // The request must first be observed within 30 seconds. Allow bounded local inference time; the DOM destination and message are checked again before sending.
  const val MAX_RESPONSE_AGE_MS=120000L
  const val MAX_ROTATION_CHATS=3
+ fun sendFailure(state:String?)=when(state){
+  "target-changed"->"Чат, топик или последнее сообщение изменились. Ответ не отправлен."
+  "draft-exists"->"В поле ввода уже есть черновик. Сохрани или отправь его самостоятельно."
+  "unsafe-composer"->"Открыт режим редактирования, пересылки или отложенной отправки. Закрой его."
+  "confirmation-required"->"Telegram требует подтверждения. Проверь окно вручную."
+  "draft-not-inserted"->"Не удалось вставить ответ. Проверь поле ввода."
+  "draft-only"->"Ответ мог остаться черновиком. Проверь его перед ручной отправкой."
+  else->"Результат отправки неизвестен. Проверь чат вручную; автоматического повтора не будет."
+ }
+ fun canInspect(active:Boolean,loading:Boolean,failed:Boolean,focused:Boolean)=active&&!loading&&!failed&&focused
+ fun httpFailure(code:Int)=when(code){
+  401,403->"Telegram Web отклонил доступ (HTTP "+code+"). Проверь вход и сеть."
+  429->"Telegram Web временно ограничил запросы (HTTP 429). Повтори позже."
+  in 500..599->"Ошибка сервера Telegram Web (HTTP "+code+"). Повтори позже."
+  else->"Не удалось открыть Telegram Web (HTTP "+code+")."
+ }
  fun modelFor(override:String?,default:String)=override.orEmpty().ifBlank{default}
  fun matchesBookmark(expected:Target,expectedTitle:String,current:Target,currentTitle:String)=expected.valid()&&expected==current&&expectedTitle.isNotBlank()&&expectedTitle==currentTitle
  fun rotationAllowed(targets:List<Target>)=targets.size in 2..MAX_ROTATION_CHATS&&targets.all{it.valid()}&&targets.map{it.peer to it.topic}.distinct().size==targets.size&&targets.map{it.route}.distinct().size==targets.size

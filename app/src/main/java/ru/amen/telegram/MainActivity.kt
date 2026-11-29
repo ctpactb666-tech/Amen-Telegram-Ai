@@ -224,6 +224,8 @@ class MainActivity:ComponentActivity(){
  val steps=SetupGuide.web(webReady,confirmed,!running)
  Tile("Отправитель","Твой личный аккаунт. Обычного бота добавлять в группу не нужно.")
  Tile("Последняя проверка",if(confirmed)"Чат был доступен: "+DateFormat.getDateTimeInstance().format(Date(verified)) else "Чат пока не подтверждён. Вход проверяется в Web.")
+ if(s.get("web_last_error").isNotBlank())Tile("Последняя ошибка Web",s.get("web_last_error"))
+ Text("При ошибке загрузки открой Web → Настройки → Перезагрузить Web. После перезагрузки запусти ответы вручную.",fontSize=12.sp,color=AmenMuted)
  Text("Подготовка",fontWeight=FontWeight.Bold,fontSize=17.sp)
  steps.forEachIndexed{index,step->SetupStepRow(index+1,step){
   if(step.destination=="Модели")nav("Модели")
