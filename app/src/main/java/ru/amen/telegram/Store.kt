@@ -36,10 +36,11 @@ class Store(context: Context) {
  c.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,Base64.decode(parts[0],Base64.NO_WRAP)));c.updateAAD(k.toByteArray())
  return String(c.doFinal(Base64.decode(parts[1],Base64.NO_WRAP)),Charsets.UTF_8)
  }
- fun saveSecret(k:String,v:String){
- if(v.isBlank()){prefs.edit().remove("secret_"+k).apply();return}
+ fun saveSecret(k:String,v:String,durable:Boolean=false){
+ if(v.isBlank()){val edit=prefs.edit().remove("secret_"+k);if(durable)check(edit.commit()){"Не удалось сохранить состояние"} else edit.apply();return}
  val c=Cipher.getInstance("AES/GCM/NoPadding").apply{init(Cipher.ENCRYPT_MODE,key());updateAAD(k.toByteArray())}
- put("secret_"+k,Base64.encodeToString(c.iv,Base64.NO_WRAP)+":"+Base64.encodeToString(c.doFinal(v.toByteArray()),Base64.NO_WRAP))
+ val encrypted=Base64.encodeToString(c.iv,Base64.NO_WRAP)+":"+Base64.encodeToString(c.doFinal(v.toByteArray()),Base64.NO_WRAP)
+ if(durable)putDurable("secret_"+k,encrypted) else put("secret_"+k,encrypted)
  }
  fun repliesToday():Long=synchronized(lock){val day=java.time.LocalDate.now().toString();if(get("reply_day")==day)get("reply_count").toLongOrNull()?:0L else 0L}
  fun log(v:String)=synchronized(lock){

@@ -19,6 +19,13 @@ class LicenseLedger(context:Context):SQLiteOpenHelper(context.applicationContext
   if(c.moveToFirst())IssuedLicense(c.getString(0),c.getString(1),if(c.isNull(2))null else c.getString(2),c.getLong(3)) else null
  }
  fun count():Long=readableDatabase.rawQuery("SELECT COUNT(*) FROM issued",null).use{it.moveToFirst();it.getLong(0)}
+ fun paidCount():Long=readableDatabase.rawQuery("SELECT COUNT(*) FROM issued WHERE payment IS NOT NULL",null).use{it.moveToFirst();it.getLong(0)}
+ fun search(query:String,offset:Int=0):List<IssuedLicense>{
+  val q=query.trim().removePrefix("AMEN-REQUEST-V1:").lowercase()
+  require(q.isEmpty()||q.matches(Regex("[a-f0-9]{1,64}"))){"Ищи по HEX-хешу, серийному номеру или коду запроса"}
+  val pattern="%"+q+"%"
+  return readableDatabase.query("issued",null,if(q.isEmpty())null else "target LIKE ? OR serial LIKE ? OR payment LIKE ?",if(q.isEmpty())null else arrayOf(pattern,pattern,pattern),null,null,"created DESC, target ASC",offset.coerceAtLeast(0).toString()+",51").use{c->buildList{while(c.moveToNext())add(IssuedLicense(c.getString(0),c.getString(1),if(c.isNull(2))null else c.getString(2),c.getLong(3)))}}
+ }
  fun recent(limit:Int=50):List<IssuedLicense> = readableDatabase.query("issued",null,null,null,null,null,"created DESC",limit.coerceIn(1,100).toString()).use{c->
   buildList{while(c.moveToNext())add(IssuedLicense(c.getString(0),c.getString(1),if(c.isNull(2))null else c.getString(2),c.getLong(3)))}
  }

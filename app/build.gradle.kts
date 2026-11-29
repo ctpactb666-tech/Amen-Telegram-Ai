@@ -1,12 +1,15 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 val licenseUrl = providers.gradleProperty("amenLicenseUrl").orElse("").get()
 val licenseKey = providers.gradleProperty("amenLicensePublicKey").orElse("").get()
+val manualSales = providers.gradleProperty("amenRootSales").orElse("false").get().trim().ifBlank { "false" }
+require(manualSales in listOf("true","false"))
+require(manualSales != "true" || licenseKey.isNotBlank()) { "Root sales require an RSA public key" }
 require(licenseUrl.isEmpty() || licenseUrl.matches(Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9/_-]*)?")))
 require(licenseKey.isEmpty() || licenseKey.matches(Regex("[A-Za-z0-9+/=]+")))
 android {
  namespace = "ru.amen.telegram"
  compileSdk = 35
- defaultConfig { applicationId = "ru.amen.telegram"; minSdk = 28; targetSdk = 35; versionCode = 56; versionName = "0.35.3"; buildConfigField("String", "ROOT_LICENSE_URL", "\""+licenseUrl+"\""); buildConfigField("String", "ROOT_LICENSE_PUBLIC_KEY", "\""+licenseKey+"\""); ndk { abiFilters += "arm64-v8a" } }
+ defaultConfig { applicationId = "ru.amen.telegram"; minSdk = 28; targetSdk = 35; versionCode = 57; versionName = "0.35.4"; buildConfigField("boolean", "ROOT_MANUAL_SALES", manualSales); buildConfigField("String", "ROOT_LICENSE_URL", "\""+licenseUrl+"\""); buildConfigField("String", "ROOT_LICENSE_PUBLIC_KEY", "\""+licenseKey+"\""); ndk { abiFilters += "arm64-v8a" } }
  val tdEnabled = providers.gradleProperty("amenTdlib").orNull == "true"
  val ggufEnabled = providers.gradleProperty("amenGguf").orNull == "true"
  if(tdEnabled || ggufEnabled){

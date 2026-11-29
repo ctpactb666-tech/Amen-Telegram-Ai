@@ -1193,30 +1193,44 @@ class MainActivity:ComponentActivity(){
  Text("Без отправки сообщений, запросов к ИИ и раскрытия ключей. Доступность файлов не подтверждает работоспособность нативных библиотек.",color=AmenMuted,fontSize=12.sp)
  }
  "Root PRO"->ScreenContent {
- AmenSection("Root PRO","Бессрочная лицензия · ручная выдача")
+ AmenSection("Root PRO","Бессрочная лицензия · без сервера")
  val license=remember{ManualRootLicense(s)}
  val enabled=ManualRootLicense.configured()
+ val sales=ManualRootLicense.salesEnabled()
  val active=remember(revision){license.active()}
  var request by remember{mutableStateOf("")}
  var activation by remember{mutableStateOf("")}
- Tile("Статус",if(active)"Активирован бессрочно" else if(enabled)"Не активирован" else "Продажи и активация пока закрыты")
- Tile("После активации","Проверка Root-разрешения, нагрузка процессора и оперативная память. Для Root PRO нужны уже установленные Root-права.")
- Tile("Планируемые функции","Автозапуск, восстановление службы и настройка приоритета. Пока не реализованы.")
- Tile("Стоимость","10 TON, один раз. Для оформления свяжись с администратором @Ivan_Amen.")
- Action("Написать администратору в Telegram"){runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(ManualRootLicense.CONTACT)))}.onFailure{status="Не удалось открыть Telegram"}}
- if(!enabled){Action("Купить Root PRO · пока недоступно",false){};Text("Не отправляй деньги до открытия продаж. Администратор сообщит, когда выдача лицензий готова.",color=AmenMuted)}
- if(enabled&&!active){
-  Action("Получить код запроса"){request=license.requestCode()}
-  if(request.isNotBlank()){
-   Tile("Код этой установки",request)
-   Action("Скопировать запрос"){copyRootText("Запрос Root PRO",request);status="Код скопирован. Отправь администратору."}
+ Tile("Лицензия",if(active)"Активна бессрочно" else if(enabled)"Готова к активации" else "В сборке отсутствует ключ выпуска")
+ Tile("Что открывает Root PRO","Диагностика Root/Magisk, сведения о нагрузке и дополнительные настройки фоновой работы. Нужны уже установленные Root-права; покупка сама по себе их не устанавливает.")
+ if(!active){
+  Tile("Стоимость","10 TON · один раз")
+  if(sales){
+   Tile("Кошелёк TON",RootPro.WALLET)
+   Action("Скопировать адрес кошелька"){copyRootText("Кошелёк TON",RootPro.WALLET);status="Адрес скопирован"}
+   Text("Переведи ровно 10 TON только в сети TON. Сохрани хеш транзакции и отправь его вместе с кодом запроса администратору.")
+  }else Tile("Продажи закрыты","Оплата пока не принимается. При настроенном ключе доступна бесплатная тестовая активация владельца.")
+  if(enabled){
+   Text("1. Код запроса",fontWeight=FontWeight.Bold)
+   Action("Получить код этой установки",!busy){work{val code=license.requestCode();withContext(Dispatchers.Main){request=code};"Код готов"}}
+   if(request.isNotBlank()){
+    Tile("Код запроса",request)
+    Action("Скопировать код запроса"){copyRootText("Запрос Root PRO",request);status="Код скопирован"}
+    Action("Поделиться запросом"){shareRootText("Запрос Root PRO",request)}
+   }
   }
-  OutlinedTextField(activation,{activation=it.take(4096)},label={Text("Ключ от администратора")},modifier=Modifier.fillMaxWidth(),minLines=3)
-  Action("Активировать",activation.isNotBlank()){runCatching{license.activate(activation);activation="";revision++;status="Root PRO активирован"}.onFailure{status=it.message?:"Ключ не принят"}}
+  Action("Написать @Ivan_Amen в Telegram"){runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(ManualRootLicense.CONTACT)))}.onFailure{status="Не удалось открыть Telegram"}}
+  if(enabled){
+   Text("2. Получи ключ администратора и активируй",fontWeight=FontWeight.Bold)
+   OutlinedTextField(activation,{activation=it.take(4096)},label={Text("Ключ активации")},modifier=Modifier.fillMaxWidth(),minLines=3)
+   Action("Активировать Root PRO",!busy&&activation.isNotBlank()){val code=activation;work{license.activate(code);withContext(Dispatchers.Main){activation=""};"Бессрочная лицензия активирована"}}
+  }
+ }else{
+  Tile("Root на устройстве",if(s.get("root_verified_at").isNotBlank())"Ранее подтверждён. Повтори диагностику для текущего состояния." else "Права ещё не проверены")
+  Action("Проверить Root / Magisk",!busy){work{RootPro(s).diagnostics(applicationContext)}}
+  LinkTile("Ресурсы устройства","Оперативная память, CPU, батарея"){nav("Ресурсы")}
  }
- if(active)Action("Проверить Root и ресурсы",!busy){work{RootPro(s).diagnostics()}}
- if(license.issuerReady())LinkTile("Кабинет владельца","Выпуск лицензий"){nav("Лицензии Root PRO")}
- Text("Лицензия привязана к установке. После удаления данных приложения потребуется новый ключ. Код нельзя использовать на другой обычной установке; абсолютная защита на Root-устройстве невозможна.",fontSize=12.sp,color=AmenMuted)
+ if(enabled)LinkTile("Кабинет владельца","Вход с закрытым ключом выпуска"){nav("Лицензии Root PRO")}
+ Text("Лицензия привязана к установке. После удаления данных нужен новый ключ. Защита от модификации APK на Root-устройстве не абсолютна.",fontSize=12.sp,color=AmenMuted)
  }
  "Лицензии Root PRO"->ScreenContent {
  AmenSection("Кабинет лицензий","Только обладатель закрытого ключа выпуска")
@@ -1232,6 +1246,13 @@ class MainActivity:ComponentActivity(){
  var ledgerRevision by remember{mutableIntStateOf(0)}
  var recordCount by remember{mutableStateOf(0L)}
  var recent by remember{mutableStateOf(emptyList<IssuedLicense>())}
+ var paidCount by remember{mutableStateOf(0L)}
+ var search by remember{mutableStateOf("")}
+ var offset by remember{mutableIntStateOf(0)}
+ val importIssuer=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)work{
+  val raw=contentResolver.openInputStream(uri)?.use{input->val data=ByteArray(16001);var n=0;while(n<data.size){val read=input.read(data,n,data.size-n);if(read<0)break;n+=read};require(n<=16000){"Файл ключа слишком большой"};String(data,0,n,Charsets.UTF_8)}?:error("Файл недоступен")
+  license.importIssuer(raw);withContext(Dispatchers.Main){key=""};"Ключ владельца подключён"
+ }}
  val exportLedger=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->
   if(uri!=null)work{
    check(license.issuerReady()){"Кабинет закрыт"}
@@ -1249,25 +1270,29 @@ class MainActivity:ComponentActivity(){
   }
  }
  var backupConfirm by remember{mutableStateOf(false)}
- LaunchedEffect(ready,ledgerRevision){if(ready){try{withContext(Dispatchers.IO){LicenseLedger(applicationContext).use{it.count() to it.recent()}}.let{(count,rows)->recordCount=count;recent=rows}}catch(e:CancellationException){throw e}catch(_:Exception){status="Не удалось прочитать реестр лицензий"}}}
+ LaunchedEffect(ready,ledgerRevision,search,offset){if(ready){try{delay(150);withContext(Dispatchers.IO){LicenseLedger(applicationContext).use{Triple(it.count(),it.paidCount(),it.search(search,offset))}}.let{(count,paid,rows)->recordCount=count;paidCount=paid;recent=rows}}catch(e:CancellationException){throw e}catch(_:Exception){recent=emptyList();status="Проверь формат поиска или реестр"}}}
  Tile("Доступ",if(ready)"Ключ администратора подтверждён" else "Нужен закрытый ключ выпуска. Telegram ID не выдаёт право подписи.")
  if(!ready){
-  OutlinedTextField(key,{key=it.take(16000)},label={Text("Закрытый ключ RSA PKCS#8")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
+  Action("Импортировать файл ключа владельца",!busy&&ManualRootLicense.configured()){importIssuer.launch(arrayOf("application/x-pem-file","application/octet-stream","text/plain","*/*"))}
+  OutlinedTextField(key,{key=it.take(16000)},label={Text("Закрытый ключ RSA PKCS#8 (вручную)")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
   Action("Подключить ключ администратора",key.isNotBlank()){runCatching{license.importIssuer(key);key="";revision++;status="Ключ администратора подключён"}.onFailure{status="Ключ не принят. Проверь соответствие публичному ключу сборки."}}
  }else{
-  Tile("Реестр лицензий",recordCount.toString()+" · хранится только на этом устройстве")
+  Tile("Реестр лицензий","Всего: "+recordCount+" · оплачено: "+paidCount+" · бесплатно: "+(recordCount-paidCount))
+  if(!ManualRootLicense.salesEnabled())Tile("Тестовый режим","Разрешена только бесплатная выдача; платные лицензии после включения продаж в сборке.")
   Text("Проверь поступление 10 TON вручную. Введи хеш подтверждённой транзакции в HEX (64 символа) или выбери бесплатную выдачу владельцу.",fontSize=13.sp)
   OutlinedTextField(request,{request=it.take(128);issued=""},label={Text("Код запроса покупателя")},modifier=Modifier.fillMaxWidth())
   ChatToggle("Бесплатная выдача","Без оплаты · владелец или разрешённый подарок",free){free=it;checkedPayment=false}
-  if(!free){
+  if(!free&&ManualRootLicense.salesEnabled()){
    OutlinedTextField(payment,{payment=it.take(100);checkedPayment=false},label={Text("Хеш платежа TON (HEX)")},modifier=Modifier.fillMaxWidth())
    ChatToggle("Платёж проверен вручную","Сумма, получатель и успешная транзакция",checkedPayment){checkedPayment=it}
   }
-  Action("Выпустить бессрочный ключ",!busy&&LicenseLedgerPolicy.target(request)!=null&&(free||checkedPayment&&LicenseLedgerPolicy.paymentHash(payment)!=null)){confirmation=true}
+  Action("Выпустить бессрочный ключ",!busy&&LicenseLedgerPolicy.target(request)!=null&&(free||ManualRootLicense.salesEnabled()&&checkedPayment&&LicenseLedgerPolicy.paymentHash(payment)!=null)){confirmation=true}
   if(confirmation)AlertDialog(onDismissRequest={confirmation=false},title={Text("Подтвердить выдачу?")},text={Text(if(free)"Будет выпущена бесплатная лицензия." else "Одна подтверждённая транзакция — одна установка. Серверной проверки нет.")},confirmButton={TextButton(onClick={
    confirmation=false
-   val req=request;val tx=if(free)null else LicenseLedgerPolicy.paymentHash(payment)
+   val req=request;val gift=free;val verified=checkedPayment;val hash=payment
+   val tx=if(gift)null else LicenseLedgerPolicy.paymentHash(hash)
    work{
+    check(gift||ManualRootLicense.salesEnabled()&&verified&&tx!=null){"Продажи закрыты или платёж не подтверждён"}
     val target=LicenseLedgerPolicy.target(req)?:error("Неверный запрос")
     val code=LicenseLedger(applicationContext).use{ledger->
      check(ledger.find(target)==null){"Лицензия уже выдана. Используй повторную выдачу."}
@@ -1291,9 +1316,12 @@ class MainActivity:ComponentActivity(){
   Action("Экспорт реестра",!busy){exportLedger.launch("amen-root-ledger-"+java.time.LocalDate.now()+".json")}
   Action("Восстановить реестр",!busy){backupConfirm=true}
   if(backupConfirm)AlertDialog(onDismissRequest={backupConfirm=false},title={Text("Импорт резервной копии")},text={Text("Будут добавлены только отсутствующие записи. При конфликте весь импорт отменится. Нужен тот же ключ администратора.")},confirmButton={TextButton(onClick={backupConfirm=false;importLedger.launch(arrayOf("application/json","text/plain","application/octet-stream"))}){Text("Выбрать файл")}},dismissButton={TextButton(onClick={backupConfirm=false}){Text("Отмена")}})
-  Text("Последние выдачи (до 50)",fontWeight=FontWeight.Bold)
-  recent.forEach{row->LinkTile(row.serial.take(12),DateFormat.getDateTimeInstance().format(Date(row.created))+" · "+(if(row.payment==null)"Бесплатно" else "Оплата отмечена")){request="AMEN-REQUEST-V1:"+row.target;issued=""}}
-  if(issued.isNotBlank()){Tile("Ключ активации",issued);Action("Скопировать ключ"){copyRootText("Ключ Root PRO",issued);status="Ключ скопирован"}}
+  Text("Все выданные лицензии",fontWeight=FontWeight.Bold)
+  OutlinedTextField(search,{search=it.take(100);offset=0},label={Text("Поиск: запрос, серийный номер, хеш")},singleLine=true,modifier=Modifier.fillMaxWidth())
+  if(recent.isEmpty())Text("Нет записей по этому запросу",color=AmenMuted)
+  recent.take(50).forEach{row->LinkTile(row.serial.take(12),DateFormat.getDateTimeInstance().format(Date(row.created))+" · "+(if(row.payment==null)"Бесплатно" else "Оплата отмечена")){request="AMEN-REQUEST-V1:"+row.target;issued=""}}
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){TextButton(enabled=offset>0,onClick={offset=(offset-50).coerceAtLeast(0)}){Text("Назад")};Text("Стр. "+(offset/50+1),modifier=Modifier.align(Alignment.CenterVertically));TextButton(enabled=recent.size>50,onClick={offset+=50}){Text("Далее")}}
+  if(issued.isNotBlank()){Tile("Ключ активации",issued);Action("Скопировать ключ"){copyRootText("Ключ Root PRO",issued);status="Ключ скопирован"};Action("Отправить ключ покупателю"){shareRootText("Ключ Root PRO",issued)}}
   Action("Отключить кабинет",!busy){license.removeIssuer();issued="";request="";payment="";revision++}
  }
  Tile("Безопасность","Не передавай закрытый ключ покупателям. Он не входит в обычную сборку. Каждый ключ подписан для конкретного запроса; число выпусков не ограничено.")
@@ -1303,7 +1331,7 @@ class MainActivity:ComponentActivity(){
  Text("Приложение",fontWeight=FontWeight.Bold)
  LinkTile("Помощь","Инструкции и устранение ошибок"){nav("Помощь")}
  LinkTile("Root PRO","Описание и связь с администратором"){nav("Root PRO")}
- if(BuildConfig.ROOT_LICENSE_PUBLIC_KEY.isNotBlank())LinkTile("Кабинет лицензий","Вход с закрытым ключом выпуска"){nav("Лицензии Root PRO")}
+ LinkTile("Кабинет лицензий",if(ManualRootLicense.configured())"Вход с закрытым ключом выпуска" else "Требуется публичный ключ сборки"){nav("Лицензии Root PRO")}
  Flag("Анимации интерфейса","Свечение кольца и мягкие переходы",s,"ui_motion",true)
  Text("Подключение и ИИ",fontWeight=FontWeight.Bold)
  LinkTile("Модели ИИ","OpenAI, Groq, Grok, DeepSeek, Gemini"){nav("Модели")}
@@ -1569,6 +1597,7 @@ class MainActivity:ComponentActivity(){
  }
  }
  }
+ private fun shareRootText(label:String,value:String){startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT,label).putExtra(Intent.EXTRA_TEXT,value),"Выбрать получателя"))}
  private fun copyRootText(label:String,value:String){val clip=android.content.ClipData.newPlainText(label,value);if(Build.VERSION.SDK_INT>=33)clip.description.extras=android.os.PersistableBundle().apply{putBoolean("android.content.extra.IS_SENSITIVE",true)};(getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(clip)}
  @Composable private fun SetupStepRow(index:Int,step:SetupStep,action:()->Unit){
  Card(onClick=action,colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(step.ready)AmenGreen.copy(alpha=.45f) else AmenBorder)){

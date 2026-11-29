@@ -21,6 +21,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
+      ORG_GRADLE_PROJECT_amenLicensePublicKey: ${{ vars.AMEN_LICENSE_PUBLIC_KEY }}
+      ORG_GRADLE_PROJECT_amenRootSales: ${{ vars.AMEN_ROOT_SALES }}
       TDLIB_COMMIT: fb93d53452290a7d3baa471e0e527e2a81e3411d
       OPENSSL_TAG: openssl-3.5.9
       LLAMA_COMMIT: 115deee8ecfbbacb1ab8a6137b62aac1f2f0724d
@@ -51,7 +53,9 @@ jobs:
           sdkmanager --version
           sdkmanager "platforms;android-34" "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
       - name: Check navigation routes
-        run: python3 scripts/check_navigation.py
+        run: |
+          python3 scripts/check_navigation.py
+          node qa/web-adapter-smoke.cjs
       - name: Test build verifier
         run: python3 scripts/test_elf_alignment.py
       # Preflight v0.33.1: do not extract old Web messages; check consent and target before sending.

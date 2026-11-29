@@ -81,14 +81,15 @@ class RootPro(private val s:Store){
   require(code.length in 32..128){"Нужен код владельца с сервера"}
   request("/v1/owner",JSONObject().put("code",code),credential());return status()
  }
- fun diagnostics():String{
+ fun diagnostics(context:android.content.Context):String{
   check(ManualRootLicense(s).active()||(configured()&&status() in listOf("paid","owner"))){"Root PRO не активирован"}
-  val f=java.io.File.createTempFile("root-check-",".txt")
+  val f=java.io.File.createTempFile("root-check-",".txt",context.cacheDir)
   try{
-   val process=ProcessBuilder("su","-c","id -u; cat /proc/loadavg; cat /proc/meminfo | head -n 3").redirectErrorStream(true).redirectOutput(f).start()
+   val process=try{ProcessBuilder("su","-c","id -u; if command -v magisk >/dev/null 2>&1; then magisk -v; else echo Magisk-not-detected; fi; cat /proc/loadavg; cat /proc/meminfo | head -n 3").redirectErrorStream(true).redirectOutput(f).start()}catch(e:java.io.IOException){error("Root недоступен: su не найден или запуск запрещён") }
    if(!process.waitFor(20,TimeUnit.SECONDS)){process.destroyForcibly();error("Root не подтверждён: запрос разрешения истёк")}
    val lines=f.bufferedReader().use{it.lineSequence().take(8).map{line->line.take(200)}.toList()}
    check(process.exitValue()==0&&lines.firstOrNull()?.trim()=="0"){"Root не предоставлен"}
+   s.putDurable("root_verified_at",System.currentTimeMillis().toString());s.log("Root PRO: подтверждён доступ UID 0")
    return "Root подтверждён (UID 0)\n"+lines.drop(1).joinToString("\n")
   }finally{f.delete()}
  }
