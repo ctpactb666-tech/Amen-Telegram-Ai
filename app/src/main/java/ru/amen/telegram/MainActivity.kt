@@ -399,6 +399,7 @@ class MainActivity:ComponentActivity(){
  val knowledgeCount=remember(revision){KnowledgeFolders.count(s)+runCatching{LearningStore(s).examples().count{it.enabled}}.getOrDefault(0)}
  AmenHero(running)
  LinkTile("Telegram Web без API","Открыть личные группы и локальный автоответчик"){nav("Telegram Web без API")}
+ LinkTile("Бот","Управление ассистентом и согласиями"){nav("Бот")}
  if(webSelected)Tile("Выбран Telegram Web","Группы и топики доступны в Web; счётчики TDLib и Bot API не используются.") else AmenMetrics(s.repliesToday(),allowedGroups,knowledgeCount)
  if(running&&AssistantService.botDiscoveryOnly)Tile("Поиск чатов","Автоответы отключены на время обнаружения.")
  AmenPower(running,autoReply=s.flag("auto_send")&&ActivityGate.allowed(s)&&!AssistantService.botDiscoveryOnly,animate=motion,onClick={
@@ -965,6 +966,8 @@ class MainActivity:ComponentActivity(){
  Flag("Приветствия в группах","Без использования ИИ",s,"group_greetings")
  Flag("Локальный ИИ в группах","Явный вопрос после согласия",s,"group_local_ai")
  Flag("Личные сообщения Business","Разрешённые личные чаты",s,"private_enabled")
+ Flag("Приветствия в Business","Без использования ИИ",s,"private_greetings")
+ Field("Шаблон ответа без ИИ",s,"template",minLines=3)
  Flag("Локальный ИИ в Business","Явный вопрос после согласия",s,"local_ai_reply")
  LinkTile("Модель ИИ",ModelPolicy.provider(s)){nav("Модели")}
  LinkTile("Манера общения",TonePolicy.selected(s).label){nav("Манера общения")}

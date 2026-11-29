@@ -23,7 +23,7 @@ class BotConsent(private val s:Store) {
  data class Entry(val key:String,val chat:Long,val topic:Long,val user:Long,val at:Long,val revision:String)
  fun configured()=s.get("consent_operator").trim().isNotEmpty()&&s.get("consent_contact").trim().isNotEmpty()&&s.flag("consent_platform_permission")
  fun revision()=BotConsentPolicy.revision(s.get("consent_operator").trim(),s.get("consent_contact").trim())
- fun notice()="🤖 Amen AI · добровольное согласие\nОператор: "+s.get("consent_operator").trim().take(200)+"\nКонтакт для вопросов и удаления данных: "+s.get("consent_contact").trim().take(200)+"\nЦель: ответ на твой собственный явно отправленный вопрос в этом чате/топике. Вопрос обрабатывается локально на устройстве оператора, без облачного ИИ, обучения и сохранения текста в Amen. Для учёта согласия сохраняются идентификаторы чата и пользователя, время и версия согласия до 24 часов. Ответ виден в этом чате. Telegram хранит сообщения по своим правилам. Согласие добровольное, действует 24 часа только здесь; каждый вопрос отправляется отдельно командой /amen_ai_local. Отказ или отзыв: /amen_revoke. Не отправляй чужие данные и секреты."
+ fun notice()="🤖 Amen AI · добровольное согласие\nОператор: "+s.get("consent_operator").trim().take(200)+"\nКонтакт для вопросов и удаления данных: "+s.get("consent_contact").trim().take(200)+"\nЦель: ответ на твой собственный явно отправленный вопрос в этом чате/топике. Вопрос обрабатывается локально на устройстве оператора, без облачного ИИ, обучения и сохранения текста в Amen. Для учёта согласия сохраняются идентификаторы чата и пользователя, время и версия согласия на срок действия согласия (24 часа), просроченные записи очищаются при работе Amen. Ответ виден в этом чате. Telegram хранит сообщения по своим правилам. Согласие добровольное, действует 24 часа только здесь; каждый вопрос отправляется отдельно командой /amen_ai_local. Отказ или отзыв: /amen_revoke. Не отправляй чужие данные и секреты."
  private fun read()=runCatching{JSONObject(s.get("bot_consents_v1","{}"))}.getOrElse{JSONObject()}
  private fun prune(o:JSONObject,now:Long){
   o.keys().asSequence().toList().forEach{k->if(!BotConsentPolicy.fresh(o.optJSONObject(k)?.optLong("at")?:0,now))o.remove(k)}
@@ -43,6 +43,7 @@ class BotConsent(private val s:Store) {
  fun revoke(token:String,chat:Long,topic:Long,user:Long,connection:String)=remove(BotConsentPolicy.scope(token,chat,topic,user,connection))
  fun remove(key:String){synchronized(lock){val o=read();o.remove(key);prune(o,System.currentTimeMillis());s.putDurable("bot_consents_v1",o.toString())}}
  fun clear(token:String){synchronized(lock){val o=read();val prefix=BotConsentPolicy.hash(token)+"|";o.keys().asSequence().toList().filter{it.startsWith(prefix)}.forEach{o.remove(it)};s.putDurable("bot_consents_v1",o.toString())}}
+ fun purgeExpired(){synchronized(lock){val o=read();val size=o.length();prune(o,System.currentTimeMillis());if(size!=o.length())s.putDurable("bot_consents_v1",o.toString())}}
  fun entries(token:String):List<Entry> = synchronized(lock){
   val o=read();val size=o.length();prune(o,System.currentTimeMillis());if(o.length()!=size)s.putDurable("bot_consents_v1",o.toString())
   val prefix=BotConsentPolicy.hash(token)+"|"
