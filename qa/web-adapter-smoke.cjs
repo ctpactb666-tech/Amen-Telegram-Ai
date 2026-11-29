@@ -1,0 +1,54 @@
+// Synthetic DOM tests: no Telegram account, credentials or network needed.
+function smoke(source, log) {
+ const assert=(condition,name)=>{if(!condition)throw new Error("FAIL: "+name);log("PASS: "+name)};
+ const now=Date.now(), stamp=Math.floor(now/1000), armedAt=stamp*1000-500;
+ function fixture(){
+  const state={focus:true,visible:true,modal:false,unsafe:false,disabled:false,clicks:0,bodyReads:0};
+  const loc={origin:"https://web.telegram.org",pathname:"/k/",hash:"#-123_5"};
+  const el=(data={})=>({isConnected:true,getClientRects:()=>[1],dataset:data,querySelectorAll:()=>[],querySelector:()=>null});
+  const input=Object.assign(el({peerId:"-123"}),{textContent:"",innerText:"",focus:()=>{},closest:()=>chat});
+  const head=el({peerId:"-123",threadId:"5"});
+  const title=Object.assign(el(),{textContent:"Test chat"});
+  const button=Object.assign(el(),{get disabled(){return state.disabled},getAttribute:()=>null,click:()=>{state.clicks++}});
+  const body=Object.assign(el(),{cloneNode:()=>{state.bodyReads++;return {textContent:state.message,querySelectorAll:()=>[]}}});
+  state.message="/amen_ai_agree_local test";
+  const bubble=Object.assign(el({mid:"12",peerId:"-123",timestamp:String(stamp)}),{classList:{contains:x=>x==="is-in"&&!state.outgoing},matches:()=>!!state.forwarded,querySelectorAll:s=>s===".bubble-content > .message"?[body]:[]});
+  const chat=Object.assign(el(),{
+   querySelectorAll:s=>s===".chat-info .person-avatar[data-peer-id]"?[head]:s===".chat-info .peer-title"?[title]:s.startsWith(".bubble[")?[bubble]:s.startsWith(".btn-send.send")?[button]:[],
+   querySelector:s=>state.unsafe&&s.startsWith(".btn-send")?button:null
+  });
+  const doc={hasFocus:()=>state.focus,get visibilityState(){return state.visible?"visible":"hidden"},querySelectorAll:s=>s.startsWith(".chat .input")?[input]:s.startsWith(".popup")&&state.modal?[el()]:[],execCommand:(_a,_b,value)=>{input.innerText=value;input.textContent=value;return true}};
+  const api=new Function("document","location","getComputedStyle","return "+source)(doc,loc,()=>({visibility:"visible"}));
+  return {api,state,loc,input,head,title,bubble};
+ }
+ const f=fixture(), expected=f.api.inspect();
+ assert(expected.peer==="-123"&&expected.topic==="5","exact chat and topic");
+ assert(f.state.bodyReads===0,"inspect reads no message text");
+ assert(f.api.snapshot(null,"0",armedAt,true).command==="","initial snapshot reads no historical command");
+ assert(f.state.bodyReads===0,"initial snapshot avoids message body");
+ assert(f.api.snapshot(expected,"11",armedAt,true).command==="/amen_ai_agree_local test","fresh explicit opt-in");
+ assert(f.api.snapshot(expected,"12",armedAt,true).command==="","duplicate ID ignored");
+ assert(f.api.snapshot(expected,"11",stamp*1000+1,true).command==="","pre-start message ignored");
+ assert(f.api.snapshot(expected,"11",armedAt,false).command==="","AI disabled");
+ f.state.message="ordinary message";assert(f.api.snapshot(expected,"11",armedAt,true).command==="","ordinary text ignored");
+ f.state.message="/amen_ai";assert(f.api.snapshot(expected,"11",armedAt,false).command==="/amen_ai","help works with AI disabled");
+ f.state.outgoing=true;assert(f.api.snapshot(expected,"11",armedAt,true).command==="","outgoing excluded");f.state.outgoing=false;
+ f.state.forwarded=true;assert(f.api.snapshot(expected,"11",armedAt,true).command==="","forwarded excluded");f.state.forwarded=false;
+ f.state.focus=false;assert(f.api.inspect()===null,"no inspection without focus");f.state.focus=true;
+ f.state.visible=false;assert(f.api.inspect()===null,"hidden document excluded");f.state.visible=true;
+ f.loc.origin="https://example.com";assert(f.api.inspect()===null,"untrusted origin excluded");f.loc.origin="https://web.telegram.org";
+ const command={...expected,mid:"12",command:"/amen_ai"};
+ f.input.textContent="my draft";assert(f.api.send(command,"Amen AI: reply")==="draft-exists"&&f.state.clicks===0,"protect existing draft");f.input.textContent="";
+ f.state.modal=true;assert(f.api.send(command,"Amen AI: reply")==="confirmation-required"&&f.state.clicks===0,"confirmation never clicked");f.state.modal=false;
+ f.head.dataset.threadId="6";assert(f.api.send(command,"Amen AI: reply")==="target-changed"&&f.state.clicks===0,"wrong topic never sent");f.head.dataset.threadId="5";
+ f.state.unsafe=true;assert(f.api.send(command,"Amen AI: reply")==="unsafe-composer"&&f.state.clicks===0,"edit or forwarding protected");f.state.unsafe=false;
+ assert(f.api.send(command,"Amen AI: reply")==="submitted"&&f.state.clicks===1,"one click for verified request");
+ const n=fixture(), dest=n.api.inspect();
+ assert(n.api.navigate(dest,"https://example.com")==="invalid-route","navigation cannot leave origin");
+ n.input.textContent="draft";assert(n.api.navigate(dest,"#-123_6")==="draft-exists","rotation protects draft");n.input.textContent="";
+ assert(n.api.navigate(dest,"#-123_6")==="navigation-requested"&&n.loc.hash==="#-123_6","navigation to explicit route");
+}
+
+const fs = require("node:fs");
+const path = require("node:path");
+smoke(fs.readFileSync(path.join(__dirname,"../app/src/main/assets/amen_web_adapter.js"),"utf8"),console.log);
