@@ -4,13 +4,24 @@ import java.io.File
 data class ReadinessItem(val title:String,val detail:String,val ok:Boolean,val destination:String?=null)
 object Readiness{
  fun inspect(context:Context,s:Store):List<ReadinessItem>{
+  if(s.flag("web_mode_selected")){
+   val selected=ReplyModel.webDefault(s)
+   val confirmed=(s.get("web_verified_at").toLongOrNull()?:0L)>0L&&s.get("web_last_check")=="verified"
+   val ready=ReplyModel.ready(context,selected)
+   return listOf(
+    ReadinessItem("Способ подключения","Личный аккаунт Telegram Web",true,"Telegram Web без API"),
+    ReadinessItem("Последняя проверка чата",if(confirmed)"Чат подтверждался; текущий вход проверь в Web" else "Войди и открой доступный чат",confirmed,"Telegram Web без API"),
+    ReadinessItem("Модель Web",if(ready)selected else "Выбери совместимую установленную модель",ready,"Модели"),
+    ReadinessItem("Другие службы",if(AssistantService.running)"Останови другую службу" else "Не запущены",!AssistantService.running,"Telegram Web без API"),
+    ReadinessItem("Расписание",if(ActivityGate.allowed(s))"Отправка разрешена по времени" else "Пауза или расписание",ActivityGate.allowed(s),"Режим активности"))
+  }
   val personal=SenderPolicy.mode(s)==SenderMode.PERSONAL
   val native=runCatching{PersonalAccount.available}.getOrDefault(false)
   val phase=PersonalAccount.state.value.phase
   val credentials=(s.get("td_api_id").toIntOrNull()?:0)>0&&runCatching{s.secret("td_api_hash").matches(Regex("[a-fA-F0-9]{32}"))}.getOrDefault(false)
   val token=runCatching{s.secret("bot").isNotBlank()}.getOrDefault(false)
-  val provider=ModelPolicy.provider(s)
-  val selected=s.get("model_Локальная модель")
+  val provider=if(personal)ModelPolicy.provider(s) else "Локальная модель"
+  val selected=if(personal)s.get("model_Локальная модель") else ReplyModel.botDefault(s)
   val file=File(ModelFiles.directory(context),File(selected).name)
   val valid=selected.isNotBlank()&&file.isFile&&runCatching{ModelFiles.validate(file,file.name);true}.getOrDefault(false)
   val engineReady=valid&&(!file.extension.equals("gguf",true)||runCatching{GgufEngine.available}.getOrDefault(false))
@@ -20,8 +31,8 @@ object Readiness{
   return listOf(
    ReadinessItem("Способ подключения",if(personal)"Личный аккаунт TDLib" else "Telegram Business / обычный бот",true,"Отправитель"),
    ReadinessItem("Авторизация",if(personal)when{!native->"TDLib не включён в сборку";!credentials->"Нужны API ID и API Hash";phase!="ready"->"Сессия не подтверждена";!s.flag("personal_transport")->"Личный транспорт отключён";else->"Сессия подтверждена"} else if(token)"Токен сохранён; доступ к Telegram ещё нужно проверить" else "Нет токена",if(personal)transport else false,"Подключение Telegram"),
-   ReadinessItem("Разрешения",if(permitted)"Есть явно разрешённые чаты" else "Нет доступных разрешённых чатов",permitted,if(personal)"Личные чаты Telegram" else "Чаты"),
-   ReadinessItem("Автоматическая отправка",if(s.flag("auto_send"))"Общий переключатель включён" else "Выключена",s.flag("auto_send"),"Правила ответов"),
+   ReadinessItem("Разрешения",if(permitted)"Есть явно разрешённые чаты" else "Нет доступных разрешённых чатов",permitted||(!personal&&s.flag("bot_private_ai")),if(personal)"Личные чаты Telegram" else "Чаты"),
+   ReadinessItem("Автоматическая отправка",if(s.flag("auto_send"))"Общий переключатель включён" else "Выключена",s.flag("auto_send"),if(personal)"Правила ответов" else "Ответы бота"),
    ReadinessItem("Расписание",if(ActivityGate.allowed(s))"Отправка разрешена по времени" else "Пауза или закрытое окно",ActivityGate.allowed(s),"Режим активности"),
    ReadinessItem("Локальная модель",if(provider!="Локальная модель")"Выбран онлайн-провайдер; локальная генерация автоответов недоступна" else if(!valid)"Модель не выбрана или файл недействителен" else if(!engineReady)"Нет GGUF-движка" else "Файл доступен; требуется пробная генерация",provider=="Локальная модель"&&engineReady,"Модели"),
    ReadinessItem("Фоновая служба",if(AssistantService.running)"Запущена" else "Остановлена",AssistantService.running,"Главная"))

@@ -28,6 +28,8 @@ class TelegramWebActivity:Activity(){
  private lateinit var modelLabel:TextView
  private lateinit var connectionLabel:TextView
  private lateinit var modelButton:Button
+ private lateinit var details:LinearLayout
+ private var expanded=false
  private var statusJob:Job?=null
  private data class Destination(val target:WebReplyPolicy.Target,val title:String)
  private lateinit var favorites:Button
@@ -79,7 +81,16 @@ class TelegramWebActivity:Activity(){
     override fun onRenderProcessGone(view:WebView,detail:RenderProcessGoneDetail):Boolean {halt("Сбой WebView");finish();return true}
    }
   }
-  box.addView(connectionLabel);box.addView(label);val modelRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;addView(modelLabel,LinearLayout.LayoutParams(0,-2,1f));addView(modelButton)};box.addView(modelRow);box.addView(ai);box.addView(toolsRow);box.addView(chatRow);box.addView(row);box.addView(web,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
+  val top=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
+  val back=Button(this).apply{text="Назад";setOnClickListener{finish()}}
+  val more=Button(this).apply{text="Настройки ▾"}
+  top.addView(back,LinearLayout.LayoutParams(0,-2,1f));top.addView(more,LinearLayout.LayoutParams(0,-2,2f))
+  details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;visibility=android.view.View.GONE}
+  val modelRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;addView(modelLabel,LinearLayout.LayoutParams(0,-2,1f));addView(modelButton)}
+  details.addView(modelRow);details.addView(ai);details.addView(toolsRow);details.addView(chatRow)
+  more.setOnClickListener{expanded=!expanded;details.visibility=if(expanded)android.view.View.VISIBLE else android.view.View.GONE;more.text=if(expanded)"Скрыть настройки ▴" else "Настройки ▾"}
+  val settingsScroll=ScrollView(this).apply{isFillViewport=false;addView(details);visibility=android.view.View.VISIBLE}
+  box.addView(top);box.addView(connectionLabel);box.addView(label);box.addView(row);box.addView(settingsScroll,LinearLayout.LayoutParams(-1,-2));box.addView(web,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
   setContentView(box)
   arm.setOnClickListener{start()}
   stop.setOnClickListener{halt("Остановлено")}
@@ -232,7 +243,7 @@ class TelegramWebActivity:Activity(){
     val first=snapshot()?:error("Не удалось однозначно определить чат/топик. Открой его в Telegram Web.")
     s.put("web_verified_at",System.currentTimeMillis().toString());s.put("web_last_check","verified")
     connectionLabel.text="Telegram Web · чат подтверждён: "+first.title
-    selectedChats[first.target]=first.title
+    if(first.target in selectedChats||selectedChats.size<50)selectedChats[first.target]=first.title
     favorites.text="Выбранные ("+selectedChats.size+")"
     val armedAt=System.currentTimeMillis()
     var last=first.mid;var sentAt=0L

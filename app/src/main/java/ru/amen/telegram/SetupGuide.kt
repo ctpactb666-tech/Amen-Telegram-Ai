@@ -9,5 +9,10 @@ object SetupGuide {
   SetupStep("Группы и топики","Выбери хотя бы один чат, если работаешь в группах или Business. Для лички самого бота этот шаг необязателен.",chat,"Чаты"),
   SetupStep("Автоответы","Включи общий переключатель и нужный вид ответов.",auto,"Ответы бота")
  )
+ fun web(model:Boolean,verified:Boolean,available:Boolean):List<SetupStep> = listOf(
+  SetupStep("Модель ИИ","Выбери скачанную локальную модель для Web.",model,"Модели"),
+  SetupStep("Вход в Telegram Web","Открой Web, войди и открой доступный чат. Проверка относится только к последнему открытому чату.",verified,"Telegram Web без API"),
+  SetupStep("Другие службы","Останови Bot API или TDLib перед запуском Web.",available,"Telegram Web без API")
+ )
  fun next(steps:List<SetupStep>)=steps.firstOrNull{!it.ready}
 }

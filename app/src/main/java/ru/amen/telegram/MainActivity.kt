@@ -216,24 +216,30 @@ class MainActivity:ComponentActivity(){
  if(security)Tile("Безопасность","API-ключи зашифрованы Android Keystore. Личная сессия сохраняется на устройстве. Для входа нужны собственные API ID и API Hash.")
  }
  "Telegram Web без API"->ScreenContent {
- AmenSection("Личный аккаунт без API","Telegram Web · без BotFather, API ID и API Hash")
- Tile("Отправитель","Твой личный аккаунт. Добавлять бота в группу не нужно.")
- Tile("Как привязать чат","В Web открой нужный чат, проверь его, затем добавь в выбранные. Запуск автоответов действует только для этого открытого чата.")
+ AmenSection("Telegram Web","Ответы от твоего аккаунта · без API ID и Hash")
  val webModel=ReplyModel.webDefault(s)
  val webReady=ReplyModel.ready(this@MainActivity,webModel)
- Tile("1. Локальный ИИ для личного аккаунта",if(webReady)"Выбрана: "+webModel else "Установи и выбери локальную модель")
- ReplyModelPicker("Модель Telegram Web",s.get("web_reply_model"),webModel){s.putDurable("web_reply_model",it);revision++}
- LinkTile("Скачать модели","Можно выбрать отдельно от бота"){nav("Модели")}
  val verified=s.get("web_verified_at").toLongOrNull()?:0L
- Tile("2. Подключение Telegram Web",if(verified>0L)(if(s.get("web_last_check")=="unconfirmed")"Последняя проверка не подтвердила чат. " else "Последняя проверка подтвердила чат. ")+"Успешная проверка: "+DateFormat.getDateTimeInstance().format(Date(verified))+". Текущий вход проверяется в окне Web." else "Вход ещё не подтверждён. Открой Telegram Web, войди по QR или телефону, открой чат и нажми «Проверить чат».")
- if(running){Tile("Активна другая служба","Останови поиск или ответы Bot API / TDLib перед запуском Web.");Action("Остановить службу"){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}}
- Action("3. Открыть Telegram Web",!running){openWeb()}
- LinkTile("Помощь по подключению","Пошаговая инструкция для Web и бота"){nav("Помощь")}
- Tile("4. Выбери чат или топик","Внутри Telegram Web доступны обычные, закрытые группы, архив и папки твоего аккаунта. Открой нужный чат, нажми «+ Чат / топик», затем переключайся между закладками через «Выбранные». Для автоответов нажми «Запустить автоответы» в нужном чате.")
- Tile("Команды","/amen_ai — справка; /amen_ai_agree_local вопрос — добровольный запрос к локальному ИИ.")
- Tile("Ограничения","Закладки живут только в текущем окне Web. Автоответы — в одном открытом чате, по новым явным командам. Без выгрузки каталога и истории, скрытого фонового доступа и обхода ограничений Telegram. Для ИИ нужны разрешение Telegram и индивидуальное согласие.")
+ val confirmed=verified>0L&&s.get("web_last_check")=="verified"
+ val steps=SetupGuide.web(webReady,confirmed,!running)
+ Tile("Отправитель","Твой личный аккаунт. Обычного бота добавлять в группу не нужно.")
+ Tile("Последняя проверка",if(confirmed)"Чат был доступен: "+DateFormat.getDateTimeInstance().format(Date(verified)) else "Чат пока не подтверждён. Вход проверяется в Web.")
+ Text("Подготовка",fontWeight=FontWeight.Bold,fontSize=17.sp)
+ steps.forEachIndexed{index,step->SetupStepRow(index+1,step){
+  if(step.destination=="Модели")nav("Модели")
+  else if(!running)openWeb()
+  else status="Сначала останови работающую службу кнопкой ниже."
+ }}
+ ReplyModelPicker("Модель Telegram Web",s.get("web_reply_model"),webModel){s.putDurable("web_reply_model",it);revision++}
+ if(running)Action("Остановить другую службу"){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
+ Action(if(confirmed)"Открыть Telegram Web" else "Войти в Telegram Web",!running){openWeb()}
+ Text("После входа",fontWeight=FontWeight.Bold,fontSize=17.sp)
+ Tile("1. Открой чат или топик","Выбери группу, личку или тему в Telegram. Можно использовать папки и архив.")
+ Tile("2. Проверь и добавь чат","Нажми «Проверить чат», затем «+ Чат / топик». Закладки сохраняются в текущем окне.")
+ Tile("3. Запусти ответы","При необходимом разрешении включи локальный ИИ и запусти ответы. /amen_ai — справка; /amen_ai_agree_local вопрос — разовый запрос.")
+ Tile("Ограничения Web","Автоответы только в одном открытом чате при активном окне. История не выгружается. Статус последней проверки не гарантирует действующую сессию.")
+ LinkTile("Помощь по подключению","Инструкция для Web и бота"){nav("Помощь")}
  LinkTile("TDLib с API","Полный каталог и фоновая служба"){nav("Личный аккаунт")}
- LinkTile("Черновики","Подготовить ответ вручную"){nav("Черновики")}
  }
  "Telegram Business"->ScreenContent {
  AmenSection("Подключение бота","Bot API · отдельный способ подключения")
@@ -1250,6 +1256,8 @@ class MainActivity:ComponentActivity(){
  var p by remember{mutableStateOf(ModelPolicy.provider(s))}
  var mode by remember{mutableStateOf(ModelPolicy.mode(s))}
  var showLocal by rememberSaveable{mutableStateOf(true)}
+ var catalogOpen by rememberSaveable{mutableStateOf(false)}
+ var modelQuery by rememberSaveable{mutableStateOf("")}
  var advanced by rememberSaveable{mutableStateOf(false)}
  var format by rememberSaveable{mutableStateOf("Все")}
  var url by remember{mutableStateOf("")}
@@ -1302,10 +1310,16 @@ class MainActivity:ComponentActivity(){
    LinkTile(ModelCatalog.entries.firstOrNull{it.file==file.name}?.title?:file.name,formatMb(file.length())+if(active)" · Активна" else " · Нажми для выбора"){if(!busy)activateLocal(file)}
    TextButton(onClick={deleteCandidate=file},enabled=!busy){Text("Удалить",fontSize=12.sp)}
   }
+  if(installed.isEmpty())Tile("Нет скачанных моделей","Открой каталог, скачай совместимую модель и назначь её боту или Web.")
+  ReplyModelPicker("Модель обычного бота",s.get("bot_reply_model"),ReplyModel.botDefault(s)){s.putDurable("bot_reply_model",it);revision++}
+  ReplyModelPicker("Модель Telegram Web",s.get("web_reply_model"),ReplyModel.webDefault(s)){s.putDurable("web_reply_model",it);revision++}
+  if(installed.isNotEmpty())Action(if(catalogOpen)"Скрыть каталог моделей" else "Открыть каталог моделей"){catalogOpen=!catalogOpen}
+  if(catalogOpen||installed.isEmpty()){
   Text("Каталог локальных моделей",fontSize=17.sp,fontWeight=FontWeight.Bold)
+  AmenSearch(modelQuery){modelQuery=it}
   Text("Выбери модель и скачай прямо в приложение.",fontSize=12.sp,color=AmenMuted,lineHeight=16.sp)
   FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("Все",".task","GGUF").forEach{item->FilterChip(format==item,{format=item},label={Text(item,fontSize=12.sp)})}}
-  val entries=ModelCatalog.entries.filter{entry->format=="Все"||(format==".task"&&entry.file.endsWith(".task"))||(format=="GGUF"&&entry.file.endsWith(".gguf"))}.sortedBy{(if(it.file.endsWith(".gguf")&&!GgufEngine.available)2 else 0)+(if(it.requiresAccess)1 else 0)}
+  val entries=ModelCatalog.entries.filter{entry->(format=="Все"||(format==".task"&&entry.file.endsWith(".task"))||(format=="GGUF"&&entry.file.endsWith(".gguf")))&&(entry.title.contains(modelQuery,true)||entry.file.contains(modelQuery,true))}.sortedBy{(if(it.file.endsWith(".gguf")&&!GgufEngine.available)2 else 0)+(if(it.requiresAccess)1 else 0)}
   entries.forEach{entry->
    val file=installed.firstOrNull{it.name==entry.file}
    val compatible=!entry.file.endsWith(".gguf")||GgufEngine.available
@@ -1328,6 +1342,8 @@ class MainActivity:ComponentActivity(){
      }
     }
    }
+  }
+  if(entries.isEmpty())Text("Модели не найдены. Измени поиск или формат.",color=AmenMuted)
   }
   accessEntry?.let{entry->
    AlertDialog(onDismissRequest={accessEntry=null},title={Text("Доступ к "+entry.title,fontSize=17.sp)},text={
