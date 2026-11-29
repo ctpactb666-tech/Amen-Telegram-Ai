@@ -162,7 +162,7 @@ class PersonalReplies(private val context:Context,private val s:Store,private va
  private fun dispatch(owner:Long,chat:Long,mid:Long,topic:Long,text:String,lastKey:String,check:()->Boolean):Boolean{
   if(text.isBlank()||!check()||pending.size>=20)return false
   val tag="personal-send:"+UUID.randomUUID()
-  val request=PersonalSendPolicy.request(chat,mid,topic,text,tag)
+  val request=PersonalSendPolicy.request(chat,mid,topic,LocalReplyProtocol.disclose(text),tag)
   val now=System.currentTimeMillis()
   s.putDurable(lastKey,now.toString());globalLast=now
   if(!enabled())return false

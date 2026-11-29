@@ -111,7 +111,7 @@ class AssistantService:Service(){
  currentCoroutineContext().ensureActive()
  val sendAt=System.currentTimeMillis()
  if(s.secret("bot")!=token||s.flag("local_ai_reply")!=ai||(query!=null&&ModelPolicy.provider(s)!="Локальная модель")||!eligible(sendAt)||(greeting!=null&&!s.flag("private_greetings")))return
- s.putDurable(k,sendAt.toString());if(!ActivityGate.allowed(s))return;Api.telegram(token,"sendMessage",JSONObject().put("business_connection_id",cid).put("chat_id",chat.getLong("id")).put("text",text).put("reply_parameters",JSONObject().put("message_id",m.getLong("message_id"))))
+ s.putDurable(k,sendAt.toString());if(!ActivityGate.allowed(s))return;Api.telegram(token,"sendMessage",JSONObject().put("business_connection_id",cid).put("chat_id",chat.getLong("id")).put("text",LocalReplyProtocol.disclose(text)).put("reply_parameters",JSONObject().put("message_id",m.getLong("message_id"))))
  s.log((if(greeting!=null)"Отправлено приветствие" else if(query!=null)"Отправлен локальный ИИ-ответ" else if(help)"Отправлено описание ИИ" else "Отправлен шаблон")+" в личный чат "+id)
  }
  private suspend fun handleGroup(token:String,directory:ChatDirectory,m:JSONObject,metadataOnly:Boolean,botUsername:String){
@@ -153,7 +153,7 @@ class AssistantService:Service(){
  currentCoroutineContext().ensureActive()
  val sentAt=System.currentTimeMillis()
  if(!ReplyPolicy.eligible(sentAt,stamp,s.get(k).toLongOrNull()?:0L,0L,allowed(),true,running,interval))return
- val data=JSONObject().put("chat_id",id).put("text",reply).put("reply_parameters",JSONObject().put("message_id",m.getLong("message_id")))
+ val data=JSONObject().put("chat_id",id).put("text",LocalReplyProtocol.disclose(reply)).put("reply_parameters",JSONObject().put("message_id",m.getLong("message_id")))
  if(forum&&topic>1)data.put("message_thread_id",topic)
  if(!allowed())return
  s.putDurable(k,sentAt.toString());if(!allowed())return;Api.telegram(token,"sendMessage",data)
