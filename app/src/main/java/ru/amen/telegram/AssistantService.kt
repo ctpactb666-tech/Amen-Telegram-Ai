@@ -34,14 +34,14 @@ class AssistantService:Service(){
  return START_NOT_STICKY
  }
  private suspend fun poll(){
- var backoff=1000L;var lastErrorLog=0L;var activeToken="";var bot="";var initialSync=true
+ var backoff=1000L;var lastErrorLog=0L;var activeToken="";var bot="";var botUsername="";var initialSync=true
  while(currentCoroutineContext().isActive&&running){
  try{
  if(SenderPolicy.mode(s)!=SenderMode.BOT){running=false;stopSelf();return}
  val token=s.secret("bot");if(token.isBlank()){s.log("Нет Bot Token");stopSelf();return}
  if(activeToken!=token){
  val me=Api.telegram(token,"getMe").getJSONObject("result")
- bot=me.getLong("id").toString();botStatus="Бот @"+me.optString("username")+" проверен";initialSync=true
+ bot=me.getLong("id").toString();botUsername=me.optString("username");botStatus="Бот @"+me.optString("username")+" проверен";initialSync=true
  val webhook=Api.telegram(token,"getWebhookInfo").getJSONObject("result").optString("url")
  if(webhook.isNotBlank()){botStatus="У бота активен webhook; получение событий через приложение невозможно";s.log(botStatus);running=false;stopSelf();return}
  activeToken=token
@@ -55,13 +55,13 @@ class AssistantService:Service(){
  for(i in 0 until a.length()){
  currentCoroutineContext().ensureActive();if(!running||SenderPolicy.mode(s)!=SenderMode.BOT||s.secret("bot")!=token)break
  val u=a.getJSONObject(i);s.putDurable(k,(u.getLong("update_id")+1).toString())
- try{handle(token,u,metadataOnly)}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Событие пропущено: ошибка обработки; повторная отправка отключена")}
+ try{handle(token,u,metadataOnly,botUsername)}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Событие пропущено: ошибка обработки; повторная отправка отключена")}
  }
  backoff=1000
  }catch(e:CancellationException){throw e}catch(e:Exception){val now=android.os.SystemClock.elapsedRealtime();if(lastErrorLog==0L||now-lastErrorLog>=60000L){botStatus=if(e is Api.HttpFailure&&e.status==409)"HTTP 409: токен используется другим получателем getUpdates или webhook" else Api.errorMessage(e);s.log("Telegram: "+botStatus);lastErrorLog=now};delay(backoff+kotlin.random.Random.nextLong(0,500));backoff=(backoff*2).coerceAtMost(60000)}
  }
  }
- private suspend fun handle(token:String,u:JSONObject,metadataOnly:Boolean){
+ private suspend fun handle(token:String,u:JSONObject,metadataOnly:Boolean,botUsername:String){
  val connection=u.optJSONObject("business_connection")
  if(connection!=null){
   val enabled=connection.optBoolean("is_enabled")
@@ -73,7 +73,7 @@ class AssistantService:Service(){
  val membership=u.optJSONObject("my_chat_member")
  if(membership!=null){val ch=membership.optJSONObject("chat")?:return;val kind=ch.optString("type");if(kind=="group"||kind=="supergroup"){val entry=KnownChat(ch.getLong("id"),ch.optString("title"),true,ch.optBoolean("is_forum"));val member=membership.optJSONObject("new_chat_member");val state=member?.optString("status");if(state=="left"||state=="kicked"||(state=="restricted"&&member?.optBoolean("is_member")!=true))directory.removeGroup(entry.id) else if(state in setOf("member","administrator","creator","restricted"))directory.remember(entry)};return}
  val ordinary=u.optJSONObject("message")
- if(ordinary!=null){handleGroup(token,directory,ordinary,metadataOnly);return}
+ if(ordinary!=null){handleGroup(token,directory,ordinary,metadataOnly,botUsername);return}
  val m=u.optJSONObject("business_message")?:return
  val chat=m.optJSONObject("chat")?:return;if(chat.optString("type")!="private")return
  val id=chat.optLong("id").toString();val from=m.optJSONObject("from")?:return
@@ -114,35 +114,50 @@ class AssistantService:Service(){
  s.putDurable(k,sendAt.toString());if(!ActivityGate.allowed(s))return;Api.telegram(token,"sendMessage",JSONObject().put("business_connection_id",cid).put("chat_id",chat.getLong("id")).put("text",text).put("reply_parameters",JSONObject().put("message_id",m.getLong("message_id"))))
  s.log((if(greeting!=null)"Отправлено приветствие" else if(query!=null)"Отправлен локальный ИИ-ответ" else if(help)"Отправлено описание ИИ" else "Отправлен шаблон")+" в личный чат "+id)
  }
- private suspend fun handleGroup(token:String,directory:ChatDirectory,m:JSONObject,metadataOnly:Boolean){
+ private suspend fun handleGroup(token:String,directory:ChatDirectory,m:JSONObject,metadataOnly:Boolean,botUsername:String){
  val chat=m.optJSONObject("chat")?:return
  if(chat.optString("type") !in listOf("group","supergroup"))return
  val id=chat.getLong("id");val forum=chat.optBoolean("is_forum")
  val migratedTo=m.optLong("migrate_to_chat_id");val migratedFrom=m.optLong("migrate_from_chat_id")
  if(migratedTo!=0L){directory.removeGroup(id);return}
  if(migratedFrom!=0L)directory.removeGroup(migratedFrom)
- val topic=if(forum)m.optLong("message_thread_id",1L).coerceAtLeast(1L) else 0L
+ val topic=if(!forum)0L else if(m.has("message_thread_id"))m.optLong("message_thread_id").takeIf{it>0}?:return else if(!m.optBoolean("is_topic_message"))1L else return
  val entry=KnownChat(id,chat.optString("title",id.toString()),true,forum)
  directory.remember(entry)
  if(forum){
- val name=m.optJSONObject("forum_topic_created")?.optString("name")?:m.optJSONObject("forum_topic_edited")?.optString("name")?:if(topic==1L)"Общий" else ""
- directory.remember(entry.copy(topic=topic,topicLabel=name))
+ val name=m.optJSONObject("forum_topic_created")?.optString("name")?:m.optJSONObject("forum_topic_edited")?.optString("name")?:m.optJSONObject("reply_to_message")?.takeIf{it.optLong("message_id")==topic}?.optJSONObject("forum_topic_created")?.optString("name")?:if(topic==1L)"Общий" else ""
+ val closed=when{m.has("forum_topic_closed")||m.has("general_forum_topic_hidden")->true;m.has("forum_topic_reopened")||m.has("general_forum_topic_unhidden")||m.has("forum_topic_created")->false;else->null}
+ directory.remember(entry.copy(topic=topic,topicLabel=name),closed)
+ if(closed==true){directory.set(entry.copy(topic=topic),false);return}
  }
  if(metadataOnly)return
  val from=m.optJSONObject("from")?:return
  if(from.optBoolean("is_bot")||m.has("sender_chat")||m.has("via_bot"))return
- if(!SenderPolicy.permitsBotGroup(SenderPolicy.mode(s))||!s.flag("group_greetings")||!s.flag("auto_send")||!directory.groupAllowed(id,forum,topic))return
- val reply=GreetingPolicy.reply(m.optString("text"))?:return
+ if(!SenderPolicy.permitsBotGroup(SenderPolicy.mode(s))||!s.flag("auto_send")||!directory.groupAllowed(id,forum,topic))return
+ val raw=m.optString("text").trim()
+ val command=raw.substringBefore(" ");val addressed=command.substringAfter("@","")
+ if(addressed.isNotBlank()&&!addressed.equals(botUsername,true))return
+ val input=command.substringBefore("@")+raw.removePrefix(command)
+ val hello=if(s.flag("group_greetings"))GreetingPolicy.reply(raw) else null
+ val help=s.flag("group_local_ai")&&input==LocalReplyProtocol.HELP
+ val query=if(s.flag("group_local_ai"))LocalReplyProtocol.query(input) else null
+ if(hello==null&&!help&&query==null)return
+ if(query!=null&&ModelPolicy.provider(s)!="Локальная модель")return
  val now=System.currentTimeMillis();val stamp=m.optLong("date")*1000L
  val k="group_hello_"+id+"_"+topic
- fun allowed()=running&&s.secret("bot")==token&&SenderPolicy.permitsBotGroup(SenderPolicy.mode(s))&&s.flag("group_greetings")&&s.flag("auto_send")&&ActivityGate.allowed(s)&&directory.groupAllowed(id,forum,topic)
+ val interval=if(hello!=null)60000L else 5000L
+ fun allowed()=running&&s.secret("bot")==token&&SenderPolicy.permitsBotGroup(SenderPolicy.mode(s))&&s.flag("auto_send")&&ActivityGate.allowed(s)&&directory.groupAllowed(id,forum,topic)&&(if(hello!=null)s.flag("group_greetings") else s.flag("group_local_ai")&&(query==null||ModelPolicy.provider(s)=="Локальная модель"))
  currentCoroutineContext().ensureActive()
- if(!ReplyPolicy.eligible(now,stamp,s.get(k).toLongOrNull()?:0L,0L,allowed(),true,running,60000L))return
+ if(!ReplyPolicy.eligible(now,stamp,s.get(k).toLongOrNull()?:0L,0L,allowed(),true,running,interval))return
+ val reply=hello?:if(help)LocalReplyProtocol.NOTICE else Api.localReply(applicationContext,s,query?:return)
+ currentCoroutineContext().ensureActive()
+ val sentAt=System.currentTimeMillis()
+ if(!ReplyPolicy.eligible(sentAt,stamp,s.get(k).toLongOrNull()?:0L,0L,allowed(),true,running,interval))return
  val data=JSONObject().put("chat_id",id).put("text",reply).put("reply_parameters",JSONObject().put("message_id",m.getLong("message_id")))
  if(forum&&topic>1)data.put("message_thread_id",topic)
  if(!allowed())return
- s.putDurable(k,now.toString());if(!allowed())return;Api.telegram(token,"sendMessage",data)
- s.log("Приветствие обычного бота: группа "+id+", топик "+topic)
+ s.putDurable(k,sentAt.toString());if(!allowed())return;Api.telegram(token,"sendMessage",data)
+ s.log((if(hello!=null)"Приветствие обычного бота" else if(help)"Отправлено описание ИИ" else "Отправлен локальный ИИ-ответ")+" в группе "+id+", топик "+topic)
  }
  override fun onDestroy(){running=false;personalRunning=false;botDiscoveryOnly=false;runEpoch++;PersonalMemory.sessions.clear();scope.cancel();super.onDestroy()}
  companion object{@Volatile var botStatus="Ожидает подключения";private set
