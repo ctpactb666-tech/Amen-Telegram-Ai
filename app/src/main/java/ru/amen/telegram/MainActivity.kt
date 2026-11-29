@@ -23,6 +23,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.draw.scale
 import androidx.compose.material3.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -53,7 +57,7 @@ private val cyan=AmenBlue
 private val violet=AmenViolet
 class MainActivity:ComponentActivity(){
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{
- MaterialTheme(colorScheme=darkColorScheme(primary=cyan,onPrimary=Color(0xFF081221),secondary=violet,secondaryContainer=Color(0xFF302653),onSecondaryContainer=AmenWhite,background=bg,onBackground=AmenWhite,surface=panel,onSurface=AmenWhite,surfaceVariant=Color(0xFF1D2540),onSurfaceVariant=AmenMuted,outline=AmenBorder)){Amen()}
+ MaterialTheme(colorScheme=darkColorScheme(primary=cyan,onPrimary=Color(0xFF081221),secondary=violet,secondaryContainer=Color(0xFF302653),onSecondaryContainer=AmenWhite,background=bg,onBackground=AmenWhite,surface=panel,onSurface=AmenWhite,surfaceVariant=Color(0xFF1D2540),onSurfaceVariant=AmenMuted,outline=AmenBorder),typography=Typography(bodyLarge=TextStyle(fontSize=14.sp,lineHeight=19.sp),bodyMedium=TextStyle(fontSize=13.sp,lineHeight=17.sp),bodySmall=TextStyle(fontSize=11.sp,lineHeight=15.sp),labelLarge=TextStyle(fontSize=13.sp,lineHeight=17.sp),labelMedium=TextStyle(fontSize=12.sp,lineHeight=16.sp),titleMedium=TextStyle(fontSize=15.sp,lineHeight=19.sp))){Amen()}
  }}
  @OptIn(ExperimentalLayoutApi::class)
  @Composable private fun Amen(){
@@ -147,12 +151,12 @@ class MainActivity:ComponentActivity(){
  Column(Modifier.weight(1f).fillMaxHeight()){
  if(page!="Добро пожаловать")Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
  if(page !in tabs && page!="Добро пожаловать")IconButton(onClick={nav(LayoutPolicy.parent(page))}){Icon(Icons.Outlined.ArrowBack,contentDescription="Назад",tint=cyan)}
- if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(40.dp));Column{Text("Amen AI",fontSize=19.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)}}}else Text(page,fontSize=if(screenWidth<360.dp)17.sp else 19.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
+ if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(34.dp));Column{Text("Amen AI",fontSize=17.sp,lineHeight=21.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)}}}else Text(page,fontSize=if(screenWidth<360.dp)17.sp else 19.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
  if(page=="Главная"&&!width)AmenStatus(running,activeText="Активен",inactiveText="Стоп")
  if(!width)IconButton(onClick={nav("Настройки")}){Icon(Icons.Outlined.Settings,contentDescription="Настройки",tint=cyan)}
  }
  Box(Modifier.weight(1f).fillMaxWidth()){
- Column(Modifier.widthIn(max=760.dp).fillMaxWidth().align(Alignment.TopCenter).graphicsLayer{alpha=transition.value}.verticalScroll(pageScroll).padding(horizontal=if(screenWidth<360.dp)12.dp else 16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(if(page=="Главная")8.dp else 10.dp)){
+ Column(Modifier.widthIn(max=760.dp).fillMaxWidth().align(Alignment.TopCenter).graphicsLayer{alpha=transition.value}.verticalScroll(pageScroll).padding(horizontal=if(screenWidth<360.dp)12.dp else 16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(if(page=="Главная")6.dp else 8.dp)){
  when(page){
  "Добро пожаловать"->ScreenContent {
  Spacer(Modifier.height(8.dp));AmenMark(Modifier.widthIn(max=320.dp).fillMaxWidth().aspectRatio(1f).align(Alignment.CenterHorizontally))
@@ -284,9 +288,8 @@ class MainActivity:ComponentActivity(){
  else{runCatching{startForegroundService(Intent(this@MainActivity,AssistantService::class.java));if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS)}.onFailure{status="Не удалось запустить фоновую службу"}}
  })
  AmenShortcuts(listOf(AmenShortcut("Чаты и группы","Разрешения и топики",if(SenderPolicy.mode(s)==SenderMode.PERSONAL)"Личные чаты Telegram" else "Чаты"),AmenShortcut("Правила ответов","Автоматизация","Правила ответов"),AmenShortcut("Обучение ИИ","Стиль и примеры","Обучение"),AmenShortcut("База знаний","Память владельца","База знаний")),compact=true,nav=nav)
- LinkTile("Личный аккаунт",if(account.phase=="ready")account.account.ifBlank{"Подключён"} else "Не подключён · Настроить Telegram"){nav("Подключение Telegram")}
- LinkTile("Локальные и онлайн-модели","Каталог · скачивание · установка"){nav("Модели")}
- TextButton(onClick={showMore=!showMore},modifier=Modifier.fillMaxWidth()){Text(if(showMore)"Скрыть дополнительные инструменты" else "Все инструменты");Icon(if(showMore)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
+ TextButton(onClick={showMore=!showMore},modifier=Modifier.fillMaxWidth()){Text(if(showMore)"Скрыть дополнительные инструменты" else "Все инструменты",fontSize=12.sp);Icon(if(showMore)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
+ if(showMore){LinkTile("Личный аккаунт",if(account.phase=="ready")account.account.ifBlank{"Подключён"} else "Не подключён · Настроить Telegram"){nav("Подключение Telegram")}}
  if(showMore)AmenShortcuts(listOf(AmenShortcut("Модели",ModelPolicy.provider(s),"Модели"),AmenShortcut("Поручения","Задания и сроки","Поручения"),AmenShortcut("Ресурсы","ОЗУ и батарея","Ресурсы"),AmenShortcut("История","Журнал событий","История"),AmenShortcut("Статистика ИИ","Задержка и токены","Статистика ИИ"),AmenShortcut("Черновики","Редактор ответов","Черновики")),nav=nav)
  }
  "Чаты"->ScreenContent {
@@ -298,7 +301,7 @@ class MainActivity:ComponentActivity(){
  else{
  val directory=remember(token){ChatDirectory(s,token)}
  var query by remember{mutableStateOf("")}
- var selectedTab by remember{mutableIntStateOf(1)}
+ var selectedTab by rememberSaveable{mutableIntStateOf(1)}
  var permissionFilter by remember{mutableIntStateOf(0)}
  var botLimit by remember{mutableIntStateOf(30)}
  LaunchedEffect(selectedTab,permissionFilter,query){botLimit=30}
@@ -320,12 +323,14 @@ class MainActivity:ComponentActivity(){
  if(people.size>botLimit)Action("Показать ещё ("+(people.size-botLimit)+")"){botLimit+=30}
  if(s.chats().isNotEmpty())Tile("Старые разрешения","После обновления выбери собеседников заново. Старые ID не включают ответы автоматически.")
  }else{
- Text("Добавь бота в группу. Он появится здесь после события участия или сообщения. Для обычных сообщений может потребоваться отключить privacy mode бота через BotFather.")
+ LinkTile("Добавить открытую или закрытую группу","Выбрать группу в Telegram · без публикации ссылки"){nav("Telegram Business")}
+ Text("Закрытая группа не обязана иметь @username. Добавь в неё бота и отправь команду /amen_ai@имя_бота, пока поиск чатов активен. Можно также указать числовой ID.",fontSize=12.sp,color=AmenMuted,lineHeight=16.sp)
+ if(running&&SenderPolicy.mode(s)==SenderMode.BOT)Tile("Получение групп",AssistantService.botStatus)
  Text(if(SenderPolicy.permitsBotGroup(SenderPolicy.mode(s)))"Приветствия отправляются от имени обычного бота." else "Личный режим: обычный бот не отправляет сообщения в группах. Список личного аккаунта находится в отдельном разделе.")
  val groups=entries.filter{it.group&&it.topic==0L&&visible(it)&&(it.label.contains(query,true)||it.id.toString().contains(query))}
  if(groups.isEmpty())Tile("Пока нет групп","Добавь бота, запусти обнаружение и отправь в группе команду боту.")
  var chatLookup by rememberSaveable{mutableStateOf("")}
- OutlinedTextField(chatLookup,{chatLookup=it},label={Text("ID группы или @username")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+ OutlinedTextField(chatLookup,{chatLookup=it},label={Text("ID закрытой группы или @username")},modifier=Modifier.fillMaxWidth(),singleLine=true)
  Action("Найти группу вручную",!busy&&chatLookup.trim().matches(Regex("(-[0-9]+|@[A-Za-z0-9_]+)"))){
   val query=chatLookup.trim()
   work{
@@ -358,7 +363,7 @@ class MainActivity:ComponentActivity(){
  "Личные чаты Telegram"->ScreenContent {
  val account by PersonalAccount.state.collectAsState()
  val lists by PersonalDirectory.state.collectAsState()
- var tab by remember{mutableIntStateOf(2)}
+ var tab by rememberSaveable{mutableIntStateOf(2)}
  var permissionFilter by remember{mutableIntStateOf(0)}
  var query by remember{mutableStateOf("")}
  var expanded by remember{mutableStateOf<Long?>(null)}
@@ -371,7 +376,8 @@ class MainActivity:ComponentActivity(){
  Text("Разрешения личного аккаунта · ID "+lists.owner,color=violet)
  Action("Обновить контакты и чаты"){PersonalAccount.refreshLists()}
  if(lists.note.isNotBlank())Text(lists.note)
- Text("Основной список: "+(if(lists.mainDone)"загружен" else "загрузка")+" · архив: "+(if(lists.archiveDone)"загружен" else "загрузка"))
+ Text("Основной: "+(if(lists.mainDone)"готов" else "загрузка")+" · Архив: "+(if(lists.archiveDone)"готов" else "загрузка"),fontSize=12.sp,color=AmenMuted)
+ Text("Открытые и закрытые группы доступны только при действующем членстве аккаунта.",fontSize=12.sp,color=AmenMuted)
  FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){
  listOf("Контакты","Личные","Группы").forEachIndexed{i,label->AmenFilter(selected=tab==i,onClick={tab=i},label={Text(label)})}
  }
@@ -381,7 +387,7 @@ class MainActivity:ComponentActivity(){
  FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Все ("+basePeers.size+")","Активные ("+basePeers.count{allowed(it)}+")","Выключены ("+basePeers.count{!allowed(it)}+")").forEachIndexed{i,label->AmenFilter(permissionFilter==i,onClick={permissionFilter=i},label={Text(label)})}}
  val peers=basePeers.filter{(permissionFilter==0||permissionFilter==1&&allowed(it)||permissionFilter==2&&!allowed(it))&&(it.label.contains(query,true)||it.id.toString().contains(query))}
  Text("Найдено: "+peers.size+" · новые разрешения выключены по умолчанию")
- if(peers.isEmpty())Tile("Нет результатов","Обнови список или измени поиск.")
+ if(peers.isEmpty())Tile("Нет результатов",if(!lists.mainDone||!lists.archiveDone)"Telegram ещё загружает список, в том числе закрытые группы." else "Обнови список или измени поиск.")
  peers.take(showLimit).forEach{p->
  if(p.kind=="group"&&p.forum==null)Tile(p.label,"Ожидание сведений о группе; разрешение пока недоступно")
  else{
@@ -402,9 +408,8 @@ class MainActivity:ComponentActivity(){
  }
  }
  "Правила ответов"->ScreenContent {
- AmenSection("Правила ответов","Условия, тон и автоматизация")
- Text("Расширенные триггеры · личный аккаунт",color=violet,fontWeight=FontWeight.SemiBold)
- Flag("Автоответ при обращении","Короткое уведомление от Amen AI, без анализа переписки нейросетью",s,"personal_address")
+ Text("Условия обращения · личный аккаунт",color=AmenMuted,fontSize=12.sp,fontWeight=FontWeight.SemiBold)
+ Flag("Автоответ при обращении","Короткое уведомление от Amen AI",s,"personal_address")
  Flag("При упоминании (@username)","Проверка Telegram-упоминания именно твоего аккаунта",s,"address_MENTION")
  Flag("При ответе на моё сообщение","Только подтверждённые исходящие сообщения текущей сессии",s,"address_REPLY")
  Flag("При обращении по имени","Имя в начале сообщения, с запятой или другим разделителем",s,"address_NAME")
@@ -412,6 +417,9 @@ class MainActivity:ComponentActivity(){
  LinkTile("В выбранных группах","Работать только в указанных чатах"){nav(if(SenderPolicy.mode(s)==SenderMode.PERSONAL)"Личные чаты Telegram" else "Чаты")}
  LinkTile("Режим активности",if(!ActivityGate.allowed(s))"Отправка приостановлена" else if(running)"Служба работает" else "Служба остановлена"){nav("Режим активности")}
  LinkTile("Стиль общения",TonePolicy.selected(s).label){nav("Манера общения")}
+ var advancedRules by rememberSaveable{mutableStateOf(false)}
+ TextButton(onClick={advancedRules=!advancedRules},modifier=Modifier.fillMaxWidth()){Text(if(advancedRules)"Скрыть дополнительные правила" else "Дополнительные правила");Icon(if(advancedRules)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
+ if(advancedRules)ScreenContent {
  Flag("Личный аккаунт (TDLib)","Экспериментальный транспорт; останови службу перед переключением",s,"personal_transport",enabled=!running)
  Flag("Приветствия от моего аккаунта","Только выбранные чаты и топики, с пометкой Amen AI",s,"personal_greetings",true)
  Flag("Локальный ИИ от моего аккаунта","Только явный запрос собеседника",s,"personal_local_ai")
@@ -431,6 +439,7 @@ class MainActivity:ComponentActivity(){
  val directoryState by PersonalDirectory.state.collectAsState()
  if(directoryState.owner>0)Field("Имя и прозвища (через запятую)",s,"aliases_"+directoryState.owner) else Tile("Имя и прозвища","Подключи личный аккаунт, чтобы настроить обращения отдельно для него.")
  Tile("Топики","Разрешение конкретного топика обязательно для форума.")
+ }
  }
  "Режим активности"->ScreenContent {
  AmenSection("Режим активности","Расписание и временная пауза")
@@ -460,12 +469,17 @@ class MainActivity:ComponentActivity(){
  LinkTile("Правила ответов","Общий переключатель и отдельные триггеры"){nav("Правила ответов")}
  }
  "Обучение"->ScreenContent {
- AmenSection("Обучение","Стиль общения и подтверждённые примеры")
  Flag("Самообучение","Подбор подтверждённых знаний и примеров",s,"learning",true)
  Flag("Изучать мои исправления","Использовать одобренные примеры ответов",s,"learn_examples",true)
  LinkTile("Запоминать предпочтения","Личные предпочтения и стиль"){knowledgeFolder=KnowledgeFolder.PREFERENCES.name;nav("Папка знаний")}
  LinkTile("Адаптация по группам","Разрешения и общая манера общения"){nav("Личные чаты Telegram")}
- Tile("Спрашивать при сомнении","Модель получает инструкцию не выдумывать факты и уточнять неизвестное.")
+ Tile("Спрашивать при сомнении","Уточнение неизвестных фактов включено в инструкции ИИ.")
+ val examples=remember(revision){runCatching{LearningStore(s).examples()}.getOrDefault(emptyList())}
+ AmenLearningProgress(examples.count{it.enabled},examples.size,KnowledgeFolders.count(s))
+ Action("Посмотреть, что я уже знаю"){nav("База знаний")}
+ var learningDetails by rememberSaveable{mutableStateOf(false)}
+ TextButton(onClick={learningDetails=!learningDetails},modifier=Modifier.fillMaxWidth()){Text(if(learningDetails)"Скрыть настройки обучения" else "Настройки и примеры обучения");Icon(if(learningDetails)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
+ if(learningDetails)ScreenContent {
  Flag("Публичные примеры для автоответов","Только отдельно разрешённые примеры, только локальный ИИ",s,"public_examples")
  Flag("Передавать память облачному ИИ","По умолчанию выключено; при включении знания, стиль и примеры идут провайдеру в ручных черновиках",s,"cloud_learning")
  Field("Мой стиль общения",s,"style","Дружелюбный",3)
@@ -473,13 +487,11 @@ class MainActivity:ComponentActivity(){
  var feedback by remember{mutableStateOf("")}
  OutlinedTextField(feedback,{feedback=it},label={Text("Исправление / новое правило")},modifier=Modifier.fillMaxWidth(),minLines=3)
  Action("Сохранить в память",feedback.isNotBlank()&&feedback.length<=4000){runCatching{KnowledgeFolders.append(s,KnowledgeFolder.GENERAL,feedback)}.onSuccess{feedback="";revision++}.onFailure{status=it.message?:"Ошибка сохранения"}}
- val examples=remember(revision){runCatching{LearningStore(s).examples()}.getOrDefault(emptyList())}
- AmenLearningProgress(examples.count{it.enabled},examples.size,KnowledgeFolders.count(s))
- Action("Посмотреть, что я уже знаю"){nav("База знаний")}
  LinkTile("История обучения","Журнал изменений"){nav("История")}
  LinkTile("Примеры ответов","Обучение на твоих примерах"){nav("Примеры ответов")}
  LinkTile("Черновики ответов","Сгенерировать и исправить"){nav("Черновики")}
  Text("Адаптация через память и инструкции, без переобучения весов модели.")
+ }
  }
  "Производительность"->ScreenContent {
  var profile by remember{mutableStateOf(PerformanceSettings.mode(s))}
@@ -1041,8 +1053,8 @@ class MainActivity:ComponentActivity(){
  if(fraction==null)LinearProgressIndicator(Modifier.fillMaxWidth(),color=cyan) else LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth(),color=cyan)
  }}
  else if(busy||status.isNotBlank())Box(Modifier.padding(horizontal=12.dp,vertical=4.dp)){AmenResult(status,busy){status=""}}
- if(page!="Добро пожаловать"&&!width)NavigationBar(containerColor=panel,modifier=Modifier.height(64.dp),windowInsets=WindowInsets(0,0,0,0)){
- tabs.forEachIndexed{i,t->NavigationBarItem(selected=LayoutPolicy.tab(page)==t,onClick={tabNav(t)},icon={Icon(amenIcon(t),contentDescription=null,modifier=Modifier.size(23.dp))},colors=NavigationBarItemDefaults.colors(selectedIconColor=cyan,selectedTextColor=cyan,indicatorColor=Color(0xFF25284B),unselectedIconColor=AmenMuted,unselectedTextColor=AmenMuted),label={Text(t,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)})}
+ if(page in tabs&&!width)NavigationBar(containerColor=panel,modifier=Modifier.height(58.dp),windowInsets=WindowInsets(0,0,0,0)){
+ tabs.forEachIndexed{i,t->NavigationBarItem(selected=LayoutPolicy.tab(page)==t,onClick={tabNav(t)},icon={Icon(amenIcon(t),contentDescription=null,modifier=Modifier.size(21.dp))},colors=NavigationBarItemDefaults.colors(selectedIconColor=cyan,selectedTextColor=cyan,indicatorColor=Color(0xFF25284B),unselectedIconColor=AmenMuted,unselectedTextColor=AmenMuted),label={Text(t,fontSize=10.sp,lineHeight=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)})}
  }
  }
  }
@@ -1080,10 +1092,10 @@ class MainActivity:ComponentActivity(){
  @Composable private fun SecretField(label:String,s:Store,k:String){var value by remember(k){mutableStateOf(runCatching{s.secret(k)}.getOrDefault(""))};var note by remember{mutableStateOf("")};OutlinedTextField(value,{value=it},label={Text(label)},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth());TextButton(onClick={note=runCatching{s.saveSecret(k,value.trim());"Сохранено в Android Keystore"}.getOrElse{"Не удалось сохранить ключ"}}){Text("Сохранить ключ")};if(note.isNotEmpty())Text(note)}
  @Composable private fun ChatToggle(title:String,desc:String,on:Boolean,avatar:Boolean=false,group:Boolean=false,enabled:Boolean=true,photoOwner:Long=0,photoId:Int=0,change:(Boolean)->Unit){
  Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,AmenBorder)){
- Row(Modifier.padding(9.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+ Row(Modifier.fillMaxWidth().heightIn(min=50.dp).toggleable(value=on,enabled=enabled,role=Role.Switch,onValueChange=change).padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
  if(avatar)AmenAvatar(title,group,photoOwner,photoId) else Icon(amenIcon(title),contentDescription=null,tint=violet,modifier=Modifier.size(26.dp))
  Column(Modifier.weight(1f)){Text(title,fontSize=14.sp,lineHeight=18.sp,fontWeight=FontWeight.SemiBold);Text(desc,fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)}
- Switch(on,change,enabled=enabled,colors=SwitchDefaults.colors(checkedTrackColor=Color(0xFF08AEE8),checkedThumbColor=Color.White))
+ Switch(on,null,enabled=enabled,modifier=Modifier.scale(.84f),colors=SwitchDefaults.colors(checkedTrackColor=Color(0xFF08AEE8),checkedThumbColor=Color.White,uncheckedTrackColor=Color(0xFF353C50),uncheckedThumbColor=AmenMuted,uncheckedBorderColor=AmenBorder))
  }
  }
  }
