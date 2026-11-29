@@ -16,14 +16,17 @@ class AssistantService:Service(){
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onCreate(){super.onCreate();s=Store(this);getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("assistant","Amen Telegram AI",NotificationManager.IMPORTANCE_LOW))}
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
- if(intent?.action=="STOP"){running=false;personalRunning=false;runEpoch++;job?.cancel();stopSelf();return START_NOT_STICKY}
+ if(intent?.action=="STOP"){ServiceRecovery.clear(s);running=false;personalRunning=false;runEpoch++;job?.cancel();stopSelf();return START_NOT_STICKY}
+ if(intent==null&&!ServiceRecovery.eligible(s)){stopSelf();return START_NOT_STICKY}
  if(job?.isActive!=true){scanOnly=intent?.action=="DISCOVER";botDiscoveryOnly=scanOnly;botStatus="Подключение…";businessStatus=""}
  val stop=PendingIntent.getService(this,2,Intent(this,AssistantService::class.java).setAction("STOP"),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
  val open=PendingIntent.getActivity(this,1,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
  val usePersonal=s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL
   val n=Notification.Builder(this,"assistant").setSmallIcon(R.drawable.ic_amen).setContentTitle("Amen Telegram AI").setContentText(if(usePersonal)"Личный аккаунт: автоматизация" else if(scanOnly)"Telegram: поиск чатов без ответов" else "Telegram Business: фоновый режим").setOngoing(true).setContentIntent(open).addAction(Notification.Action.Builder(null,"Остановить",stop).build()).build()
  startForeground(10,n)
- if((usePersonal&&PersonalAccount.state.value.phase!="ready")||(!usePersonal&&SenderPolicy.mode(s)==SenderMode.PERSONAL)){stopSelf();return START_NOT_STICKY}
+ if((usePersonal&&PersonalAccount.state.value.phase!="ready")||(!usePersonal&&SenderPolicy.mode(s)==SenderMode.PERSONAL)){ServiceRecovery.clear(s);stopSelf();return START_NOT_STICKY}
+ if(job?.isActive!=true&&intent!=null){ServiceRecovery.rememberStart(s,scanOnly);ServiceRecovery.clearFailure(s)}
+ if(intent==null){s.log("Android восстановил службу бота; прежние события пропускаются");botStatus="Восстановление подключения…"}
  if(job?.isActive!=true){runEpoch++;running=true;personalRunning=usePersonal;personalStartedAt=System.currentTimeMillis();job=scope.launch{if(usePersonal){while(isActive&&running&&s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase=="ready")delay(2000);personalRunning=false;running=false;stopSelf()}else poll()}}
  if(metricsJob?.isActive!=true)metricsJob=scope.launch{
  val monitor=ResourceMonitor(applicationContext)
@@ -34,19 +37,22 @@ class AssistantService:Service(){
  delay(60000)
  }
  }
- return START_NOT_STICKY
+ return if(ServiceRecovery.eligible(s,scanOnly))START_STICKY else START_NOT_STICKY
+ }
+ private fun stopForFailure(message:String){
+ botStatus=message;ServiceRecovery.failure(s,message);s.log("Служба остановлена: "+message);running=false;stopSelf()
  }
  private suspend fun poll(){
  var backoff=1000L;var lastErrorLog=0L;var activeToken="";var bot="";var botUsername="";var initialSync=true
  while(currentCoroutineContext().isActive&&running){
  try{
- if(SenderPolicy.mode(s)!=SenderMode.BOT){running=false;stopSelf();return}
- val token=s.secret("bot");if(token.isBlank()){s.log("Нет Bot Token");stopSelf();return}
+ if(SenderPolicy.mode(s)!=SenderMode.BOT||s.flag("web_mode_selected")){stopForFailure("Выбран другой способ подключения");return}
+ val token=s.secret("bot");if(!token.matches(Regex("[0-9]+:[A-Za-z0-9_-]+"))){stopForFailure("Нет действительного формата Bot Token. Проверь подключение.");return}
  if(activeToken!=token){
  val me=Api.telegram(token,"getMe").getJSONObject("result")
  bot=me.getLong("id").toString();botUsername=me.optString("username");botStatus="Бот @"+me.optString("username")+" проверен";initialSync=true
  val webhook=Api.telegram(token,"getWebhookInfo").getJSONObject("result").optString("url")
- if(webhook.isNotBlank()){botStatus="У бота активен webhook; получение событий через приложение невозможно";s.log(botStatus);running=false;stopSelf();return}
+ if(webhook.isNotBlank()){stopForFailure("У бота активен webhook. Останови другой обработчик и запусти Amen вручную.");return}
  activeToken=token
  }
  val k="offset_"+bot;var offset=s.get(k).toLongOrNull()?:0L
@@ -61,7 +67,21 @@ class AssistantService:Service(){
  try{handle(token,u,metadataOnly,botUsername)}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Событие пропущено: ошибка обработки; повторная отправка отключена")}
  }
  backoff=1000
- }catch(e:CancellationException){throw e}catch(e:Exception){val now=android.os.SystemClock.elapsedRealtime();if(lastErrorLog==0L||now-lastErrorLog>=60000L){botStatus=if(e is Api.HttpFailure&&e.status==409)"HTTP 409: токен используется другим получателем getUpdates или webhook" else Api.errorMessage(e);s.log("Telegram: "+botStatus);lastErrorLog=now};delay(backoff+kotlin.random.Random.nextLong(0,500));backoff=(backoff*2).coerceAtMost(60000)}
+ }catch(e:CancellationException){throw e}catch(e:Exception){
+ currentCoroutineContext().ensureActive()
+ if(!running)return
+ if(e is Api.HttpFailure&&ServiceRecoveryPolicy.terminalHttp(e.status)){
+  stopForFailure(if(e.status==409)"HTTP 409: другой получатель getUpdates или webhook. Останови его и запусти бота снова." else "Telegram HTTP "+e.status+": проверь токен и доступ, затем запусти бота снова.")
+  return
+ }
+ if(e is java.security.GeneralSecurityException){stopForFailure("Не удалось прочитать токен. Сохрани его повторно.");return}
+ val now=android.os.SystemClock.elapsedRealtime()
+ // After a transport interruption, discard queued messages instead of replying to old requests.
+ initialSync=true;activeToken=""
+ botStatus="Переподключение через "+(backoff/1000)+" сек. · "+Api.errorMessage(e)
+ if(lastErrorLog==0L||now-lastErrorLog>=60000L){s.log("Telegram: "+botStatus);lastErrorLog=now}
+ delay(backoff+kotlin.random.Random.nextLong(0,500));backoff=ServiceRecoveryPolicy.nextDelay(backoff)
+ }
  }
  }
  private suspend fun handle(token:String,u:JSONObject,metadataOnly:Boolean,botUsername:String){

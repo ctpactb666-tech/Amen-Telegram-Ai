@@ -123,7 +123,7 @@ class MainActivity:ComponentActivity(){
  val webSelected=remember(revision){s.flag("web_mode_selected")}
  fun openWeb(){
   if(AssistantService.running){status="Сначала останови другую службу Amen.";return}
-  s.setFlag("web_mode_selected",true);revision++
+  ServiceRecovery.clear(s);s.setFlag("web_mode_selected",true);revision++
   startActivity(Intent(this@MainActivity,TelegramWebActivity::class.java))
  }
  val tabNav: (String)->Unit={target->botHub=false;nav(if(target=="Чаты"&&!webSelected&&SenderPolicy.mode(s)==SenderMode.PERSONAL)"Личные чаты Telegram" else target)}
@@ -231,7 +231,7 @@ class MainActivity:ComponentActivity(){
   else status="Сначала останови работающую службу кнопкой ниже."
  }}
  ReplyModelPicker("Модель Telegram Web",s.get("web_reply_model"),webModel){s.putDurable("web_reply_model",it);revision++}
- if(running)Action("Остановить другую службу"){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
+ if(running)Action("Остановить другую службу"){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
  Action(if(confirmed)"Открыть Telegram Web" else "Войти в Telegram Web",!running){openWeb()}
  Text("После входа",fontWeight=FontWeight.Bold,fontSize=17.sp)
  Tile("1. Открой чат или топик","Выбери группу, личку или тему в Telegram. Можно использовать папки и архив.")
@@ -277,7 +277,7 @@ class MainActivity:ComponentActivity(){
    "Запущено обнаружение чатов. Автоответы в этом режиме не отправляются."
   }
  }
- if(running)Action("Остановить службу"){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
+ if(running)Action("Остановить службу"){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
  Text("3. Выбери, где будет работать бот",fontWeight=FontWeight.SemiBold,fontSize=14.sp)
  Tile("Обычный бот в группах","Добавь бота участником открытой или закрытой группы. Сообщения в группе будут от имени бота, не твоего аккаунта.")
  Action("Добавить бота в группу",!busy&&token.isNotBlank()){work{
@@ -297,7 +297,7 @@ class MainActivity:ComponentActivity(){
  val sender=remember(revision){SenderPolicy.mode(s)}
  Text("Выбери, кто отправляет сообщения",fontSize=15.sp,fontWeight=FontWeight.Bold)
  Text("Режимы не переключаются автоматически. Для смены режима останови службу.",fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)
- if(running)Action("Остановить службу для смены режима"){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
+ if(running)Action("Остановить службу для смены режима"){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
  Surface(onClick={s.setFlag("web_mode_selected",true);revision++;status="Выбран Web. Открой чат и запусти автоответчик."},enabled=!running&&!busy,color=panel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(webSelected)cyan else AmenBorder),modifier=Modifier.fillMaxWidth()){
   Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
    Icon(Icons.Outlined.AccountCircle,contentDescription=null,tint=cyan,modifier=Modifier.size(30.dp))
@@ -430,7 +430,7 @@ class MainActivity:ComponentActivity(){
  if(webSelected)Tile("Выбран Telegram Web","Группы и топики доступны в Web; счётчики TDLib и Bot API не используются.") else AmenMetrics(s.repliesToday(),allowedGroups,knowledgeCount)
  if(running&&AssistantService.botDiscoveryOnly)Tile("Поиск чатов","Автоответы отключены на время обнаружения.")
  AmenPower(running,autoReply=s.flag("auto_send")&&ActivityGate.allowed(s)&&!AssistantService.botDiscoveryOnly,animate=motion,onClick={
- if(running){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
+ if(running){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
  else if(webSelected){openWeb()}
  else if(SenderPolicy.mode(s)==SenderMode.PERSONAL&&!s.flag("personal_transport")){nav("Правила ответов")}
  else if(SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase!="ready"){nav("Личный аккаунт")}
@@ -1012,7 +1012,8 @@ class MainActivity:ComponentActivity(){
  val consentProblems=BotReadiness.consent(s)
  val problems=BotReadiness.privateReply(s.flag("auto_send"),s.flag("bot_private_ai"),ActivityGate.allowed(s),consentProblems)
  Tile("Состояние",if(token.isBlank())"Токен не настроен" else if(botRunning)AssistantService.botStatus else if(running)"Работает другой режим" else "Бот остановлен")
- if(botRunning)Action("Остановить бота"){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
+ if(!running&&ServiceRecovery.lastFailure(s).isNotBlank())Tile("Причина остановки",ServiceRecovery.lastFailure(s))
+ if(botRunning)Action("Остановить бота"){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
  else Action("Запустить бота",!running&&!busy&&token.isNotBlank()){
   s.setFlag("web_mode_selected",false);s.put("sender_mode",SenderMode.BOT.name);revision++
   runCatching{startForegroundService(Intent(this@MainActivity,AssistantService::class.java));if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS)}.onFailure{status="Не удалось запустить бота"}
@@ -1310,7 +1311,10 @@ class MainActivity:ComponentActivity(){
  LinkTile("Фоновый режим","Системные настройки Android"){
  startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))
  }
- Text("Фоновая служба запускается вручную, показывает постоянное уведомление и имеет кнопку остановки. Android может завершить процесс. Автозапуска после перезагрузки пока нет.")
+ Flag("Восстановление службы бота","По желанию: Android может восстановить ранее запущенную службу Bot API после выгрузки. Не относится к Web, TDLib или поиску чатов.",s,"bot_recovery",false,enabled=!running)
+ if(running)Text("Для изменения восстановления сначала останови службу.",fontSize=12.sp,color=AmenMuted)
+ Tile("Как работает восстановление","Включи настройку и запусти бота вручную. После сетевого сбоя Amen переподключается и пропускает накопившиеся старые события. После ручной остановки автоматический запуск не производится.")
+ Text("Android может не восстановить службу из-за энергосбережения или принудительной остановки. Автозапуска после перезагрузки нет. Уведомление и кнопка остановки сохраняются.",fontSize=12.sp,color=AmenMuted)
  }
  "Модели"->ScreenContent {
  var p by remember{mutableStateOf(ModelPolicy.provider(s))}

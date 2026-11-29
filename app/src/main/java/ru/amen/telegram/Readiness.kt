@@ -35,6 +35,6 @@ object Readiness{
    ReadinessItem("Автоматическая отправка",if(s.flag("auto_send"))"Общий переключатель включён" else "Выключена",s.flag("auto_send"),if(personal)"Правила ответов" else "Ответы бота"),
    ReadinessItem("Расписание",if(ActivityGate.allowed(s))"Отправка разрешена по времени" else "Пауза или закрытое окно",ActivityGate.allowed(s),"Режим активности"),
    ReadinessItem("Локальная модель",if(provider!="Локальная модель")"Выбран онлайн-провайдер; локальная генерация автоответов недоступна" else if(!valid)"Модель не выбрана или файл недействителен" else if(!engineReady)"Нет GGUF-движка" else "Файл доступен; требуется пробная генерация",provider=="Локальная модель"&&engineReady,"Модели"),
-   ReadinessItem("Фоновая служба",if(AssistantService.running)"Запущена" else "Остановлена",AssistantService.running,"Главная"))
+   ReadinessItem("Фоновая служба",if(AssistantService.running)"Запущена" else ServiceRecovery.lastFailure(s).ifBlank{"Остановлена"},AssistantService.running,"Главная"))
  }
 }
