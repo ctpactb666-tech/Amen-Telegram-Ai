@@ -323,7 +323,13 @@ class MainActivity:ComponentActivity(){
  if(people.size>botLimit)Action("Показать ещё ("+(people.size-botLimit)+")"){botLimit+=30}
  if(s.chats().isNotEmpty())Tile("Старые разрешения","После обновления выбери собеседников заново. Старые ID не включают ответы автоматически.")
  }else{
- LinkTile("Добавить открытую или закрытую группу","Выбрать группу в Telegram · без публикации ссылки"){nav("Telegram Business")}
+ Action("+ Добавить группу в Telegram",!busy){work{
+  val username=Api.telegram(token,"getMe").getJSONObject("result").getString("username")
+  require(username.matches(Regex("[A-Za-z0-9_]+"))){"Не удалось определить имя бота"}
+  withContext(Dispatchers.Main){startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://t.me/"+username+"?startgroup=amen")))}
+  "Выбери открытую или закрытую группу. Отправь в группе /amen_ai@"+username+" при активном поиске чатов."
+ }}
+ if(!running)LinkTile("Запустить обнаружение групп","Без автоматических ответов"){nav("Telegram Business")}
  Text("Закрытая группа не обязана иметь @username. Добавь в неё бота и отправь команду /amen_ai@имя_бота, пока поиск чатов активен. Можно также указать числовой ID.",fontSize=12.sp,color=AmenMuted,lineHeight=16.sp)
  if(running&&SenderPolicy.mode(s)==SenderMode.BOT)Tile("Получение групп",AssistantService.botStatus)
  Text(if(SenderPolicy.permitsBotGroup(SenderPolicy.mode(s)))"Приветствия отправляются от имени обычного бота." else "Личный режим: обычный бот не отправляет сообщения в группах. Список личного аккаунта находится в отдельном разделе.")
@@ -417,6 +423,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("В выбранных группах","Работать только в указанных чатах"){nav(if(SenderPolicy.mode(s)==SenderMode.PERSONAL)"Личные чаты Telegram" else "Чаты")}
  LinkTile("Режим активности",if(!ActivityGate.allowed(s))"Отправка приостановлена" else if(running)"Служба работает" else "Служба остановлена"){nav("Режим активности")}
  LinkTile("Стиль общения",TonePolicy.selected(s).label){nav("Манера общения")}
+ Flag("Автоматическая отправка","Включает отправку по разрешённым правилам",s,"auto_send")
  var advancedRules by rememberSaveable{mutableStateOf(false)}
  TextButton(onClick={advancedRules=!advancedRules},modifier=Modifier.fillMaxWidth()){Text(if(advancedRules)"Скрыть дополнительные правила" else "Дополнительные правила");Icon(if(advancedRules)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
  if(advancedRules)ScreenContent {
@@ -429,7 +436,6 @@ class MainActivity:ComponentActivity(){
  Flag("Приветствия в личке","Быстрый ответ на отдельное приветствие",s,"private_greetings")
  LinkTile("От чьего имени отвечать","Обычный бот отключён для личного режима"){nav("Отправитель")}
  if(SenderPolicy.permitsBotGroup(SenderPolicy.mode(s)))Flag("Приветствия в группах","От имени обычного бота, только разрешённые группы и топики",s,"group_greetings")
- Flag("Автоматическая отправка","Шаблон или локальный ИИ по запросу собеседника",s,"auto_send")
  Flag("Локальный ИИ в Business","Вместо шаблона; только явно запрошенные ответы",s,"local_ai_reply")
  Text("Команда /amen_ai объясняет условия. /amen_ai_local вопрос — запрос на обработку одного сообщения на телефоне. ИИ не получает личную базу знаний и не отправляет переписку в облако. Для работы выбери локальную модель.")
  Field("Общедоступная справка для автоответов",s,"public_facts",minLines=3)
@@ -1053,7 +1059,7 @@ class MainActivity:ComponentActivity(){
  if(fraction==null)LinearProgressIndicator(Modifier.fillMaxWidth(),color=cyan) else LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth(),color=cyan)
  }}
  else if(busy||status.isNotBlank())Box(Modifier.padding(horizontal=12.dp,vertical=4.dp)){AmenResult(status,busy){status=""}}
- if(page in tabs&&!width)NavigationBar(containerColor=panel,modifier=Modifier.height(58.dp),windowInsets=WindowInsets(0,0,0,0)){
+ if((page in tabs||page=="Личные чаты Telegram")&&!width)NavigationBar(containerColor=panel,modifier=Modifier.height(58.dp),windowInsets=WindowInsets(0,0,0,0)){
  tabs.forEachIndexed{i,t->NavigationBarItem(selected=LayoutPolicy.tab(page)==t,onClick={tabNav(t)},icon={Icon(amenIcon(t),contentDescription=null,modifier=Modifier.size(21.dp))},colors=NavigationBarItemDefaults.colors(selectedIconColor=cyan,selectedTextColor=cyan,indicatorColor=Color(0xFF25284B),unselectedIconColor=AmenMuted,unselectedTextColor=AmenMuted),label={Text(t,fontSize=10.sp,lineHeight=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)})}
  }
  }
