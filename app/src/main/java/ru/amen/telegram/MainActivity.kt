@@ -1265,8 +1265,8 @@ class MainActivity:ComponentActivity(){
     Text("Потоки GGUF · автоматический или ручной выбор");FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("","1","2","3","4").forEach{item->FilterChip(threads==item,{threads=item;s.putDurable("root_threads",item);revision++},label={Text(item.ifBlank{"Авто"})})}}
     Tile("Защита","При перегреве или энергосбережении ручные настройки уступают экономичному профилю. Частоты и чужие процессы не изменяются.")
     LinkTile("Проверка моделей","Установленные модели и пробная генерация"){nav("Модели")};LinkTile("Замер скорости","Холодный и повторный запрос"){nav("Производительность")}}
-   "Сеть"->{Action("Проверить сеть и DNS",!busy){work{RootCenter.report(applicationContext,s)}};Tile("Telegram",ServiceRecovery.lastFailure(s).ifBlank{AssistantService.botStatus});LinkTile("Подключение","Проверка токена и Web"){nav("Подключение Telegram")}}
-   "Фон"->{Tile("Восстановление",if(s.flag("bot_recovery"))"Включено" else "Выключено");Tile("Автозапуск",if(s.flag("root_boot"))"Разрешён" else "Выключен");Tile("Удержание CPU",if(s.flag("root_wake"))"Включено" else "Выключено");LinkTile("Настройки Root","Автозапуск, приоритет, удержание CPU"){nav("Root PRO")};LinkTile("Расписание","Ночной режим и пауза"){nav("Режим активности")}}
+   "Сеть"->{Action("Проверить сеть и DNS",!busy){work{RootCenter.report(applicationContext,s)}};Action("Проверить доступность Telegram HTTPS",!busy){work{RootCenter.probeTelegram(s)}};Text("Используется текущая сеть Android, включая настроенный VPN. Тест не передаёт токен или сообщения.");Tile("Telegram",ServiceRecovery.lastFailure(s).ifBlank{AssistantService.botStatus});LinkTile("Подключение","Проверка токена и Web"){nav("Подключение Telegram")}}
+   "Фон"->{Tile("Контроль службы",RootWatchdog.describe());Flag("Watchdog","Уведомляет о запросах ИИ или сети дольше 2 минут при работающей службе; не убивает процесс и не повторяет отправку.",s,"root_watchdog",false);Tile("Восстановление",if(s.flag("bot_recovery"))"Включено" else "Выключено");Tile("Автозапуск",if(s.flag("root_boot"))"Разрешён" else "Выключен");Tile("Удержание CPU",if(s.flag("root_wake"))"Включено" else "Выключено");LinkTile("Настройки Root","Автозапуск, приоритет, удержание CPU"){nav("Root PRO")};LinkTile("Расписание","Ночной режим и пауза"){nav("Режим активности")}}
    else->{Text("Проверка контрольной суммы модели");ReplyModel.installed(applicationContext).forEach{file->Action("SHA-256: "+file.name,!busy&&!running&&downloadJob==null){work{RootCenter.hashModel(applicationContext,s,file.name)}}};Action("Удалить старые временные загрузки",!busy&&!running&&downloadJob==null){work{RootCenter.clean(applicationContext,s)}};Text("Удаляются только незавершённые временные файлы старше суток. Лицензия, настройки, модели и база не удаляются.")}
   }
  }
@@ -1286,6 +1286,15 @@ class MainActivity:ComponentActivity(){
  var recordCount by remember{mutableStateOf(0L)}
  var recent by remember{mutableStateOf(emptyList<IssuedLicense>())}
  var paidCount by remember{mutableStateOf(0L)}
+ var days by remember{mutableIntStateOf(0)}
+ var salesStats by remember{mutableStateOf(LicenseStats(0,0))}
+ val exportStats=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")){uri->if(uri!=null){val period=days;work{
+  check(license.issuerReady()){"Кабинет закрыт"}
+  val stats=LicenseLedger(applicationContext).use{it.statistics(LicenseStatsPolicy.start(period))}
+  contentResolver.openOutputStream(uri,"wt")?.use{it.write(LicenseStatsPolicy.csv(period,stats).toByteArray(Charsets.UTF_8))}?:error("Файл недоступен")
+  "Отчёт сохранён без идентификаторов покупателей"
+ }}}
+ LaunchedEffect(ready,ledgerRevision,days){if(ready){try{salesStats=withContext(Dispatchers.IO){LicenseLedger(applicationContext).use{it.statistics(LicenseStatsPolicy.start(days))}}}catch(e:CancellationException){throw e}catch(_:Exception){status="Не удалось загрузить статистику"}}}
  var search by remember{mutableStateOf("")}
  var offset by remember{mutableIntStateOf(0)}
  val importIssuer=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)work{
@@ -1317,6 +1326,11 @@ class MainActivity:ComponentActivity(){
   Action("Подключить ключ администратора",key.isNotBlank()){runCatching{license.importIssuer(key);key="";revision++;status="Ключ администратора подключён"}.onFailure{status="Ключ не принят. Проверь соответствие публичному ключу сборки."}}
  }else{
   Tile("Реестр лицензий","Всего: "+recordCount+" · оплачено: "+paidCount+" · бесплатно: "+(recordCount-paidCount))
+  Text("Статистика выдачи",fontWeight=FontWeight.Bold)
+  FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf(7,30,90,0).forEach{n->FilterChip(days==n,{days=n},label={Text(if(n==0)"Всё" else "$n дн.")})}}
+  Tile("За период","Оплачено: "+salesStats.paid+" · бесплатно: "+salesStats.free+" · всего: "+salesStats.total)
+  Tile("Расчётная выручка",salesStats.estimatedTon.toString()+" TON · по вручную отмеченным платежам, не проверка блокчейна")
+  Action("Экспорт статистики CSV",!busy){exportStats.launch("amen-sales-"+java.time.LocalDate.now()+".csv")}
   if(!ManualRootLicense.salesEnabled())Tile("Тестовый режим","Разрешена только бесплатная выдача; платные лицензии после включения продаж в сборке.")
   Text("Проверь поступление 10 TON вручную. Введи хеш подтверждённой транзакции в HEX (64 символа) или выбери бесплатную выдачу владельцу.",fontSize=13.sp)
   OutlinedTextField(request,{request=it.take(128);issued=""},label={Text("Код запроса покупателя")},modifier=Modifier.fillMaxWidth())

@@ -10,6 +10,7 @@ class AssistantService:Service(){
  private lateinit var s:Store
  private var job:Job?=null
  private var metricsJob:Job?=null
+ private var watchdogJob:Job?=null
  private var wake:android.os.PowerManager.WakeLock?=null
  private val wakeLockGuard=Any()
  private fun acquireWake(){synchronized(wakeLockGuard){if(running&&RootRuntime.wakeAllowed(applicationContext,s,scanOnly))runCatching{
@@ -35,13 +36,16 @@ class AssistantService:Service(){
  if((usePersonal&&PersonalAccount.state.value.phase!="ready")||(!usePersonal&&SenderPolicy.mode(s)==SenderMode.PERSONAL)){ServiceRecovery.clear(s);stopSelf();return START_NOT_STICKY}
  if(job?.isActive!=true&&intent!=null){ServiceRecovery.rememberStart(s,scanOnly);ServiceRecovery.clearFailure(s)}
  if(intent==null||intent?.action=="ROOT_BOOT"){s.log(if(intent?.action=="ROOT_BOOT")"Root PRO: автозапуск бота; старые события пропускаются" else "Android восстановил службу бота; прежние события пропускаются");botStatus="Восстановление подключения…"}
- if(job?.isActive!=true){runEpoch++;running=true;personalRunning=usePersonal;personalStartedAt=System.currentTimeMillis();job=scope.launch{if(usePersonal){while(isActive&&running&&s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase=="ready")delay(2000);personalRunning=false;running=false;stopSelf()}else poll()}}
+ if(job?.isActive!=true){RootWatchdog.serviceSince=android.os.SystemClock.elapsedRealtime();runEpoch++;running=true;personalRunning=usePersonal;personalStartedAt=System.currentTimeMillis();job=scope.launch{if(usePersonal){while(isActive&&running&&s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase=="ready")delay(2000);personalRunning=false;running=false;stopSelf()}else poll()}}
+ if(watchdogJob?.isActive!=true)watchdogJob=scope.launch{
+  while(isActive&&running){runCatching{RootWatchdog.check(applicationContext,s)};delay(15000)}
+ }
  if(metricsJob?.isActive!=true)metricsJob=scope.launch{
  val monitor=ResourceMonitor(applicationContext)
  while(isActive&&running){
  runCatching{BotConsent(s).purgeExpired()}
  if(s.flag("resource_history",false))runCatching{MetricsDb.get(applicationContext).sample(monitor.sample())}
- if(LocalEngine.isResident())runCatching{LocalEngine.trimIfNeeded(applicationContext)}
+ if(LocalEngine.isResident())LocalEngine.requestTrim(applicationContext)
  delay(60000)
  }
  }
@@ -68,7 +72,8 @@ class AssistantService:Service(){
  val allowed=JSONArray().put("business_connection").put("business_message").put("message").put("my_chat_member").put("callback_query")
  val metadataOnly=initialSync||scanOnly
  acquireWake()
- val a=Api.telegram(token,"getUpdates",JSONObject().put("offset",offset).put("timeout",if(initialSync)0 else 45).put("allowed_updates",allowed)).getJSONArray("result")
+ RootWatchdog.pollingSince=android.os.SystemClock.elapsedRealtime()
+ val a=try{Api.telegram(token,"getUpdates",JSONObject().put("offset",offset).put("timeout",if(initialSync)0 else 45).put("allowed_updates",allowed)).getJSONArray("result")}finally{RootWatchdog.pollingSince=0L}
  botStatus=if(scanOnly)"Поиск чатов активен · без автоответов" else "Получение событий активно"
  if(initialSync&&a.length()==0)initialSync=false
  for(i in 0 until a.length()){
@@ -343,7 +348,7 @@ class AssistantService:Service(){
   if(!enabled()||!policy.allowed(token,id,0,id,"")||ReplyModel.botDefault(s)!=replyModel||!ReplyModel.ready(applicationContext,replyModel)||System.currentTimeMillis()-stamp>WebReplyPolicy.MAX_RESPONSE_AGE_MS)return
   send(LocalReplyProtocol.disclose(response))
  }
- override fun onDestroy(){running=false;releaseWake();personalRunning=false;botDiscoveryOnly=false;runEpoch++;PersonalMemory.sessions.clear();scope.cancel();super.onDestroy()}
+ override fun onDestroy(){running=false;RootWatchdog.serviceSince=0L;RootWatchdog.pollingSince=0L;releaseWake();personalRunning=false;botDiscoveryOnly=false;runEpoch++;PersonalMemory.sessions.clear();scope.cancel();super.onDestroy()}
  companion object{@Volatile var botStatus="Ожидает подключения";private set
  @Volatile var businessStatus="";private set
  @Volatile var botDiscoveryOnly=false;private set

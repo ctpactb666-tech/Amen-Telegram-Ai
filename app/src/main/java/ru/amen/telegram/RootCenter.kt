@@ -25,6 +25,21 @@ object RootCenter{
   val swap=runCatching{File("/proc/meminfo").useLines{lines->lines.filter{it.startsWith("SwapTotal:")||it.startsWith("SwapFree:")}.toList().joinToString("; ")}}.getOrDefault("Нет доступа")
   return listOf("Ядро: "+System.getProperty("os.version"),"Ядра доступны: "+cores,"Частоты: "+cpu.joinToString("; ").ifBlank{"Недоступны прошивкой"},"SWAP: "+swap,"ZRAM: "+(read("/sys/block/zram0/disksize")?.let{it+" байт"}?:"Нет данных"),"ОЗУ свободно: "+v.availableRam/1048576+" МБ","Батарея: "+(v.batteryPercent?.toString()?:"?")+"%","Температура батареи: "+(v.batteryTempC?.toString()?:"?")+" °C","Сеть: "+when{cap==null->"нет";cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN)->"VPN";cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)->"Wi-Fi";cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)->"мобильная";else->"другая"},"Проверенный интернет: "+(cap?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)==true),"DNS серверов: "+(links?.dnsServers?.size?:0),"Служба: "+if(AssistantService.running)"активна" else "остановлена").joinToString("\n")
  }
+ fun probeTelegram(s:Store):String{
+  requireAccess(s)
+  val hosts=listOf("https://api.telegram.org/","https://web.telegram.org/k/")
+  return hosts.joinToString("\n"){url->
+   val connection=java.net.URL(url).openConnection() as javax.net.ssl.HttpsURLConnection
+   val started=SystemClock.elapsedRealtime()
+   try{connection.instanceFollowRedirects=false;connection.connectTimeout=5000;connection.readTimeout=5000;connection.requestMethod="HEAD"
+    val code=connection.responseCode
+    java.net.URL(url).host+": HTTP "+code+" · "+(SystemClock.elapsedRealtime()-started)+" мс (доступность HTTPS, не авторизация)"
+   }catch(e:java.net.UnknownHostException){java.net.URL(url).host+": ошибка DNS"}
+   catch(e:javax.net.ssl.SSLException){java.net.URL(url).host+": ошибка TLS"}
+   catch(e:Exception){java.net.URL(url).host+": соединение не подтверждено"}
+   finally{connection.disconnect()}
+  }
+ }
  fun hashModel(context:Context,s:Store,name:String):String{
   requireAccess(s);require(ReplyModel.validName(name))
   val file=File(ModelFiles.directory(context),name);ModelFiles.validate(file,name)

@@ -19,6 +19,7 @@ class LicenseLedger(context:Context):SQLiteOpenHelper(context.applicationContext
   if(c.moveToFirst())IssuedLicense(c.getString(0),c.getString(1),if(c.isNull(2))null else c.getString(2),c.getLong(3)) else null
  }
  fun count():Long=readableDatabase.rawQuery("SELECT COUNT(*) FROM issued",null).use{it.moveToFirst();it.getLong(0)}
+ fun statistics(since:Long):LicenseStats=readableDatabase.rawQuery("SELECT COUNT(*), COALESCE(SUM(CASE WHEN payment IS NOT NULL THEN 1 ELSE 0 END),0) FROM issued WHERE created>=?",arrayOf(since.toString())).use{c->c.moveToFirst();val total=c.getLong(0);val paid=c.getLong(1);LicenseStats(paid,total-paid)}
  fun paidCount():Long=readableDatabase.rawQuery("SELECT COUNT(*) FROM issued WHERE payment IS NOT NULL",null).use{it.moveToFirst();it.getLong(0)}
  fun search(query:String,offset:Int=0):List<IssuedLicense>{
   val q=query.trim().removePrefix("AMEN-REQUEST-V1:").lowercase()
