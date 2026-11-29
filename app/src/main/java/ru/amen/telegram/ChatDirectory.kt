@@ -27,6 +27,12 @@ class ChatDirectory(private val s:Store,token:String){
   }
   s.put(catalog,a.toString())
  }
+ fun removeGroup(id:Long)=synchronized(lock){
+  val old=all();old.filter{it.group&&it.id==id}.forEach{set(it,false)}
+  val a=JSONArray()
+  old.filterNot{it.group&&it.id==id}.forEach{v->a.put(JSONObject().put("id",v.id).put("label",v.label).put("group",v.group).put("forum",v.forum).put("topic",v.topic).put("topicLabel",v.topicLabel))}
+  s.put(catalog,a.toString())
+ }
  fun enabled(c:KnownChat)=s.flag(key(c))
  fun set(c:KnownChat,enabled:Boolean)=s.setFlag(key(c),enabled)
  fun groupAllowed(id:Long,forum:Boolean,topic:Long):Boolean{
