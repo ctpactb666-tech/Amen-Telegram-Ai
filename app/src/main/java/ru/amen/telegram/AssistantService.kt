@@ -265,7 +265,10 @@ class AssistantService:Service(){
   fun send(text:String){Api.telegram(token,"sendMessage",JSONObject().put("chat_id",id).put("text",text).put("reply_markup",botKeyboard(isOwner())))}
   fun enabled()=running&&s.secret("bot")==token&&SenderPolicy.mode(s)==SenderMode.BOT&&s.flag("auto_send")&&s.flag("bot_private_ai")&&ActivityGate.allowed(s)
   fun notice(){
-   if(!policy.configured()||!enabled()){send("Локальные ответы в личке с ботом пока не включены или условия обработки не настроены.");return}
+   if(!policy.configured()||!enabled()){
+    val problems=BotReadiness.privateReply(s.flag("auto_send"),s.flag("bot_private_ai"),ActivityGate.allowed(s),BotReadiness.consent(s))
+    send(if(isOwner())"Настройка в Amen → Бот.\n"+problems.joinToString("\n") else "Локальные ответы пока недоступны. Владелец должен завершить настройку бота.");return
+   }
    val version=policy.revision()
    send(policy.notice()+"\nВыбери «"+BotMenuPolicy.YES+"» или «"+BotMenuPolicy.NO+"» на нижней клавиатуре.")
    privateNotices.entries.removeAll{!BotConsentPolicy.fresh(it.value.first,now)}
@@ -276,7 +279,10 @@ class AssistantService:Service(){
    if(now-lastBotMenuAt<1000L&&action!="yes")return
    lastBotMenuAt=now
    when(action){
-    "start","menu"->send("🤖 Amen AI · главное меню\nВыбери действие на клавиатуре под полем ввода. Согласие для лички бота не распространяется на другие группы или Business-чаты.")
+    "start","menu"->{
+     if(action=="start"&&!policy.allowed(token,id,0,id,""))notice()
+     else send("🤖 Amen AI · главное меню\nВыбери действие на клавиатуре под полем ввода. Согласие действует только в этой личке.")
+    }
     "help"->send("Чтобы получить локальный ответ, открой условия, подтверди согласие и отправь /amen_ai_local вопрос. Кнопка «Отозвать согласие» прекращает обработку.")
     "privacy"->notice()
     "yes"->{

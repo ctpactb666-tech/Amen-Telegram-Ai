@@ -109,17 +109,24 @@ class MainActivity:ComponentActivity(){
  s.put("model_Локальная модель",safe);s.put("provider","Локальная модель");"Модель импортирована: "+safe
  }}
  LaunchedEffect(Unit){while(true){running=AssistantService.running;revision++;delay(2000)}}
- val tabs=listOf("Главная","Чаты","Обучение","Инструменты")
- val nav: (String)->Unit={if(page!=it){page=it;status=""}}
+ val tabs=listOf("Главная","Чаты","Бот","Обучение","Инструменты")
+ val botSections=listOf("Бот" to "Обзор","Telegram Business" to "Подключение","Владелец бота" to "Владелец","Чаты" to "Чаты","Согласия пользователей" to "Согласия","Модели" to "ИИ","Манера общения" to "Стиль","Режим активности" to "Расписание")
+ val botPages=botSections.map{it.first}+listOf("Производительность","Ресурсы","История нагрузки","История","Статистика ИИ")
+ var botHub by rememberSaveable{mutableStateOf(page in listOf("Бот","Владелец бота","Согласия пользователей"))}
+ val activeTab=if(botHub)"Бот" else LayoutPolicy.tab(page)
+ val nav: (String)->Unit={target->
+  botHub=target=="Бот"||target in listOf("Владелец бота","Согласия пользователей","Telegram Business")||(botHub&&target in botPages)
+  if(page!=target){page=target;status=""}
+ }
  val loginPage=if(loginPreference=="qr")"Вход через QR-код" else "Вход по телефону"
- fun backDestination()=if(page=="Telegram API")loginPage else LayoutPolicy.parent(page)
+ fun backDestination()=if(botHub&&page!="Бот")"Бот" else if(page=="Telegram API")loginPage else LayoutPolicy.parent(page)
  val webSelected=remember(revision){s.flag("web_mode_selected")}
  fun openWeb(){
   if(AssistantService.running){status="Сначала останови другую службу Amen.";return}
   s.setFlag("web_mode_selected",true);revision++
   startActivity(Intent(this@MainActivity,TelegramWebActivity::class.java))
  }
- val tabNav: (String)->Unit={target->nav(if(target=="Чаты"&&!webSelected&&SenderPolicy.mode(s)==SenderMode.PERSONAL)"Личные чаты Telegram" else target)}
+ val tabNav: (String)->Unit={target->botHub=false;nav(if(target=="Чаты"&&!webSelected&&SenderPolicy.mode(s)==SenderMode.PERSONAL)"Личные чаты Telegram" else target)}
  BackHandler(enabled=page!="Главная"&&page!="Добро пожаловать"){nav(backDestination())}
  val fold by produceState<FoldingFeature?>(null){
   WindowInfoTracker.getOrCreate(this@MainActivity).windowLayoutInfo(this@MainActivity).collect{info->
@@ -151,7 +158,7 @@ class MainActivity:ComponentActivity(){
     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(40.dp));Column{Text("AMEN",fontSize=19.sp,fontWeight=FontWeight.Bold,color=AmenWhite);Text("TELEGRAM AI",fontSize=10.sp,color=cyan)}}
     AmenStatus(running)
     HorizontalDivider(Modifier.padding(vertical=8.dp))
-    tabs.forEachIndexed{i,t->SideNav(t,listOf("⌂","▤","✧","▦")[i],LayoutPolicy.tab(page)==t){tabNav(t)}}
+    tabs.forEachIndexed{i,t->SideNav(t,listOf("⌂","▤","⚙","✧","▦")[i],activeTab==t){tabNav(t)}}
     HorizontalDivider(Modifier.padding(vertical=8.dp))
     listOf("Поручения","Модели","Ресурсы","Настройки").forEach{t->SideNav(t,"›",page==t){nav(t)}}
    }
@@ -160,11 +167,15 @@ class MainActivity:ComponentActivity(){
  }
  Column(Modifier.weight(1f).fillMaxHeight()){
  if(page!="Добро пожаловать")Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
- if(page !in tabs && page!="Добро пожаловать")IconButton(onClick={nav(backDestination())}){Icon(Icons.Outlined.ArrowBack,contentDescription="Назад",tint=cyan)}
- if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(34.dp));Column{Text("Amen AI",fontSize=17.sp,lineHeight=21.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)}}}else Text(if(page=="Telegram Business")"Подключение бота" else if(page=="Отправитель")"От чьего имени отвечать" else page,fontSize=if(screenWidth<360.dp)17.sp else 19.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
+ if((page !in tabs||botHub&&page!="Бот") && page!="Добро пожаловать")IconButton(onClick={nav(backDestination())}){Icon(Icons.Outlined.ArrowBack,contentDescription="Назад",tint=cyan)}
+ if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(34.dp));Column{Text("Amen AI",fontSize=17.sp,lineHeight=21.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)}}}else Text(if(botHub&&page!="Бот")"Бот · "+(botSections.firstOrNull{it.first==page}?.second?:page) else if(page=="Telegram Business")"Подключение бота" else if(page=="Отправитель")"От чьего имени отвечать" else page,fontSize=if(screenWidth<360.dp)17.sp else 19.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
  if(page=="Главная"&&!width)AmenStatus(running,activeText="Активен",inactiveText="Стоп")
  if(!width)IconButton(onClick={nav("Настройки")}){Icon(Icons.Outlined.Settings,contentDescription="Настройки",tint=cyan)}
  }
+ if(botHub)Surface(color=panel,modifier=Modifier.fillMaxWidth()){
+ Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal=10.dp,vertical=4.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+ botSections.forEach{(target,label)->AmenFilter(page==target,onClick={nav(target)},label={Text(label,fontSize=12.sp)})}
+ }}
  Box(Modifier.weight(1f).fillMaxWidth()){
  Column(Modifier.widthIn(max=760.dp).fillMaxWidth().align(Alignment.TopCenter).graphicsLayer{alpha=transition.value}.verticalScroll(pageScroll).padding(horizontal=if(screenWidth<360.dp)12.dp else 16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(if(page=="Главная")6.dp else 8.dp)){
  when(page){
@@ -220,7 +231,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Управление ботом","Настройки ассистента, команды и согласия"){nav("Бот")}
  Tile("Обычный бот в группе","Добавляется в группу и отправляет сообщения от своего имени.")
  Tile("Telegram Business","Отвечает от твоего имени только в разрешённых личных чатах, после привязки.")
- LinkTile("Хочу отвечать от себя в группе","Telegram Web без API, без добавления бота"){nav("Telegram Web без API")}
+ if(!botHub)LinkTile("Хочу отвечать от себя в группе","Telegram Web без API, без добавления бота"){nav("Telegram Web без API")}
  Text("1. Получи токен своего бота",fontWeight=FontWeight.SemiBold,fontSize=14.sp)
  Text("В @BotFather создай бота командой /newbot или открой уже созданного через /mybots. Скопируй его Bot Token.",fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)
  TextButton(onClick={runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://t.me/BotFather")))}.onFailure{status="Не удалось открыть BotFather"}}){Text("Открыть BotFather")}
@@ -263,7 +274,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Группы и чаты","Обнаружено групп: "+count){nav("Чаты")}
  Tile("Telegram Business · режим секретаря","В BotFather включи режим секретаря. В Telegram открой Настройки → Автоматизация чатов / Telegram Business, добавь того же бота и разреши выбранные личные чаты. Тогда бот сможет отвечать от твоего имени в этих чатах. Проверка токена не заменяет привязку.")
  Tile("Проверка групп","Bot API не выдаёт все группы твоего аккаунта. При активном поиске отправь команду боту в каждой нужной группе, даже если она закрытая.")
- LinkTile("От чьего имени отвечать","Выбрать личный аккаунт или работу через бота"){nav("Отправитель")}
+ if(!botHub)LinkTile("От чьего имени отвечать","Выбрать личный аккаунт или работу через бота"){nav("Отправитель")}
  if(running&&AssistantService.botDiscoveryOnly)Text("Сейчас работает только поиск чатов. Для автоответов останови поиск, выбери разрешения и запусти помощника с главной.",fontSize=12.sp,color=AmenMuted)
  }
  "Отправитель"->ScreenContent {
@@ -416,10 +427,10 @@ class MainActivity:ComponentActivity(){
  if(showMore)AmenShortcuts(listOf(AmenShortcut("Модели",ModelPolicy.provider(s),"Модели"),AmenShortcut("Поручения","Задания и сроки","Поручения"),AmenShortcut("Ресурсы","ОЗУ и батарея","Ресурсы"),AmenShortcut("История","Журнал событий","История"),AmenShortcut("Статистика ИИ","Задержка и токены","Статистика ИИ"),AmenShortcut("Черновики","Редактор ответов","Черновики")),nav=nav)
  }
  "Чаты"->ScreenContent {
- AmenSection("Группы и чаты","Выбери способ подключения")
- LinkTile("Мои чаты через Telegram Web","Личные, закрытые группы, архив, папки и топики без API"){nav("Telegram Web без API")}
- LinkTile("Личный аккаунт Telegram","Контакты, группы, топики и фотографии"){nav("Личные чаты Telegram")}
- if(webSelected){
+ AmenSection(if(botHub)"Чаты бота" else "Группы и чаты",if(botHub)"Разрешения Bot API и Business" else "Выбери способ подключения")
+ if(!botHub){LinkTile("Мои чаты через Telegram Web","Личные, закрытые группы, архив, папки и топики без API"){nav("Telegram Web без API")}
+ LinkTile("Личный аккаунт Telegram","Контакты, группы, топики и фотографии"){nav("Личные чаты Telegram")}}
+ if(webSelected&&!botHub){
  Tile("Личные чаты · Web","Открывай личные переписки, группы, папки, архив и доступные топики в Telegram.")
  Action("Открыть мои чаты",!running){openWeb()}
  LinkTile("Сменить способ подключения","TDLib или Bot API"){nav("Отправитель")}
@@ -508,7 +519,7 @@ class MainActivity:ComponentActivity(){
  editingTopic?.let{t->AlertDialog(onDismissRequest={editingTopic=null},title={Text("Название топика")},text={OutlinedTextField(topicAlias,{topicAlias=it.take(128)},label={Text("Название в приложении")},singleLine=true)},confirmButton={TextButton(onClick={directory.setTopicAlias(t,topicAlias);editingTopic=null;revision++}){Text("Сохранить")}},dismissButton={TextButton(onClick={editingTopic=null}){Text("Отмена")}})}
  }
  }
- Action("+ Подключить чат или группу"){nav("Подключение Telegram")}
+ Action("+ Подключить чат или группу"){nav(if(botHub)"Telegram Business" else "Подключение Telegram")}
  LinkTile("Журнал действий","Полученные события"){nav("История")}
  }
  }
@@ -633,7 +644,7 @@ class MainActivity:ComponentActivity(){
  }.onSuccess{status="Расписание сохранено"}.onFailure{status="Ошибка сохранения"}
  }
  Text("Местное время телефона. Интервал 22:00–07:00 проходит через полночь. Одинаковое начало и окончание запрещено. Вне интервала сообщения не отправляются, пропущенные события не переотправляются.",color=AmenMuted,fontSize=12.sp)
- LinkTile("Правила ответов","Общий переключатель и отдельные триггеры"){nav("Правила ответов")}
+ if(botHub)LinkTile("Управление ботом","Общие переключатели"){nav("Бот")}else LinkTile("Правила ответов","Общий переключатель и отдельные триггеры"){nav("Правила ответов")}
  }
  "Обучение"->ScreenContent {
  Flag("Самообучение","Подбор подтверждённых знаний и примеров",s,"learning",true)
@@ -952,17 +963,30 @@ class MainActivity:ComponentActivity(){
  LinkTile("Диагностика","Проверить готовность помощника"){nav("Диагностика")}
  }
  "Бот"->ScreenContent {
- AmenSection("Бот · управление","Настройка обычного бота и Telegram Business")
- LinkTile("Владелец бота","Telegram ID и права управляющих команд"){nav("Владелец бота")}
+ AmenSection("Управление ботом","Все настройки здесь · разделы сверху")
  val token=runCatching{s.secret("bot")}.getOrDefault("")
- Tile("Состояние",if(token.isBlank())"Токен не настроен" else if(running&&SenderPolicy.mode(s)==SenderMode.BOT)AssistantService.botStatus else "Служба бота остановлена")
- LinkTile("Подключение бота","BotFather, токен и права"){nav("Telegram Business")}
- Action("Запустить бота",!running&&!busy&&token.isNotBlank()){
+ val botRunning=running&&SenderPolicy.mode(s)==SenderMode.BOT
+ val modelName=s.get("model_Локальная модель")
+ val modelProblem=BotReadiness.model(ModelPolicy.provider(s)=="Локальная модель",modelName,modelName.isNotBlank()&&File(filesDir,"models/"+File(modelName).name).isFile,GgufEngine.available)
+ val consentProblems=BotReadiness.consent(s)
+ val problems=BotReadiness.privateReply(s.flag("auto_send"),s.flag("bot_private_ai"),ActivityGate.allowed(s),consentProblems)
+ Tile("Состояние",if(token.isBlank())"Токен не настроен" else if(botRunning)AssistantService.botStatus else if(running)"Работает другой режим" else "Бот остановлен")
+ if(botRunning)Action("Остановить бота"){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
+ else Action("Запустить бота",!running&&!busy&&token.isNotBlank()){
   s.setFlag("web_mode_selected",false);s.put("sender_mode",SenderMode.BOT.name);revision++
   runCatching{startForegroundService(Intent(this@MainActivity,AssistantService::class.java));if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS)}.onFailure{status="Не удалось запустить бота"}
  }
- if(running&&SenderPolicy.mode(s)==SenderMode.BOT)Action("Остановить бота"){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
- LinkTile("Группы и чаты бота","Разрешения для конкретных групп и топиков"){nav("Чаты")}
+ Text("Готовность к ответам в личке бота",fontWeight=FontWeight.Bold,fontSize=15.sp)
+ if(token.isBlank())LinkTile("Настроить подключение","Нет токена"){nav("Telegram Business")}
+ if(token.isNotBlank()&&BotOwner(s).id(token)==null)LinkTile("Привязать владельца","Не назначен Telegram ID"){nav("Владелец бота")}
+ if(AssistantService.botDiscoveryOnly&&botRunning)Tile("Поиск чатов","Для ответов останови поиск и запусти бота обычным способом.")
+ if(consentProblems.isNotEmpty())LinkTile("Настроить согласия",consentProblems.joinToString("\n")){nav("Согласия пользователей")}
+ else Tile("Условия обработки","Настроены · пользователь должен принять согласие")
+ if(modelProblem!=null)LinkTile("Настроить ИИ",modelProblem){nav("Модели")}else Tile("Локальная модель",modelName)
+ if(!ActivityGate.allowed(s))LinkTile("Ответы на паузе","Проверь расписание и паузу"){nav("Режим активности")}
+ if(problems.isEmpty()&&modelProblem==null&&botRunning&&!AssistantService.botDiscoveryOnly)Tile("Проверка настроек","Готов к запросам после согласия пользователя. Работу модели проверь тестовым вопросом.")
+ else Tile("Почему бот не отвечает",(listOfNotNull(if(!botRunning)"Бот не запущен" else null,if(botRunning&&AssistantService.botDiscoveryOnly)"Включён только поиск" else null,modelProblem)+problems).joinToString("\n").ifBlank{"Проверь подключение"})
+ Text("Переключатели ответов",fontWeight=FontWeight.Bold,fontSize=15.sp)
  Flag("Автоматическая отправка","Только разрешённые чаты",s,"auto_send")
  Flag("Приветствия в группах","Без использования ИИ",s,"group_greetings")
  Flag("Локальный ИИ в группах","Явный вопрос после согласия",s,"group_local_ai")
@@ -971,10 +995,10 @@ class MainActivity:ComponentActivity(){
  Flag("Приветствия в Business","Без использования ИИ",s,"private_greetings")
  Field("Шаблон ответа без ИИ",s,"template",minLines=3)
  Flag("Локальный ИИ в Business","Явный вопрос после согласия",s,"local_ai_reply")
- LinkTile("Модель ИИ",ModelPolicy.provider(s)){nav("Модели")}
+ LinkTile("Группы и топики","Управление доступом бота"){nav("Чаты")}
+ LinkTile("Проверить модель ИИ",ModelPolicy.provider(s)){nav("Модели")}
  LinkTile("Манера общения",TonePolicy.selected(s).label){nav("Манера общения")}
- LinkTile("Режим активности","Расписание и пауза"){nav("Режим активности")}
- LinkTile("Согласия пользователей","Обязательны для локального ИИ в Bot API"){nav("Согласия пользователей")}
+ LinkTile("Расписание","Настройка времени ответов"){nav("Режим активности")}
  Tile("Нижнее меню Telegram","После /start в личке бота: задать вопрос, помощь, условия, статус, согласен, не согласен, отзыв и главное меню. Кнопки находятся под полем ввода. В Business эта клавиатура недоступна.")
  Action("Установить меню команд в Telegram",!busy&&token.isNotBlank()){work{
   val commands=org.json.JSONArray()
@@ -1010,8 +1034,10 @@ class MainActivity:ComponentActivity(){
  val policy=remember{BotConsent(s)}
  Field("Оператор персональных данных",s,"consent_operator")
  Field("Контакт для отзыва и удаления данных",s,"consent_contact")
+ Action("Проверить настройки согласия"){revision++;status=if(policy.configured())"Условия настроены. В Telegram отправь /start и прими согласие." else BotReadiness.consent(s).joinToString("; ")}
  Flag("Разрешение платформы подтверждено","Включай только если условия Telegram допускают этот сценарий и получено необходимое разрешение",s,"consent_platform_permission")
- Tile("Готовность",if(policy.configured())"Уведомление настроено" else "ИИ заблокирован до заполнения полей и подтверждения разрешения")
+ val missing=BotReadiness.consent(s)
+ Tile("Готовность",if(missing.isEmpty())"Уведомление настроено" else missing.joinToString("\n"))
  Tile("Текст уведомления",policy.notice())
  Tile("Правила","Согласие действует 24 часа в одном чате/топике. Каждый вопрос — отдельная команда. Изменение текста оператора или контакта аннулирует старую версию. Отказ и отзыв удаляют запись.")
  val entries=remember(revision,token){if(token.isBlank())emptyList() else policy.entries(token)}
@@ -1304,8 +1330,8 @@ class MainActivity:ComponentActivity(){
  if(fraction==null)LinearProgressIndicator(Modifier.fillMaxWidth(),color=cyan) else LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth(),color=cyan)
  }}
  else if(busy||status.isNotBlank())Box(Modifier.padding(horizontal=12.dp,vertical=4.dp)){AmenResult(status,busy){status=""}}
- if((page in tabs||page=="Личные чаты Telegram")&&!width)NavigationBar(containerColor=panel,modifier=Modifier.height(58.dp),windowInsets=WindowInsets(0,0,0,0)){
- tabs.forEachIndexed{i,t->NavigationBarItem(selected=LayoutPolicy.tab(page)==t,onClick={tabNav(t)},icon={Icon(amenIcon(t),contentDescription=null,modifier=Modifier.size(21.dp))},colors=NavigationBarItemDefaults.colors(selectedIconColor=cyan,selectedTextColor=cyan,indicatorColor=Color(0xFF25284B),unselectedIconColor=AmenMuted,unselectedTextColor=AmenMuted),label={Text(t,fontSize=10.sp,lineHeight=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)})}
+ if((page in tabs||page=="Личные чаты Telegram"||botHub)&&!width)NavigationBar(containerColor=panel,modifier=Modifier.height(58.dp),windowInsets=WindowInsets(0,0,0,0)){
+ tabs.forEachIndexed{i,t->NavigationBarItem(selected=activeTab==t,onClick={tabNav(t)},icon={Icon(if(t=="Бот")Icons.Outlined.SmartToy else amenIcon(t),contentDescription=null,modifier=Modifier.size(21.dp))},colors=NavigationBarItemDefaults.colors(selectedIconColor=cyan,selectedTextColor=cyan,indicatorColor=Color(0xFF25284B),unselectedIconColor=AmenMuted,unselectedTextColor=AmenMuted),label={Text(t,fontSize=10.sp,lineHeight=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)})}
  }
  }
  }
@@ -1350,5 +1376,5 @@ class MainActivity:ComponentActivity(){
  }
  }
  }
- @Composable private fun Flag(title:String,desc:String,s:Store,k:String,d:Boolean=false,enabled:Boolean=true){var on by remember(k){mutableStateOf(s.flag(k,d))};ChatToggle(title,desc,on,enabled=enabled){on=it;s.setFlag(k,it)}}
+ @Composable private fun Flag(title:String,desc:String,s:Store,k:String,d:Boolean=false,enabled:Boolean=true){val stored=s.flag(k,d);var on by remember(k){mutableStateOf(stored)};LaunchedEffect(stored){on=stored};ChatToggle(title,desc,on,enabled=enabled){on=it;s.setFlag(k,it)}}
 }
