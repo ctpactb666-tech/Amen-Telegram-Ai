@@ -1,0 +1,20 @@
+package ru.amen.telegram
+import org.junit.Test
+import org.junit.Assert.*
+class WebReplyPolicyTest {
+ private val t=WebReplyPolicy.Target("-123","5","#-123_5")
+ @Test fun onlyNewMessagesInBoundTopic(){
+  assertTrue(WebReplyPolicy.eligible(t,t,12,11,101000,100000,102000))
+  assertFalse(WebReplyPolicy.eligible(t,t.copy(topic="6"),12,11,101000,100000,102000))
+  assertFalse(WebReplyPolicy.eligible(t,t,11,11,101000,100000,102000))
+  assertFalse(WebReplyPolicy.eligible(t,t,12,11,99000,100000,102000))
+  assertFalse(WebReplyPolicy.eligible(t,t,12,11,101000,100000,132000))
+ }
+ @Test fun consentIsExplicit(){
+  assertNull(WebReplyPolicy.query("Привет"))
+  assertNull(WebReplyPolicy.query("/amen_ai_local Привет"))
+  assertEquals("Привет",WebReplyPolicy.query("/amen_ai_agree_local Привет"))
+  assertNull(WebReplyPolicy.query("/amen_ai_agree_local "))
+ }
+ @Test fun invalidTargetFails(){assertFalse(t.copy(peer="").valid());assertFalse(t.copy(topic="oops").valid());assertFalse(t.copy(route="").valid())}
+}

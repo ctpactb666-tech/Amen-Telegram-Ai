@@ -179,7 +179,7 @@ class MainActivity:ComponentActivity(){
  }}
  }
  Text("Способ подключения",fontSize=14.sp,color=AmenMuted,fontWeight=FontWeight.SemiBold)
- LinkTile("Личный аккаунт без API","Telegram Web · ручная работа от своего имени"){nav("Telegram Web без API")}
+ LinkTile("Личный аккаунт без API","Telegram Web · экспериментальный автоответчик"){nav("Telegram Web без API")}
  Tile("Автоответы от личного аккаунта","Для автоматического выбора групп и топиков необходим официальный TDLib и API-данные приложения.")
  LinkTile("Войти по номеру телефона","Личный аккаунт · код Telegram и пароль 2FA"){loginPreference="phone";nav("Вход по телефону")}
  LinkTile("Войти через QR-код","Личный аккаунт · сканирование с другого устройства"){loginPreference="qr";nav("Вход через QR-код")}
@@ -191,11 +191,12 @@ class MainActivity:ComponentActivity(){
  if(security)Tile("Безопасность","API-ключи зашифрованы Android Keystore. Личная сессия сохраняется на устройстве. Для входа нужны собственные API ID и API Hash.")
  }
  "Telegram Web без API"->ScreenContent {
- AmenSection("Личный аккаунт без API","Официальный Telegram Web · ручной режим")
+ AmenSection("Личный аккаунт без API","Официальный Telegram Web · экспериментальный режим")
  Tile("Авторизация","В браузере Telegram Web выбери вход по номеру телефона или QR-коду. QR сканируется с другого устройства. Код и пароль вводятся только на сайте Telegram.")
- Action("Открыть официальный Telegram Web"){runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://web.telegram.org/k/")))}.onFailure{status="Не удалось открыть браузер"}}
- Tile("Группы и топики","В Telegram Web видны твои доступные группы и топики. Дополнительный бот не нужен. Выбирай чат и отправляй сообщения вручную.")
- Tile("Ограничение","Это не подключение к службе Amen. Приложение не получает браузерную сессию, переписки и разрешения на автоматическую отправку. Статус личного аккаунта не меняется.")
+ Action("Открыть Telegram Web внутри Amen"){startActivity(Intent(this@MainActivity,TelegramWebActivity::class.java))}
+ Action("Открыть официальный Telegram Web в браузере"){runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://web.telegram.org/k/")))}.onFailure{status="Не удалось открыть браузер"}}
+ Tile("Группы и топики","В Telegram Web видны твои доступные группы и топики. Дополнительный бот не нужен. Открой один чат или топик и явно запусти автоответчик.")
+ Tile("Ограничение","Эксперимент: только открытый чат и новые явные команды, без обработки истории. При смене чата, сворачивании или изменении интерфейса автоответчик остановится. Автообход всех групп и фоновый режим не поддерживаются. Для ИИ требуется разрешение Telegram и индивидуальное согласие.")
  LinkTile("Подготовить ответ ИИ","Создать черновик, затем выбрать Telegram в меню отправки"){nav("Черновики")}
  LinkTile("Автоматический режим TDLib","Настроить API приложения для автоответов и выбора топиков"){nav("Личный аккаунт")}
  }
@@ -279,7 +280,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Войти по номеру телефона","Код и пароль двухэтапной проверки"){loginPreference="phone";nav("Вход по телефону")}
  LinkTile("Войти через QR-код","Подтверждение с другого устройства"){loginPreference="qr";nav("Вход через QR-код")}
  LinkTile("Telegram API","API ID и API Hash — настройка один раз"){nav("Telegram API")}
- LinkTile("Личный аккаунт без API","Официальный Telegram Web · ручная отправка"){nav("Telegram Web без API")}
+ LinkTile("Личный аккаунт без API","Официальный Telegram Web · экспериментальный автоответчик"){nav("Telegram Web без API")}
  }
  "Telegram API"->ScreenContent {
  val account by PersonalAccount.state.collectAsState()

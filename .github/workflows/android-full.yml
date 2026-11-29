@@ -50,7 +50,7 @@ jobs:
           sdkmanager "platforms;android-34" "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
       - name: Test build verifier
         run: python3 scripts/test_elf_alignment.py
-      # Preflight v0.32.0: transparent auto replies and manual no-API Telegram Web access.
+      # Preflight v0.33.0: foreground experimental Web adapter with bounded target and consent policy.
       - name: Verify Kotlin, unit tests and lint before native compilation
         run: gradle --no-daemon --stacktrace :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug
       - name: Fetch and build pinned official TDLib
