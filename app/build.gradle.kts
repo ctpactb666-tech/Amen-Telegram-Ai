@@ -1,6 +1,9 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 val licenseUrl = providers.gradleProperty("amenLicenseUrl").orElse("").get()
-val licenseKey = providers.gradleProperty("amenLicensePublicKey").orElse("").get()
+val licenseKey = rootProject.file("license-offline/public-key.txt").readText().trim()
+val configuredLicenseKey = providers.gradleProperty("amenLicensePublicKey").orElse("").get().trim()
+require(configuredLicenseKey.isBlank() || configuredLicenseKey == licenseKey) { "License issuer public key differs from pinned key; refusing to invalidate licenses" }
+require(licenseKey.isNotBlank()) { "Pinned issuer public key missing" }
 val manualSales = providers.gradleProperty("amenRootSales").orElse("false").get().trim().ifBlank { "false" }
 require(manualSales in listOf("true","false"))
 require(manualSales != "true" || licenseKey.isNotBlank()) { "Root sales require an RSA public key" }
@@ -15,7 +18,7 @@ require(manualSales != "true" || stableSigning) { "Paid builds must use persiste
 android {
  namespace = "ru.amen.telegram"
  compileSdk = 35
- defaultConfig { applicationId = "ru.amen.telegram"; minSdk = 28; targetSdk = 35; versionCode = 65; versionName = "0.35.12"; buildConfigField("boolean", "ROOT_MANUAL_SALES", manualSales); buildConfigField("String", "ROOT_LICENSE_URL", "\""+licenseUrl+"\""); buildConfigField("String", "ROOT_LICENSE_PUBLIC_KEY", "\""+licenseKey+"\""); ndk { abiFilters += "arm64-v8a" } }
+ defaultConfig { applicationId = "ru.amen.telegram"; minSdk = 28; targetSdk = 35; versionCode = 66; versionName = "0.35.13"; buildConfigField("boolean", "ROOT_MANUAL_SALES", manualSales); buildConfigField("String", "ROOT_LICENSE_URL", "\""+licenseUrl+"\""); buildConfigField("String", "ROOT_LICENSE_PUBLIC_KEY", "\""+licenseKey+"\""); ndk { abiFilters += "arm64-v8a" } }
  val tdEnabled = providers.gradleProperty("amenTdlib").orNull == "true"
  val ggufEnabled = providers.gradleProperty("amenGguf").orNull == "true"
  if(tdEnabled || ggufEnabled){
