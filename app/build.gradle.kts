@@ -1,8 +1,12 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
+val licenseUrl = providers.gradleProperty("amenLicenseUrl").orElse("").get()
+val licenseKey = providers.gradleProperty("amenLicensePublicKey").orElse("").get()
+require(licenseUrl.isEmpty() || licenseUrl.matches(Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9/_-]*)?")))
+require(licenseKey.isEmpty() || licenseKey.matches(Regex("[A-Za-z0-9+/=]+")))
 android {
  namespace = "ru.amen.telegram"
  compileSdk = 35
- defaultConfig { applicationId = "ru.amen.telegram"; minSdk = 28; targetSdk = 35; versionCode = 42; versionName = "0.33.9"; ndk { abiFilters += "arm64-v8a" } }
+ defaultConfig { applicationId = "ru.amen.telegram"; minSdk = 28; targetSdk = 35; versionCode = 43; versionName = "0.34.0"; buildConfigField("String", "ROOT_LICENSE_URL", "\""+licenseUrl+"\""); buildConfigField("String", "ROOT_LICENSE_PUBLIC_KEY", "\""+licenseKey+"\""); ndk { abiFilters += "arm64-v8a" } }
  val tdEnabled = providers.gradleProperty("amenTdlib").orNull == "true"
  val ggufEnabled = providers.gradleProperty("amenGguf").orNull == "true"
  if(tdEnabled || ggufEnabled){
@@ -12,7 +16,7 @@ android {
   defaultConfig { externalNativeBuild { cmake { arguments += listOf("-DAMEN_TD="+(if(tdEnabled)"ON" else "OFF"), "-DAMEN_GGUF="+(if(ggufEnabled)"ON" else "OFF")) } } }
   externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
  }
- buildFeatures { compose = true }
+ buildFeatures { compose = true; buildConfig = true }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = "17" }
 }

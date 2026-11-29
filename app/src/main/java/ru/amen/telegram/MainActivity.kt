@@ -1158,8 +1158,39 @@ class MainActivity:ComponentActivity(){
  Action("Проверить заново"){refresh++}
  Text("Без отправки сообщений, запросов к ИИ и раскрытия ключей. Доступность файлов не подтверждает работоспособность нативных библиотек.",color=AmenMuted,fontSize=12.sp)
  }
+ "Root PRO"->ScreenContent {
+ AmenSection("Root PRO","Бессрочный доступ · разовая оплата 10 GRAM")
+ val pro=remember{RootPro(s)}
+ val configured=RootPro.configured()
+ var entitlement by remember{mutableStateOf("unknown")}
+ var tx by remember{mutableStateOf("")}
+ var ownerCode by remember{mutableStateOf("")}
+ val active=entitlement in listOf("paid","owner")
+ Tile("Лицензия",when(entitlement){"paid"->"Активна · бессрочно";"owner"->"Владелец · бесплатно";"none"->"Не активирована";else->"Не проверена"})
+ Tile("Что доступно после активации в этой версии","Проверка root-разрешения через su, UID 0, нагрузка CPU и сведения об оперативной памяти. Обычный режим не требует root.")
+ Tile("В разработке","Автозапуск ассистента, восстановление службы, приоритет вычислений и работа при выключенном экране. Эти функции пока не включены.")
+ Tile("Важно","Root должен быть установлен заранее. Root PRO не устанавливает root и не отменяет ограничения Telegram. Проверка лицензии требует интернет. После сброса приложения понадобится восстановление через поддержку.")
+ if(!configured)Tile("Покупки недоступны","Сервер лицензий не подключён. Не отправляй деньги до открытия продаж.")
+ Action("Проверить лицензию",configured&&!busy){work{val value=pro.status();withContext(Dispatchers.Main){entitlement=value};if(value=="none")"Лицензия отсутствует" else "Лицензия подтверждена"}}
+ if(configured&&!active){
+  Tile("Оплата","10 GRAM в сети TON, один раз. Сначала получи уникальный счёт. Не отправляй платёж без комментария.")
+  Action("Получить счёт",!busy){work{pro.invoice();"Счёт получен"}}
+  val invoice=s.get("root_invoice")
+  if(invoice.isNotBlank()){
+   Tile("Комментарий к переводу",invoice)
+   Tile("Получатель",RootPro.WALLET)
+   OutlinedTextField(tx,{tx=it.take(100)},label={Text("Хеш транзакции")},singleLine=true,modifier=Modifier.fillMaxWidth())
+   Action("Проверить оплату",!busy&&tx.length>=40){val hash=tx;work{val value=pro.verify(hash);withContext(Dispatchers.Main){entitlement=value};if(value in listOf("paid","owner"))"Лицензия активирована" else "Оплата не подтверждена"}}
+  }
+  Text("Бесплатная активация владельца",fontWeight=FontWeight.Bold)
+  OutlinedTextField(ownerCode,{ownerCode=it.take(128)},label={Text("Одноразовый код владельца")},singleLine=true,visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
+  Action("Активировать владельца",!busy&&ownerCode.length>=32){val code=ownerCode;ownerCode="";work{val value=pro.activateOwner(code);withContext(Dispatchers.Main){entitlement=value};"Статус лицензии проверен"}}
+ }
+ Action("Проверить Root и ресурсы",configured&&active&&!busy){work{pro.diagnostics()}}
+ }
  "Настройки"->ScreenContent {
  AmenSection("Настройки","Внешний вид и работа помощника")
+ LinkTile("Root PRO","Дополнительные функции для устройств с Root"){nav("Root PRO")}
  Flag("Анимации интерфейса","Свечение кольца и мягкие переходы",s,"ui_motion",true)
  LinkTile("Модели ИИ","OpenAI, Groq, Grok, DeepSeek, Gemini"){nav("Модели")}
  LinkTile("Ресурсы устройства","Мониторинг нагрузки"){nav("Ресурсы")}
