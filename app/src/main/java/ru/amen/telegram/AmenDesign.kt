@@ -49,7 +49,9 @@ internal fun amenIcon(title:String):ImageVector=when{
  title.contains("исправлен",true)->Icons.Outlined.Forum
  title.contains("QR",true)->Icons.Outlined.QrCode
  title.contains("номеру",true)->Icons.Outlined.PhoneAndroid
- title.contains("бота",true)->Icons.Outlined.SmartToy
+ title.contains("бота",true)||title.contains("Telegram Business",true)->Icons.Outlined.SmartToy
+ title.contains("От чьего имени",true)->Icons.Outlined.AccountCircle
+ title.contains("Telegram API",true)->Icons.Outlined.VpnKey
  title.contains("упоминан",true)->Icons.Outlined.AlternateEmail
  title.contains("ответе",true)->Icons.Outlined.Reply
  title.contains("обращении",true)->Icons.Outlined.PersonOutline
