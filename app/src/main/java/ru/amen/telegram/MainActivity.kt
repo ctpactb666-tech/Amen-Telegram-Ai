@@ -109,8 +109,10 @@ class MainActivity:ComponentActivity(){
  LaunchedEffect(Unit){while(true){running=AssistantService.running;revision++;delay(2000)}}
  val tabs=listOf("Главная","Чаты","Обучение","Инструменты")
  val nav: (String)->Unit={if(page!=it){page=it;status=""}}
+ val loginPage=if(loginPreference=="qr")"Вход через QR-код" else "Вход по телефону"
+ fun backDestination()=if(page=="Telegram API")loginPage else LayoutPolicy.parent(page)
  val tabNav: (String)->Unit={target->nav(if(target=="Чаты"&&SenderPolicy.mode(s)==SenderMode.PERSONAL)"Личные чаты Telegram" else target)}
- BackHandler(enabled=page!="Главная"&&page!="Добро пожаловать"){nav(LayoutPolicy.parent(page))}
+ BackHandler(enabled=page!="Главная"&&page!="Добро пожаловать"){nav(backDestination())}
  val fold by produceState<FoldingFeature?>(null){
   WindowInfoTracker.getOrCreate(this@MainActivity).windowLayoutInfo(this@MainActivity).collect{info->
    value=info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull{it.isSeparating}
@@ -150,7 +152,7 @@ class MainActivity:ComponentActivity(){
  }
  Column(Modifier.weight(1f).fillMaxHeight()){
  if(page!="Добро пожаловать")Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
- if(page !in tabs && page!="Добро пожаловать")IconButton(onClick={nav(LayoutPolicy.parent(page))}){Icon(Icons.Outlined.ArrowBack,contentDescription="Назад",tint=cyan)}
+ if(page !in tabs && page!="Добро пожаловать")IconButton(onClick={nav(backDestination())}){Icon(Icons.Outlined.ArrowBack,contentDescription="Назад",tint=cyan)}
  if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(34.dp));Column{Text("Amen AI",fontSize=17.sp,lineHeight=21.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)}}}else Text(page,fontSize=if(screenWidth<360.dp)17.sp else 19.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
  if(page=="Главная"&&!width)AmenStatus(running,activeText="Активен",inactiveText="Стоп")
  if(!width)IconButton(onClick={nav("Настройки")}){Icon(Icons.Outlined.Settings,contentDescription="Настройки",tint=cyan)}
@@ -177,18 +179,22 @@ class MainActivity:ComponentActivity(){
  }}
  }
  Text("Способ подключения",fontSize=14.sp,color=AmenMuted,fontWeight=FontWeight.SemiBold)
- LinkTile("Войти по номеру телефона","Код Telegram и пароль 2FA"){loginPreference="phone";nav("Личный аккаунт")}
- LinkTile("Войти через QR-код","Подтвердить на другом устройстве"){loginPreference="qr";nav("Личный аккаунт")}
- LinkTile("Telegram Business","Один бот через BotFather"){nav("Telegram Business")}
- LinkTile("От чьего имени отвечать","Личный аккаунт или бот"){nav("Отправитель")}
+ LinkTile("Войти по номеру телефона","Личный аккаунт · код Telegram и пароль 2FA"){loginPreference="phone";nav("Вход по телефону")}
+ LinkTile("Войти через QR-код","Личный аккаунт · сканирование с другого устройства"){loginPreference="qr";nav("Вход через QR-код")}
+ LinkTile("Подключение бота","BotFather · обычный бот в группах или Telegram Business в личке"){nav("Telegram Business")}
+ LinkTile("От чьего имени отвечать",if(SenderPolicy.mode(s)==SenderMode.PERSONAL)"Выбрано: мой личный аккаунт" else "Выбрано: бот в группах / Business в личке"){nav("Отправитель")}
  if(!PersonalAccount.available)Tile("Ограничение этой сборки","Для входа в личный аккаунт установи полную версию с TDLib.")
  var security by rememberSaveable{mutableStateOf(false)}
  TextButton(onClick={security=!security},modifier=Modifier.fillMaxWidth()){Text(if(security)"Скрыть безопасность" else "Безопасность подключения");Icon(if(security)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
  if(security)Tile("Безопасность","API-ключи зашифрованы Android Keystore. Личная сессия сохраняется на устройстве. Для входа нужны собственные API ID и API Hash.")
  }
  "Telegram Business"->ScreenContent {
- AmenSection("Подключение бота","Один бот · группы и Telegram Business")
- SecretField("Bot Token",s,"bot")
+ AmenSection("Подключение бота","Один токен для обоих способов")
+ Text("1. Получи токен своего бота",fontWeight=FontWeight.SemiBold,fontSize=14.sp)
+ Text("В @BotFather создай бота командой /newbot или открой уже созданного через /mybots. Скопируй его Bot Token.",fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)
+ TextButton(onClick={runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://t.me/BotFather")))}.onFailure{status="Не удалось открыть BotFather"}}){Text("Открыть BotFather")}
+ SecretField("Токен бота (Bot Token)",s,"bot")
+ Text("2. Подключи получение событий",fontWeight=FontWeight.SemiBold,fontSize=14.sp)
  val token=runCatching{s.secret("bot")}.getOrDefault("")
  val count=remember(revision,token){if(token.isBlank())0 else ChatDirectory(s,token).all().count{it.group&&it.topic==0L}}
  Tile("Состояние",if(running&&SenderPolicy.mode(s)==SenderMode.BOT)AssistantService.botStatus else "Служба не запущена · "+AssistantService.botStatus)
@@ -198,7 +204,7 @@ class MainActivity:ComponentActivity(){
   val webhook=Api.telegram(token,"getWebhookInfo").getJSONObject("result").optString("url")
   "Бот @"+me.optString("username")+" · группы: "+(if(me.optBoolean("can_join_groups"))"да" else "нет")+" · Business: "+(if(me.optBoolean("can_connect_to_business"))"да" else "нет")+(if(webhook.isNotBlank())" · активен webhook" else "")
  }}
- Action("Подключить бота и искать чаты",!busy&&!running&&token.isNotBlank()){
+ Action("Запустить поиск чатов бота",!busy&&!running&&token.isNotBlank()){
   work{
    Api.telegram(token,"getMe")
    check(Api.telegram(token,"getWebhookInfo").getJSONObject("result").optString("url").isBlank()){"У бота активен webhook. Отключи его у прежнего сервиса вручную."}
@@ -211,6 +217,8 @@ class MainActivity:ComponentActivity(){
   }
  }
  if(running)Action("Остановить службу"){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
+ Text("3. Выбери, где будет работать бот",fontWeight=FontWeight.SemiBold,fontSize=14.sp)
+ Tile("Обычный бот в группах","Добавь бота участником открытой или закрытой группы. Сообщения в группе будут от имени бота, не твоего аккаунта.")
  Action("Добавить бота в группу",!busy&&token.isNotBlank()){work{
   val username=Api.telegram(token,"getMe").getJSONObject("result").getString("username")
   require(username.matches(Regex("[A-Za-z0-9_]+"))){"Не удалось определить имя бота"}
@@ -218,59 +226,118 @@ class MainActivity:ComponentActivity(){
   "Выбери группу в Telegram. Затем отправь в ней сообщение или команду боту."
  }}
  LinkTile("Группы и чаты","Обнаружено групп: "+count){nav("Чаты")}
- Tile("Подключение к личке","В Telegram открой Настройки → Telegram Business / Чат-боты и добавь этого бота. Разреши нужные личные чаты, затем отправь новое сообщение с другого аккаунта. Проверка токена сама по себе не подключает личку.")
- Tile("Группы","Бот должен быть участником группы. Telegram Bot API не выдаёт список всех групп личного аккаунта. Для обнаружения отправь команду боту в каждой нужной группе.")
+ Tile("Telegram Business · режим секретаря","В BotFather включи режим секретаря. В Telegram открой Настройки → Автоматизация чатов / Telegram Business, добавь того же бота и разреши выбранные личные чаты. Тогда бот сможет отвечать от твоего имени в этих чатах. Проверка токена не заменяет привязку.")
+ Tile("Проверка групп","Bot API не выдаёт все группы твоего аккаунта. При активном поиске отправь команду боту в каждой нужной группе, даже если она закрытая.")
+ LinkTile("От чьего имени отвечать","Выбрать личный аккаунт или работу через бота"){nav("Отправитель")}
  if(running&&AssistantService.botDiscoveryOnly)Text("Сейчас работает только поиск чатов. Для автоответов останови поиск, выбери разрешения и запусти помощника с главной.",fontSize=12.sp,color=AmenMuted)
  }
  "Отправитель"->ScreenContent {
- var sender by remember{mutableStateOf(SenderPolicy.mode(s))}
- Text("Личный режим никогда не переключается на Bot API автоматически. Для Business или обычного бота явно выбери второй режим. Останови службу перед изменением.")
- SenderMode.entries.forEach{item->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){RadioButton(sender==item,onClick={sender=item;s.put("sender_mode",item.name)},enabled=!running);Text(item.title)}}
- Tile("Личные сообщения","Telegram Business может отвечать от имени аккаунта в разрешённых личных чатах.")
- Tile("Группы","Личный транспорт экспериментальный; обычный бот не заменяет личный режим.")
- LinkTile("Личный аккаунт","Настроить API ID / API Hash"){nav("Личный аккаунт")}
+ val account by PersonalAccount.state.collectAsState()
+ val sender=remember(revision){SenderPolicy.mode(s)}
+ Text("Выбери, кто отправляет сообщения",fontSize=15.sp,fontWeight=FontWeight.Bold)
+ Text("Режимы не переключаются автоматически. Для смены режима останови службу.",fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)
+ if(running)Action("Остановить службу для смены режима"){stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
+ SenderMode.entries.forEach{item->
+  val selected=sender==item
+  Surface(onClick={s.put("sender_mode",item.name);revision++;status="Режим сохранён. Настрой разрешения перед запуском."},enabled=!running&&!busy,color=panel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(selected)cyan else AmenBorder),modifier=Modifier.fillMaxWidth()){
+   Row(Modifier.background(Brush.horizontalGradient(listOf(if(selected)cyan.copy(alpha=.08f) else Color.Transparent,Color.Transparent))).padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+    Icon(if(item==SenderMode.PERSONAL)Icons.Outlined.AccountCircle else Icons.Outlined.SmartToy,contentDescription=null,tint=if(selected)cyan else violet,modifier=Modifier.size(30.dp))
+    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+     Text(if(item==SenderMode.PERSONAL)"От моего личного аккаунта" else "Через подключённого бота",fontWeight=FontWeight.Bold,fontSize=14.sp,lineHeight=18.sp)
+     Text(if(item==SenderMode.PERSONAL)"Личные чаты и группы, в которых состоит мой аккаунт. Нужен вход через TDLib." else "В группах — имя и аватар бота. В разрешённой личке Business — от имени моего аккаунта после привязки.",fontSize=12.sp,lineHeight=17.sp,color=AmenMuted)
+     if(selected)Text("Выбрано",fontSize=11.sp,color=AmenGreen)
+    }
+    RadioButton(selected,onClick=null,enabled=!running&&!busy)
+   }
+  }
+ }
+ if(sender==SenderMode.PERSONAL){
+  LinkTile("Личный аккаунт",if(account.phase=="ready")"Сессия подключена" else "Войти по телефону или QR-коду"){nav("Личный аккаунт")}
+  if(account.phase=="ready")LinkTile("Мои группы и чаты","Открытые, закрытые, архив и топики"){nav("Личные чаты Telegram")}
+ }else LinkTile("Подключение бота","Токен и проверка доступа"){nav("Telegram Business")}
+ LinkTile("Правила ответов","Разрешения и автоматическая отправка"){nav("Правила ответов")}
  }
  "Личный аккаунт"->ScreenContent {
  val account by PersonalAccount.state.collectAsState()
- AmenSection("Личный аккаунт",if(loginPreference=="qr")"Вход через QR-код" else "Вход по номеру телефона")
+ AmenSection("Мой Telegram","Управление личной сессией")
+ Tile("Статус",account.detail.ifBlank{"Не подключён"}+(if(account.account.isNotBlank())" · "+account.account else ""))
+ if(account.phase=="ready"){
+  LinkTile("Мои группы и чаты","Выбрать разрешённые чаты"){nav("Личные чаты Telegram")}
+  LinkTile("От чьего имени отвечать","Выбор личного режима"){nav("Отправитель")}
+ }
+ LinkTile("Войти по номеру телефона","Код и пароль двухэтапной проверки"){loginPreference="phone";nav("Вход по телефону")}
+ LinkTile("Войти через QR-код","Подтверждение с другого устройства"){loginPreference="qr";nav("Вход через QR-код")}
+ LinkTile("Telegram API","API ID и API Hash — настройка один раз"){nav("Telegram API")}
+ }
+ "Telegram API"->ScreenContent {
+ val account by PersonalAccount.state.collectAsState()
+ val editable=account.phase in listOf("idle","unavailable")
+ val savedHash=remember(revision){runCatching{s.secret("td_api_hash").matches(Regex("[a-fA-F0-9]{32}"))}.getOrDefault(false)}
  var apiId by remember{mutableStateOf(s.get("td_api_id"))}
  var hash by remember{mutableStateOf("")}
+ AmenSection("Данные приложения","Настраиваются один раз для обоих способов входа")
+ Tile("Где получить","Открой my.telegram.org, войди в свой аккаунт и выбери API development tools. Создай приложение и скопируй App api_id и App api_hash. Bot Token сюда не подходит.")
+ Action("Открыть my.telegram.org"){runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://my.telegram.org")))}.onFailure{status="Не удалось открыть браузер"}}
+ if(!editable)Tile("Сессия уже открыта","Чтобы изменить API-данные, сначала закрой текущее подключение. Не выходи из аккаунта без необходимости.")
+ OutlinedTextField(apiId,{apiId=it.filter{c->c.isDigit()}},enabled=editable,label={Text("API ID")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+ OutlinedTextField(hash,{hash=it.trim()},enabled=editable,label={Text(if(savedHash)"API Hash (сохранён; замена необязательна)" else "API Hash (32 символа)")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth(),singleLine=true)
+ Action("Сохранить и продолжить",editable&&apiId.toIntOrNull()?.let{it>0}==true&&(hash.matches(Regex("[a-fA-F0-9]{32}"))||(hash.isBlank()&&savedHash))){
+  try{if(hash.isNotBlank())s.saveSecret("td_api_hash",hash);s.put("td_api_id",apiId);hash="";revision++;nav(loginPage);status="API-данные сохранены"}catch(e:Exception){status="Ошибка сохранения"}
+ }
+ Text("API ID и API Hash обязательны для TDLib даже при QR-входе. При ошибке выдачи данных на сайте Telegram используй режим бота, пока не получишь свои API-данные.",fontSize=12.sp,lineHeight=17.sp,color=AmenMuted)
+ }
+ "Вход по телефону","Вход через QR-код"->ScreenContent {
+ val account by PersonalAccount.state.collectAsState()
+ val qrMode=page=="Вход через QR-код"
+ val savedCredentials=remember(revision,account.phase){(s.get("td_api_id").toIntOrNull()?:0)>0&&runCatching{s.secret("td_api_hash").matches(Regex("[a-fA-F0-9]{32}"))}.getOrDefault(false)}
+ val editable=account.phase in listOf("idle","unavailable")
  var phone by remember{mutableStateOf("")}
+ var pendingPhone by remember{mutableStateOf("")}
  var code by remember{mutableStateOf("")}
  var password by remember{mutableStateOf("")}
  var confirmLogout by remember{mutableStateOf(false)}
- Tile("Для входа нужен Telegram API","API ID и API Hash обязательны даже при входе по QR. Bot Token и ключи ИИ сюда не подходят. В Basic-версии личный вход недоступен.")
- Text("Используй только собственные API ID и API Hash из my.telegram.org. Не передавай их другим.",fontSize=12.sp,color=AmenMuted)
- val editable=account.phase in listOf("idle","unavailable")
+ LaunchedEffect(page,account.phase,pendingPhone){
+  if(account.phase=="phone"&&qrMode)PersonalAccount.qr()
+  else if(account.phase=="phone"&&pendingPhone.isNotBlank()){val n=pendingPhone;pendingPhone="";PersonalAccount.phone(n);phone=""}
+  else if(account.phase=="ready")pendingPhone=""
+ }
+ Box(Modifier.fillMaxWidth().padding(vertical=8.dp),contentAlignment=Alignment.Center){
+  Box(Modifier.size(88.dp).background(Brush.radialGradient(listOf(cyan.copy(alpha=.24f),Color.Transparent))),contentAlignment=Alignment.Center){
+   Icon(if(qrMode)Icons.Outlined.QrCode else Icons.Outlined.PhoneAndroid,contentDescription=null,tint=cyan,modifier=Modifier.size(56.dp))
+  }
+ }
+ Text(if(qrMode)"Подключение по QR-коду" else "Введи номер своего Telegram",fontSize=17.sp,lineHeight=22.sp,fontWeight=FontWeight.Bold,modifier=Modifier.align(Alignment.CenterHorizontally))
+ Text(if(qrMode)"Подтверди вход через Telegram на другом устройстве." else "Telegram отправит код подтверждения. Если включена двухэтапная проверка, потребуется пароль.",fontSize=12.sp,lineHeight=17.sp,color=AmenMuted)
  AmenAuthProgress(account.phase)
- val savedCredentials=remember(revision,account.phase){(s.get("td_api_id").toIntOrNull()?:0)>0&&runCatching{s.secret("td_api_hash").matches(Regex("[a-fA-F0-9]{32}"))}.getOrDefault(false)}
- OutlinedTextField(apiId,{apiId=it.filter{c->c.isDigit()}},enabled=editable,label={Text("API ID")},modifier=Modifier.fillMaxWidth(),singleLine=true)
- OutlinedTextField(hash,{hash=it},enabled=editable,label={Text("API Hash (32 символа)")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth(),singleLine=true)
- Action("Сохранить API-данные",editable&&apiId.toIntOrNull()?.let{it>0}==true&&(hash.matches(Regex("[a-fA-F0-9]{32}"))||(hash.isBlank()&&runCatching{s.secret("td_api_hash").isNotBlank()}.getOrDefault(false)))){
- try{if(hash.isNotBlank())s.saveSecret("td_api_hash",hash);s.put("td_api_id",apiId);hash="";revision++;status="API-данные сохранены"}catch(e:Exception){status="Ошибка сохранения"}
+ if(!PersonalAccount.available)Tile("Нужна полная версия","TDLib не включена в эту сборку. Вход по телефону и QR недоступен.")
+ else if(!savedCredentials&&editable){
+  Tile("Однократная настройка","Перед первым входом нужны API ID и API Hash приложения Telegram. После сохранения они не будут запрашиваться каждый раз.")
+  Action("Настроить Telegram API"){nav("Telegram API")}
+ }else when(account.phase){
+  "idle","unavailable","phone"->{
+   if(qrMode){
+    Action(if(editable)"Получить QR-код" else "Запросить QR-код повторно"){
+     if(editable)PersonalAccount.start(this@MainActivity,s) else PersonalAccount.qr()
+    }
+    Tile("Как отсканировать","Telegram на другом устройстве → Настройки → Устройства → Подключить устройство. Наведи камеру на QR-код, который появится здесь.")
+   }else{
+    OutlinedTextField(phone,{phone=it.filter{ch->ch.isDigit()||ch=='+'}.take(17)},label={Text("Номер телефона в международном формате")},modifier=Modifier.fillMaxWidth(),singleLine=true,keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Phone))
+    Action("Получить код Telegram",phone.matches(Regex("[+][0-9]{7,16}"))){
+     if(editable){pendingPhone=phone;PersonalAccount.start(this@MainActivity,s)}else{PersonalAccount.phone(phone);phone=""}
+    }
+   }
+  }
+  "starting","parameters","identifying"->{LinearProgressIndicator(Modifier.fillMaxWidth());Text("Подключение к Telegram…",fontSize=12.sp,color=AmenMuted)}
+  "code"->{OutlinedTextField(code,{code=it},label={Text("Код из Telegram")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth(),singleLine=true);Action("Подтвердить код",code.isNotBlank()){PersonalAccount.code(code);code=""}}
+  "password"->{OutlinedTextField(password,{password=it},label={Text("Пароль двухэтапной проверки")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth(),singleLine=true);Action("Подтвердить пароль",password.isNotBlank()){PersonalAccount.password(password);password=""}}
+  "qr"->{if(qrMode){if(account.qr.isNotBlank())QrImage(account.qr);Text("Открой Telegram на другом устройстве → Настройки → Устройства → Подключить устройство.",fontSize=12.sp,lineHeight=17.sp,color=AmenMuted)}else{Tile("Открыта QR-авторизация","Чтобы начать вход по номеру, закрой текущую попытку подключения.");LinkTile("Вернуться к QR-коду","Продолжить текущую авторизацию"){loginPreference="qr";nav("Вход через QR-код")}}}
+  "ready"->{Tile("Личный аккаунт подключён",account.account);Action("Мои группы и чаты"){nav("Личные чаты Telegram")};LinkTile("От чьего имени отвечать","Выбрать личный режим"){nav("Отправитель")};TextButton(onClick={confirmLogout=true}){Text("Выйти из аккаунта")}}
  }
- Tile("TDLib",if(PersonalAccount.available)"Нативная библиотека обнаружена" else "Нативная библиотека отсутствует: вход недоступен в этой сборке.")
- if(!savedCredentials)Text("Сначала сохрани собственные API ID и API Hash.",color=AmenMuted,fontSize=12.sp)
- LaunchedEffect(account.phase,loginPreference){if(account.phase=="phone"&&loginPreference=="qr")PersonalAccount.qr()}
- if(editable)TextButton(onClick={runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://my.telegram.org")))}.onFailure{status="Не удалось открыть браузер"}}){Text("Открыть my.telegram.org")}
- Tile("Статус",account.detail.ifBlank{"Не подключён"}+(if(account.account.isNotBlank())" · "+account.account else ""))
- Action("Подключить личный аккаунт",editable&&PersonalAccount.available&&savedCredentials){PersonalAccount.start(this@MainActivity,s)}
- when(account.phase){
- "phone"->{
- if(loginPreference=="qr")Action("Запросить QR-код"){PersonalAccount.qr()}
- OutlinedTextField(phone,{phone=it},label={Text("Номер телефона +7…")},modifier=Modifier.fillMaxWidth(),singleLine=true)
- Action("Получить код",phone.matches(Regex("[+]?[0-9]{7,16}"))){PersonalAccount.phone(phone);phone=""}
- if(loginPreference!="qr")Action("Запросить QR-код"){PersonalAccount.qr()}
- }
- "code"->{OutlinedTextField(code,{code=it},label={Text("Код Telegram")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth());Action("Подтвердить код",code.isNotBlank()){PersonalAccount.code(code);code=""}}
- "password"->{OutlinedTextField(password,{password=it},label={Text("Пароль 2FA")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth());Action("Подтвердить пароль",password.isNotBlank()){PersonalAccount.password(password);password=""}}
- "qr"->{Text("Открой Telegram на другом устройстве → Настройки → Устройства → Подключить устройство.");if(account.qr.isNotBlank())QrImage(account.qr)}
- "ready"->{Action("Выйти из аккаунта"){confirmLogout=true}}
- }
- if(!editable&&account.phase!="closing")Action("Закрыть подключение (сохранить сессию)"){PersonalAccount.close()}
+ if(account.detail.isNotBlank())Tile("Состояние подключения",account.detail)
+ if(!editable&&account.phase!="closing")TextButton(onClick={pendingPhone="";PersonalAccount.close()}){Text(if(account.phase=="ready")"Закрыть подключение, сохранив сессию" else "Отменить текущую попытку")}
+ if(editable&&savedCredentials)TextButton(onClick={nav("Telegram API")}){Text("Изменить API-данные")}
  if(confirmLogout)AlertDialog(onDismissRequest={confirmLogout=false},title={Text("Завершить сессию Telegram?")},text={Text("Для следующего входа потребуется авторизация.")},confirmButton={TextButton(onClick={confirmLogout=false;PersonalAccount.logout()}){Text("Выйти")}},dismissButton={TextButton(onClick={confirmLogout=false}){Text("Отмена")}})
- if(account.phase=="ready")LinkTile("Контакты и группы","Выбор разрешённых чатов"){nav("Личные чаты Telegram")}
- Text("Вход сам по себе не включает автоматические ответы. Настрой разрешения, личный транспорт и запусти службу.")
+ if(editable)TextButton(onClick={loginPreference=if(qrMode)"phone" else "qr";nav(if(qrMode)"Вход по телефону" else "Вход через QR-код")},modifier=Modifier.align(Alignment.CenterHorizontally)){Text(if(qrMode)"Войти по номеру телефона" else "Войти через QR-код")}
  }
  "Главная"->ScreenContent {
  val account by PersonalAccount.state.collectAsState()
