@@ -22,6 +22,24 @@ class LicenseLedger(context:Context):SQLiteOpenHelper(context.applicationContext
  fun recent(limit:Int=50):List<IssuedLicense> = readableDatabase.query("issued",null,null,null,null,null,"created DESC",limit.coerceIn(1,100).toString()).use{c->
   buildList{while(c.moveToNext())add(IssuedLicense(c.getString(0),c.getString(1),if(c.isNull(2))null else c.getString(2),c.getLong(3)))}
  }
+ fun allForBackup():List<IssuedLicense> = readableDatabase.query("issued",null,null,null,null,null,"target ASC","50001").use{c->
+  buildList{while(c.moveToNext())add(IssuedLicense(c.getString(0),c.getString(1),if(c.isNull(2))null else c.getString(2),c.getLong(3)))}
+ }.also{require(it.size<=50000){"Резервная копия ограничена 50000 записей"}}
+ fun merge(records:List<IssuedLicense>):Int{
+  require(records.size<=50000)
+  val db=writableDatabase
+  db.beginTransaction()
+  try{
+   var added=0
+   records.forEach{row->
+    val existing=find(row.target)
+    if(existing!=null)check(existing==row){"Конфликт записи: импорт полностью отменён"}
+    else{add(row);added++}
+   }
+   db.setTransactionSuccessful()
+   return added
+  }finally{db.endTransaction()}
+ }
  fun add(record:IssuedLicense){
   require(record.target.matches(Regex("[a-f0-9]{64}"))&&record.serial.matches(Regex("[a-f0-9]{32}")))
   require(record.payment==null||LicenseLedgerPolicy.paymentHash(record.payment)==record.payment)

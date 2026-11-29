@@ -1223,9 +1223,24 @@ class MainActivity:ComponentActivity(){
  var ledgerRevision by remember{mutableIntStateOf(0)}
  var recordCount by remember{mutableStateOf(0L)}
  var recent by remember{mutableStateOf(emptyList<IssuedLicense>())}
- val ledger=remember{LicenseLedger(applicationContext)}
- DisposableEffect(ledger){onDispose{ledger.close()}}
- LaunchedEffect(ready,ledgerRevision){if(ready){withContext(Dispatchers.IO){ledger.count() to ledger.recent()}.let{(count,rows)->recordCount=count;recent=rows}}}
+ val exportLedger=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->
+  if(uri!=null)work{
+   check(license.issuerReady()){"Кабинет закрыт"}
+   val rows=LicenseLedger(applicationContext).use{it.allForBackup()}
+   contentResolver.openOutputStream(uri,"wt")?.use{LicenseBackup.write(it,rows,license)}?:error("Файл недоступен")
+   "Резервная копия создана: "+rows.size+" записей"
+  }
+ }
+ val importLedger=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+  if(uri!=null)work{
+   val rows=contentResolver.openInputStream(uri)?.use{LicenseBackup.read(it,license)}?:error("Файл недоступен")
+   val added=LicenseLedger(applicationContext).use{it.merge(rows)}
+   withContext(Dispatchers.Main){ledgerRevision++}
+   "Восстановлено: "+added+" · совпадающие записи сохранены без изменений"
+  }
+ }
+ var backupConfirm by remember{mutableStateOf(false)}
+ LaunchedEffect(ready,ledgerRevision){if(ready){try{withContext(Dispatchers.IO){LicenseLedger(applicationContext).use{it.count() to it.recent()}}.let{(count,rows)->recordCount=count;recent=rows}}catch(e:CancellationException){throw e}catch(_:Exception){status="Не удалось прочитать реестр лицензий"}}}
  Tile("Доступ",if(ready)"Ключ администратора подтверждён" else "Нужен закрытый ключ выпуска. Telegram ID не выдаёт право подписи.")
  if(!ready){
   OutlinedTextField(key,{key=it.take(16000)},label={Text("Закрытый ключ RSA PKCS#8")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
@@ -1245,20 +1260,28 @@ class MainActivity:ComponentActivity(){
    val req=request;val tx=if(free)null else LicenseLedgerPolicy.paymentHash(payment)
    work{
     val target=LicenseLedgerPolicy.target(req)?:error("Неверный запрос")
-    check(ledger.find(target)==null){"Лицензия уже выдана. Используй повторную выдачу."}
-    val serial=license.newSerial()
-    val code=license.issue(req,serial)
-    ledger.add(IssuedLicense(target,serial,tx,System.currentTimeMillis()))
+    val code=LicenseLedger(applicationContext).use{ledger->
+     check(ledger.find(target)==null){"Лицензия уже выдана. Используй повторную выдачу."}
+     val serial=license.newSerial()
+     val signed=license.issue(req,serial)
+     ledger.add(IssuedLicense(target,serial,tx,System.currentTimeMillis()))
+     signed
+    }
     withContext(Dispatchers.Main){issued=code;ledgerRevision++;checkedPayment=false;payment=""}
     "Лицензия выдана и зарегистрирована"
    }
   }){Text("Выдать")}},dismissButton={TextButton(onClick={confirmation=false}){Text("Отмена")}})
   Action("Повторно получить ключ по запросу",!busy&&LicenseLedgerPolicy.target(request)!=null){val req=request;work{
    val target=LicenseLedgerPolicy.target(req)?:error("Неверный запрос")
-   val row=ledger.find(target)?:error("Запрос не найден в реестре")
+   val row=LicenseLedger(applicationContext).use{it.find(target)}?:error("Запрос не найден в реестре")
    val code=license.issue(req,row.serial)
    withContext(Dispatchers.Main){issued=code};"Исходный ключ восстановлен без повторной оплаты"
   }}
+  Text("Резервные копии",fontWeight=FontWeight.Bold)
+  Tile("Реестр","Подписанная копия до 50 000 записей. В файле нет закрытого ключа и кодов активации, но есть идентификаторы установок и хеши платежей. Храни файл в защищённом месте.")
+  Action("Экспорт реестра",!busy){exportLedger.launch("amen-root-ledger-"+java.time.LocalDate.now()+".json")}
+  Action("Восстановить реестр",!busy){backupConfirm=true}
+  if(backupConfirm)AlertDialog(onDismissRequest={backupConfirm=false},title={Text("Импорт резервной копии")},text={Text("Будут добавлены только отсутствующие записи. При конфликте весь импорт отменится. Нужен тот же ключ администратора.")},confirmButton={TextButton(onClick={backupConfirm=false;importLedger.launch(arrayOf("application/json","text/plain","application/octet-stream"))}){Text("Выбрать файл")}},dismissButton={TextButton(onClick={backupConfirm=false}){Text("Отмена")}})
   Text("Последние выдачи (до 50)",fontWeight=FontWeight.Bold)
   recent.forEach{row->LinkTile(row.serial.take(12),DateFormat.getDateTimeInstance().format(Date(row.created))+" · "+(if(row.payment==null)"Бесплатно" else "Оплата отмечена")){request="AMEN-REQUEST-V1:"+row.target;issued=""}}
   if(issued.isNotBlank()){Tile("Ключ активации",issued);Action("Скопировать ключ"){copyRootText("Ключ Root PRO",issued);status="Ключ скопирован"}}

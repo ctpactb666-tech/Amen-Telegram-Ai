@@ -55,6 +55,18 @@ class ManualRootLicense(private val s:Store){
  fun issuerReady()=runCatching{issuerKey(s.secret("offline_root_issuer"));true}.getOrDefault(false)
  fun importIssuer(raw:String){issuerKey(raw);s.saveSecret("offline_root_issuer",raw.trim())}
  fun removeIssuer(){s.saveSecret("offline_root_issuer","")}
+ fun signBackup(payload:ByteArray):ByteArray{
+  require(payload.size<=16*1024*1024)
+  val sig=Signature.getInstance("SHA256withRSA")
+  sig.initSign(issuerKey(s.secret("offline_root_issuer")))
+  sig.update("AMEN-LEDGER-BACKUP-V1\n".toByteArray(Charsets.UTF_8));sig.update(payload)
+  return sig.sign()
+ }
+ fun verifyBackup(payload:ByteArray,signature:ByteArray):Boolean=runCatching{
+  if(payload.size>16*1024*1024||signature.size !in 384..1024)return false
+  val sig=Signature.getInstance("SHA256withRSA")
+  sig.initVerify(publicKey());sig.update("AMEN-LEDGER-BACKUP-V1\n".toByteArray(Charsets.UTF_8));sig.update(payload);sig.verify(signature)
+ }.getOrDefault(false)
  fun newSerial()=hex(ByteArray(16).also{SecureRandom().nextBytes(it)})
  fun issue(request:String,serial:String):String{
   val target=LicenseLedgerPolicy.target(request)?:error("Неверный код запроса покупателя")
