@@ -18,7 +18,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--full", action="store_true", help="Require TDLib and GGUF sources")
     parser.add_argument("--build", action="store_true", help="Run unit tests, lint, debug assembly and APK verification")
+    parser.add_argument("--test-signing", action="store_true", help="Explicitly allow temporary debug signature for Full tests; paid sales disabled")
     args = parser.parse_args()
+    if args.test_signing and not (args.full and args.build):
+        parser.error("--test-signing requires --full --build")
+    if args.test_signing:
+        if any(os.environ.get(k) for k in ("AMEN_SIGNING_PATH", "AMEN_SIGNING_STORE_PASSWORD", "AMEN_SIGNING_ALIAS", "AMEN_SIGNING_KEY_PASSWORD", "AMEN_SIGNING_CERT_SHA256")):
+            parser.error("Test signing must not use permanent signing configuration")
+        print("FULL TEST BUILD: temporary debug signature, paid sales disabled; updates not guaranteed.")
     errors = []
     def check(ok, label):
         print(("OK   " if ok else "MISS ") + label)
@@ -43,7 +50,7 @@ def main():
     check(sdk is not None and (sdk / "platforms/android-35/android.jar").is_file(), "Android SDK platform 35")
     check(build_tools is not None and build_tools.is_dir(), "Android build-tools 35.0.0")
     if args.full:
-        if args.build:
+        if args.build and not args.test_signing:
             check(all(os.environ.get(k) for k in ("AMEN_SIGNING_PATH", "AMEN_SIGNING_STORE_PASSWORD", "AMEN_SIGNING_ALIAS", "AMEN_SIGNING_KEY_PASSWORD")), "Permanent signing configuration")
         check(sdk is not None and (sdk / "platforms/android-34/android.jar").is_file(), "Android SDK platform 34")
         check(sdk is not None and (sdk / "ndk" / NDK / "source.properties").is_file(), "NDK r28c")
@@ -57,6 +64,8 @@ def main():
         print("\nPreflight passed; no compilation requested.")
         return 0
     flags = ["-PamenTdlib=true", "-PamenGguf=true"] if args.full else []
+    if args.test_signing:
+        flags.append("-PamenRootSales=false")
     subprocess.run([gradle, "--no-daemon", *flags, ":app:testDebugUnitTest", ":app:lintDebug", ":app:assembleDebug"], cwd=ROOT, check=True)
     apk = ROOT / "app/build/outputs/apk/debug/app-debug.apk"
     if not apk.is_file():
@@ -78,7 +87,7 @@ def main():
     suffix = ".exe" if os.name == "nt" else ""
     signer = build_tools / ("apksigner.bat" if os.name == "nt" else "apksigner")
     subprocess.run([str(signer), "verify", "--verbose", str(apk)], check=True)
-    if args.full:
+    if args.full and not args.test_signing:
         pinned = (ROOT / "signing/certificate-sha256.txt").read_text().strip()
         result = subprocess.run([str(signer), "verify", "--print-certs", str(apk)], capture_output=True, text=True, check=True)
         certs = re.findall(r"^Signer #\d+ certificate SHA-256 digest:\s*([a-f0-9]{64})\s*$", result.stdout, re.M)

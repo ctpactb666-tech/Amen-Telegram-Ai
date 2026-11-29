@@ -2,6 +2,15 @@ name: Android full native build
 
 on:
   workflow_dispatch:
+    inputs:
+      signing_mode:
+        description: "Test (temporary Android debug signature) or permanent (requires repository secrets)"
+        type: choice
+        required: true
+        default: test
+        options:
+          - test
+          - permanent
   push:
     branches: [main]
     paths:
@@ -26,7 +35,8 @@ jobs:
     timeout-minutes: 180
     env:
       ORG_GRADLE_PROJECT_amenLicensePublicKey: ${{ vars.AMEN_LICENSE_PUBLIC_KEY }}
-      ORG_GRADLE_PROJECT_amenRootSales: ${{ vars.AMEN_ROOT_SALES }}
+      AMEN_TEST_SIGNING: ${{ github.event_name != 'workflow_dispatch' || inputs.signing_mode != 'permanent' }}
+      ORG_GRADLE_PROJECT_amenRootSales: ${{ github.event_name == 'workflow_dispatch' && inputs.signing_mode == 'permanent' && vars.AMEN_ROOT_SALES || 'false' }}
       TDLIB_COMMIT: fb93d53452290a7d3baa471e0e527e2a81e3411d
       OPENSSL_TAG: openssl-3.5.9
       LLAMA_COMMIT: 115deee8ecfbbacb1ab8a6137b62aac1f2f0724d
@@ -50,12 +60,18 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Require permanent signing key
+        if: env.AMEN_TEST_SIGNING == 'false'
         env:
           AMEN_SIGNING_BASE64: ${{ secrets.AMEN_SIGNING_BASE64 }}
           AMEN_SIGNING_STORE_PASSWORD: ${{ secrets.AMEN_SIGNING_STORE_PASSWORD }}
           AMEN_SIGNING_ALIAS: ${{ secrets.AMEN_SIGNING_ALIAS }}
           AMEN_SIGNING_KEY_PASSWORD: ${{ secrets.AMEN_SIGNING_KEY_PASSWORD }}
         run: bash scripts/prepare-signing.sh
+      - name: Test signing mode
+        if: env.AMEN_TEST_SIGNING == 'true'
+        run: |
+          echo "FULL TEST APK: temporary Android debug signing; paid Root sales disabled."
+          test "$ORG_GRADLE_PROJECT_amenRootSales" = false
       - name: Native build tools
         run: |
           sudo apt-get update
@@ -84,8 +100,15 @@ jobs:
           git -C app/src/main/cpp/llama.cpp checkout --detach FETCH_HEAD
           test "$(git -C app/src/main/cpp/llama.cpp rev-parse HEAD)" = "$LLAMA_COMMIT"
       - name: Build native APK and verify
-        run: python3 scripts/local-build.py --full --build
+        shell: bash
+        run: |
+          if [[ "$AMEN_TEST_SIGNING" == true ]]; then
+            python3 scripts/local-build.py --full --build --test-signing
+          else
+            python3 scripts/local-build.py --full --build
+          fi
       - name: Verify expected update certificate
+        if: env.AMEN_TEST_SIGNING == 'false'
         shell: bash
         run: |
           test -n "${AMEN_SIGNING_CERT_SHA256:-}"
@@ -96,7 +119,7 @@ jobs:
       - name: Upload full debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: amen-debug-full-arm64
+          name: ${{ env.AMEN_TEST_SIGNING == 'true' && 'amen-test-full-arm64' || 'amen-debug-full-arm64' }}
           path: |
             dist-apk/
             app/src/main/jniLibs/arm64-v8a/tdlib-build-info.txt
