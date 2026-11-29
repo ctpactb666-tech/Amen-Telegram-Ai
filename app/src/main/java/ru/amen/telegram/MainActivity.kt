@@ -1216,16 +1216,53 @@ class MainActivity:ComponentActivity(){
  var key by remember{mutableStateOf("")}
  var request by remember{mutableStateOf("")}
  var issued by remember{mutableStateOf("")}
+ var payment by remember{mutableStateOf("")}
+ var free by remember{mutableStateOf(false)}
+ var checkedPayment by remember{mutableStateOf(false)}
+ var confirmation by remember{mutableStateOf(false)}
+ var ledgerRevision by remember{mutableIntStateOf(0)}
+ var recordCount by remember{mutableStateOf(0L)}
+ var recent by remember{mutableStateOf(emptyList<IssuedLicense>())}
+ val ledger=remember{LicenseLedger(applicationContext)}
+ DisposableEffect(ledger){onDispose{ledger.close()}}
+ LaunchedEffect(ready,ledgerRevision){if(ready){withContext(Dispatchers.IO){ledger.count() to ledger.recent()}.let{(count,rows)->recordCount=count;recent=rows}}}
  Tile("Доступ",if(ready)"Ключ администратора подтверждён" else "Нужен закрытый ключ выпуска. Telegram ID не выдаёт право подписи.")
  if(!ready){
   OutlinedTextField(key,{key=it.take(16000)},label={Text("Закрытый ключ RSA PKCS#8")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
   Action("Подключить ключ администратора",key.isNotBlank()){runCatching{license.importIssuer(key);key="";revision++;status="Ключ администратора подключён"}.onFailure{status="Ключ не принят. Проверь соответствие публичному ключу сборки."}}
  }else{
-  Text("Проверь оплату вручную, получи код запроса покупателя и выпусти ключ только для него.")
-  OutlinedTextField(request,{request=it.take(128)},label={Text("Код запроса покупателя")},modifier=Modifier.fillMaxWidth())
-  Action("Сгенерировать бессрочный ключ",request.isNotBlank()){runCatching{license.issue(request)}.onSuccess{issued=it;status="Ключ создан"}.onFailure{status=it.message?:"Не удалось создать ключ"}}
+  Tile("Реестр лицензий",recordCount.toString()+" · хранится только на этом устройстве")
+  Text("Проверь поступление 10 TON вручную. Введи хеш подтверждённой транзакции в HEX (64 символа) или выбери бесплатную выдачу владельцу.",fontSize=13.sp)
+  OutlinedTextField(request,{request=it.take(128);issued=""},label={Text("Код запроса покупателя")},modifier=Modifier.fillMaxWidth())
+  ChatToggle("Бесплатная выдача","Без оплаты · владелец или разрешённый подарок",free){free=it;checkedPayment=false}
+  if(!free){
+   OutlinedTextField(payment,{payment=it.take(100);checkedPayment=false},label={Text("Хеш платежа TON (HEX)")},modifier=Modifier.fillMaxWidth())
+   ChatToggle("Платёж проверен вручную","Сумма, получатель и успешная транзакция",checkedPayment){checkedPayment=it}
+  }
+  Action("Выпустить бессрочный ключ",!busy&&LicenseLedgerPolicy.target(request)!=null&&(free||checkedPayment&&LicenseLedgerPolicy.paymentHash(payment)!=null)){confirmation=true}
+  if(confirmation)AlertDialog(onDismissRequest={confirmation=false},title={Text("Подтвердить выдачу?")},text={Text(if(free)"Будет выпущена бесплатная лицензия." else "Одна подтверждённая транзакция — одна установка. Серверной проверки нет.")},confirmButton={TextButton(onClick={
+   confirmation=false
+   val req=request;val tx=if(free)null else LicenseLedgerPolicy.paymentHash(payment)
+   work{
+    val target=LicenseLedgerPolicy.target(req)?:error("Неверный запрос")
+    check(ledger.find(target)==null){"Лицензия уже выдана. Используй повторную выдачу."}
+    val serial=license.newSerial()
+    val code=license.issue(req,serial)
+    ledger.add(IssuedLicense(target,serial,tx,System.currentTimeMillis()))
+    withContext(Dispatchers.Main){issued=code;ledgerRevision++;checkedPayment=false;payment=""}
+    "Лицензия выдана и зарегистрирована"
+   }
+  }){Text("Выдать")}},dismissButton={TextButton(onClick={confirmation=false}){Text("Отмена")}})
+  Action("Повторно получить ключ по запросу",!busy&&LicenseLedgerPolicy.target(request)!=null){val req=request;work{
+   val target=LicenseLedgerPolicy.target(req)?:error("Неверный запрос")
+   val row=ledger.find(target)?:error("Запрос не найден в реестре")
+   val code=license.issue(req,row.serial)
+   withContext(Dispatchers.Main){issued=code};"Исходный ключ восстановлен без повторной оплаты"
+  }}
+  Text("Последние выдачи (до 50)",fontWeight=FontWeight.Bold)
+  recent.forEach{row->LinkTile(row.serial.take(12),DateFormat.getDateTimeInstance().format(Date(row.created))+" · "+(if(row.payment==null)"Бесплатно" else "Оплата отмечена")){request="AMEN-REQUEST-V1:"+row.target;issued=""}}
   if(issued.isNotBlank()){Tile("Ключ активации",issued);Action("Скопировать ключ"){copyRootText("Ключ Root PRO",issued);status="Ключ скопирован"}}
-  Action("Отключить кабинет"){license.removeIssuer();issued="";request="";revision++}
+  Action("Отключить кабинет",!busy){license.removeIssuer();issued="";request="";payment="";revision++}
  }
  Tile("Безопасность","Не передавай закрытый ключ покупателям. Он не входит в обычную сборку. Каждый ключ подписан для конкретного запроса; число выпусков не ограничено.")
  }
@@ -1490,7 +1527,7 @@ class MainActivity:ComponentActivity(){
  }
  }
  }
- private fun copyRootText(label:String,value:String){(getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText(label,value))}
+ private fun copyRootText(label:String,value:String){val clip=android.content.ClipData.newPlainText(label,value);if(Build.VERSION.SDK_INT>=33)clip.description.extras=android.os.PersistableBundle().apply{putBoolean("android.content.extra.IS_SENSITIVE",true)};(getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(clip)}
  @Composable private fun SetupStepRow(index:Int,step:SetupStep,action:()->Unit){
  Card(onClick=action,colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(step.ready)AmenGreen.copy(alpha=.45f) else AmenBorder)){
  Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){

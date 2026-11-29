@@ -55,11 +55,11 @@ class ManualRootLicense(private val s:Store){
  fun issuerReady()=runCatching{issuerKey(s.secret("offline_root_issuer"));true}.getOrDefault(false)
  fun importIssuer(raw:String){issuerKey(raw);s.saveSecret("offline_root_issuer",raw.trim())}
  fun removeIssuer(){s.saveSecret("offline_root_issuer","")}
- fun issue(request:String):String{
-  val target=request.trim().removePrefix("AMEN-REQUEST-V1:")
-  require(request.trim().startsWith("AMEN-REQUEST-V1:")&&target.matches(Regex("[a-f0-9]{64}"))){"Неверный код запроса покупателя"}
+ fun newSerial()=hex(ByteArray(16).also{SecureRandom().nextBytes(it)})
+ fun issue(request:String,serial:String):String{
+  val target=LicenseLedgerPolicy.target(request)?:error("Неверный код запроса покупателя")
+  require(serial.matches(Regex("[a-f0-9]{32}")))
   val key=issuerKey(s.secret("offline_root_issuer"))
-  val serial=hex(ByteArray(16).also{SecureRandom().nextBytes(it)})
   val payload="AMEN-OFFLINE-V1|"+target+"|"+serial+"|permanent"
   val sig=Signature.getInstance("SHA256withRSA");sig.initSign(key);sig.update(payload.toByteArray(Charsets.UTF_8))
   val flags=Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
