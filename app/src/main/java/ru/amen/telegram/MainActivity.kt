@@ -698,6 +698,8 @@ class MainActivity:ComponentActivity(){
  val plan=PerformanceSettings.plan(applicationContext,s)
  Tile("Текущая конфигурация","Удержание "+plan.keepSeconds+" сек · GGUF: "+plan.threads+" потока, до "+plan.outputTokens+" токенов")
  Tile("Модель в памяти",if(LocalEngine.isResident())"Загружена" else "Не загружена")
+ Tile("Защита ресурсов","При нехватке памяти, сильном перегреве или уходе приложения в фон без активной службы модель выгружается после завершения текущего вычисления.")
+ Action("Освободить ОЗУ",!busy){work{LocalEngine.release();"Модель выгружена из памяти"}}
  Text("При энергосбережении или умеренном перегреве применяется экономичный профиль. При сильном перегреве или системном lowMemory генерация блокируется. Число потоков и лимит ответа относятся только к GGUF; MediaPipe управляет вычислениями самостоятельно.")
  Action("Измерить холодный и повторный запрос",!busy&&ModelPolicy.provider(s)=="Локальная модель"&&s.get("model_Локальная модель").isNotBlank()&&!running){
  val f=File(filesDir,"models/"+File(s.get("model_Локальная модель")).name)
@@ -1372,8 +1374,12 @@ class MainActivity:ComponentActivity(){
   installed.forEach{file->
    val active=ModelPolicy.provider(s)=="Локальная модель"&&s.get("model_Локальная модель")==file.name
    LinkTile(ModelCatalog.entries.firstOrNull{it.file==file.name}?.title?:file.name,formatMb(file.length())+if(active)" · Активна" else " · Нажми для выбора"){if(!busy)activateLocal(file)}
-   TextButton(onClick={deleteCandidate=file},enabled=!busy){Text("Удалить",fontSize=12.sp)}
+   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+    TextButton(onClick={work{ModelHealth.test(applicationContext,file.name)}},enabled=!busy&&!running&&ReplyModel.ready(applicationContext,file.name)){Text("Проверить локально",fontSize=12.sp)}
+    TextButton(onClick={deleteCandidate=file},enabled=!busy&&!running){Text("Удалить",fontSize=12.sp)}
+   }
   }
+  if(running)Tile("Тестирование моделей","Сначала останови фоновую службу, чтобы не прерывать рабочие ответы.")
   if(installed.isEmpty())Tile("Нет скачанных моделей","Открой каталог, скачай совместимую модель и назначь её боту или Web.")
   ReplyModelPicker("Модель обычного бота",s.get("bot_reply_model"),ReplyModel.botDefault(s)){s.putDurable("bot_reply_model",it);revision++}
   ReplyModelPicker("Модель Telegram Web",s.get("web_reply_model"),ReplyModel.webDefault(s)){s.putDurable("web_reply_model",it);revision++}
@@ -1490,11 +1496,14 @@ class MainActivity:ComponentActivity(){
    }
   }
  }
- deleteCandidate?.let{file->AlertDialog(onDismissRequest={deleteCandidate=null},title={Text("Удалить модель?")},text={Text(file.name)},confirmButton={TextButton(onClick={deleteCandidate=null;work{val removed=LocalEngine.delete(file);if(removed&&s.get("model_Локальная модель")==file.name)s.put("model_Локальная модель","");if(removed)"Модель удалена" else "Не удалось удалить модель"}}){Text("Удалить")}},dismissButton={TextButton(onClick={deleteCandidate=null}){Text("Отмена")}})}
+ deleteCandidate?.let{file->AlertDialog(onDismissRequest={deleteCandidate=null},title={Text("Удалить модель?")},text={Text(file.name)},confirmButton={TextButton(onClick={deleteCandidate=null;work{val removed=LocalEngine.delete(file);if(removed){listOf("model_Локальная модель","bot_reply_model","web_reply_model").forEach{key->if(s.get(key)==file.name)s.putDurable(key,"")}};if(removed)"Модель удалена" else "Не удалось удалить модель"}}){Text("Удалить")}},dismissButton={TextButton(onClick={deleteCandidate=null}){Text("Отмена")}})}
  var prompt by remember{mutableStateOf("")}
  OutlinedTextField(prompt,{prompt=it},label={Text("Тестовый запрос (свой текст)")},modifier=Modifier.fillMaxWidth(),minLines=3)
- Text("Локальная модель обрабатывает запрос на телефоне. Онлайн-запрос передаётся выбранному API. В Business доступен шаблон или локальный ИИ по команде собеседника.")
- Action("Проверить модель",!busy&&prompt.isNotBlank()){val query=prompt;work{Api.draft(this@MainActivity,s,query)}}
+ Text(if(showLocal)"Тест выполняется только на устройстве. Запрос не отправляется в Telegram или облачный API." else "Запрос передаётся выбранному провайдеру, если активен онлайн-ИИ.")
+ Action(if(showLocal)"Проверить локальную модель" else "Проверить выбранного провайдера",!busy&&prompt.isNotBlank()&&(!showLocal||!running&&ReplyModel.ready(applicationContext,s.get("model_Локальная модель")))){
+ val query=prompt;val local=showLocal;val name=s.get("model_Локальная модель")
+ work{if(local){check(ReplyModel.ready(applicationContext,name)){"Выбери установленную локальную модель"};LocalEngine.generate(applicationContext,File(filesDir,"models/"+name),query,false)}else Api.draft(this@MainActivity,s,query)}
+ }
  }
  }
  if(status.isNotBlank())Tile("Результат операции",status)

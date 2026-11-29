@@ -21,6 +21,17 @@ object LocalEngine {
  @Volatile private var resident=false
  fun isResident()=resident
  private val timer=Executors.newSingleThreadScheduledExecutor()
+ private val trimQueued=java.util.concurrent.atomic.AtomicBoolean(false)
+ private val releaseRequested=java.util.concurrent.atomic.AtomicBoolean(false)
+ fun requestRelease(){releaseRequested.set(true);queueTrim(null)}
+ fun requestTrim(context:Context){queueTrim(context.applicationContext)}
+ private fun queueTrim(context:Context?){
+  if(!trimQueued.compareAndSet(false,true))return
+  timer.execute{
+   try{synchronized(this){if(releaseRequested.getAndSet(false))release() else if(context!=null)trimIfNeeded(context)}}
+   finally{trimQueued.set(false);if(releaseRequested.get())queueTrim(null)}
+  }
+ }
  @Synchronized fun loaded():Boolean=engine!=null||ggufLoaded
  @Synchronized fun release(){cancelExpiry();closeEngine()}
  private fun cancelExpiry(){expiryGeneration++;expiry?.cancel(false);expiry=null}
@@ -32,16 +43,16 @@ object LocalEngine {
   expiry=timer.schedule({synchronized(this){if(generation==expiryGeneration){closeEngine();expiry=null}}},seconds.toLong(),TimeUnit.SECONDS)
  }
  private fun open(context:Context,file:File):LlmInference?{
-  require(file.isFile&&ModelFiles.supported(file.name)){"Сначала установи модель .task или .gguf"}
+  require(file.isFile&&file.length()>0&&ModelFiles.supported(file.name)){"Сначала установи неповреждённую модель .task или .gguf"}
   val pm=context.getSystemService(PowerManager::class.java)
-  if(Build.VERSION.SDK_INT>=29)check(pm.currentThermalStatus<PowerManager.THERMAL_STATUS_SEVERE){"Телефон перегрет; дай ему остыть"}
+  if(Build.VERSION.SDK_INT>=29&&pm.currentThermalStatus>=PowerManager.THERMAL_STATUS_SEVERE){closeEngine();error("Телефон перегрет; дай ему остыть")}
   val id=file.absolutePath+":"+file.length()+":"+file.lastModified()
   val am=context.getSystemService(ActivityManager::class.java)
   val info=ActivityManager.MemoryInfo();am.getMemoryInfo(info)
-  if(info.lowMemory){closeEngine();error("Недостаточно свободной ОЗУ")}
+  if(info.lowMemory){closeEngine();error("Недостаточно свободной ОЗУ. Закрой другие приложения или выбери меньшую модель.")}
   if(loaded()&&fingerprint==id)return engine
   closeEngine()
-  if(file.extension.equals("gguf",true)){ModelFiles.validate(file,file.name);GgufEngine.open(file);ggufLoaded=true;fingerprint=id;resident=true;return null}
+  if(file.extension.equals("gguf",true)){ModelFiles.validate(file,file.name);try{GgufEngine.open(file)}catch(e:Exception){runCatching{GgufEngine.close()};throw e};ggufLoaded=true;fingerprint=id;resident=true;return null}
   val cap=if(file.name.contains("ekv1280",true))1280 else 2048
   val options=LlmInference.LlmInferenceOptions.builder().setModelPath(file.absolutePath).setMaxTokens(cap).build()
   return LlmInference.createFromOptions(context.applicationContext,options).also{engine=it;fingerprint=id;resident=true}
@@ -65,7 +76,7 @@ object LocalEngine {
  @Synchronized fun trimIfNeeded(context:Context){
   val pm=context.getSystemService(PowerManager::class.java)
   val am=context.getSystemService(ActivityManager::class.java);val info=ActivityManager.MemoryInfo();am.getMemoryInfo(info)
-  if(info.lowMemory||pm.isPowerSaveMode||(Build.VERSION.SDK_INT>=29&&pm.currentThermalStatus>=PowerManager.THERMAL_STATUS_SEVERE))release()
+  if(info.lowMemory||pm.isPowerSaveMode||(Build.VERSION.SDK_INT>=29&&pm.currentThermalStatus>=PowerManager.THERMAL_STATUS_MODERATE))release()
  }
  @Synchronized fun delete(file:File):Boolean{release();return file.delete()}
 }
