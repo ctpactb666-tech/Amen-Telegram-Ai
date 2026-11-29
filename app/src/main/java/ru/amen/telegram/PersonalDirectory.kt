@@ -26,6 +26,11 @@ object PersonalDirectory{
  private val users=mutableMapOf<Long,PersonalPeer>()
  private val supergroups=mutableMapOf<Long,Boolean?>()
  private val chatSuper=mutableMapOf<Long,Long>()
+ private val chatBasic=mutableMapOf<Long,Long>()
+ private val basicMember=mutableMapOf<Long,Boolean>()
+ private val excludedSuper=mutableSetOf<Long>()
+ private val pendingChat=mutableSetOf<Long>()
+ private val candidates=mutableMapOf<Long,PersonalPeer>()
  private val senders=mutableMapOf<Long,Long>()
  private val contactIds=mutableSetOf<Long>()
  private val topicMap=mutableMapOf<Pair<Long,Long>,PersonalTopic>()
@@ -46,7 +51,7 @@ object PersonalDirectory{
   mutable.value=PersonalLists(owner,contactIds.mapNotNull{users[it]}.filter{it.id!=owner}.sortedBy{it.label.lowercase()},
    chats.values.filter{it.userId!=owner}.sortedBy{it.label.lowercase()},topicMap.values.sortedWith(compareBy({it.chat},{it.id})),note,mainDone,archiveDone)
  }
- @Synchronized fun reset(){owner=0;ownerNames=emptySet();chats.clear();users.clear();supergroups.clear();chatSuper.clear();senders.clear();contactIds.clear();topicMap.clear();cursors.clear();topicBusy.clear();topicDone.clear();loading.clear();pendingUsers.clear();userBusy=false;mainDone=false;archiveDone=false;note="";publish()}
+ @Synchronized fun reset(){owner=0;ownerNames=emptySet();chats.clear();users.clear();supergroups.clear();chatSuper.clear();chatBasic.clear();basicMember.clear();excludedSuper.clear();pendingChat.clear();candidates.clear();senders.clear();contactIds.clear();topicMap.clear();cursors.clear();topicBusy.clear();topicDone.clear();loading.clear();pendingUsers.clear();userBusy=false;mainDone=false;archiveDone=false;note="";publish()}
  @Synchronized fun bind(id:Long,names:Set<String> = emptySet()){if(id<=0)return;if(owner!=0L&&owner!=id)reset();owner=id;ownerNames=names;publish()}
  private fun req(type:String,tag:String)=JSONObject().put("@type",type).put("@extra","directory:"+tag)
  private fun load(list:String,send:(JSONObject)->Unit){
@@ -56,7 +61,9 @@ object PersonalDirectory{
  }
  @Synchronized fun refresh(send:(JSONObject)->Unit){
   if(owner==0L)return
-  mainDone=false;archiveDone=false;note="Запрашиваются контакты и чаты"
+  mainDone=false;archiveDone=false;note="Запрашиваются контакты, открытые и закрытые группы, архив"
+  chatSuper.values.toSet().forEach{sid->send(req("getSupergroup","super:"+sid).put("supergroup_id",sid))}
+  chatBasic.values.toSet().forEach{bid->send(req("getBasicGroup","basic:"+bid).put("basic_group_id",bid))}
   if(loading.add("contacts"))send(req("getContacts","contacts"))
   load("main",send);load("archive",send);publish()
  }
@@ -85,6 +92,7 @@ object PersonalDirectory{
  @Synchronized fun ownerIsSender(chat:Long,owner:Long)=senders[chat]?.let{it==0L||it==owner}==true
  private fun updateSender(id:Long,info:JSONObject?){senders[id]=if(info==null)0L else if(info.optString("@type")=="messageSenderUser")info.optLong("user_id",-1L) else -1L}
  private fun photoId(photo:JSONObject?)=photo?.optJSONObject("small")?.optInt("id")?.coerceAtLeast(0)?:0
+ private fun fetchChat(id:Long,send:(JSONObject)->Unit){if(id!=0L&&id !in candidates&&id !in chats&&pendingChat.add(id))send(req("getChat","chat:"+id).put("chat_id",id))}
  private fun addChat(c:JSONObject,send:(JSONObject)->Unit){
   val id=c.optLong("id");if(id==0L)return
  updateSender(id,c.optJSONObject("message_sender_id"))
@@ -93,31 +101,35 @@ object PersonalDirectory{
   val photo=photoId(c.optJSONObject("photo"))
   when(t.optString("@type")){
    "chatTypePrivate"->{val uid=t.optLong("user_id");if(uid>0)chats[id]=PersonalPeer(id,label,"private",false,userId=uid,photoId=photo)}
-   "chatTypeBasicGroup"->chats[id]=PersonalPeer(id,label,"group",false,photoId=photo)
+   "chatTypeBasicGroup"->{val bid=t.optLong("basic_group_id");if(bid<=0)return;chatBasic[id]=bid;val peer=PersonalPeer(id,label,"group",false,photoId=photo);candidates[id]=peer;if(basicMember[bid]==true)chats[id]=peer else if(!basicMember.containsKey(bid))send(req("getBasicGroup","basic:"+bid).put("basic_group_id",bid))}
    "chatTypeSupergroup"->{
     if(t.optBoolean("is_channel"))return
     val sid=t.optLong("supergroup_id");if(sid<=0)return
     chatSuper[id]=sid
+    val peer=PersonalPeer(id,label,"group",supergroups[sid],photoId=photo);candidates[id]=peer
     if(!supergroups.containsKey(sid)){supergroups[sid]=null;send(req("getSupergroup","super:"+sid).put("supergroup_id",sid))}
-    chats[id]=PersonalPeer(id,label,"group",supergroups[sid],photoId=photo)
+    if(sid !in excludedSuper&&supergroups[sid]!=null)chats[id]=peer else chats.remove(id)
    }
   }
  }
+ private fun member(status:JSONObject?):Boolean=when(status?.optString("@type")){"chatMemberStatusCreator"->status.optBoolean("is_member",true);"chatMemberStatusAdministrator","chatMemberStatusMember"->true;"chatMemberStatusRestricted"->status.optBoolean("is_member");else->false}
+ private fun addBasic(g:JSONObject){val bid=g.optLong("id");if(bid<=0)return;val allowed=g.optBoolean("is_active",true)&&member(g.optJSONObject("status"));basicMember[bid]=allowed;chatBasic.filterValues{it==bid}.keys.forEach{id->if(allowed)candidates[id]?.let{chats[id]=it} else chats.remove(id)}}
  private fun addSuper(g:JSONObject){
   val sid=g.optLong("id");if(sid<=0)return
-  val status=g.optJSONObject("status")?.optString("@type")
-  if(g.optBoolean("is_channel")||g.optBoolean("is_broadcast_group")||status in setOf("chatMemberStatusLeft","chatMemberStatusBanned")){
-   chatSuper.filterValues{it==sid}.keys.forEach{chats.remove(it)};supergroups[sid]=null;return
+  if(g.optBoolean("is_channel")||g.optBoolean("is_broadcast_group")||!member(g.optJSONObject("status"))){
+   excludedSuper.add(sid);chatSuper.filterValues{it==sid}.keys.forEach{chats.remove(it)};supergroups[sid]=null;return
   }
-  val forum=g.optBoolean("is_forum");supergroups[sid]=forum
-  chatSuper.filterValues{it==sid}.keys.forEach{id->chats[id]?.let{chats[id]=it.copy(forum=forum)}}
+  excludedSuper.remove(sid);val forum=g.optBoolean("is_forum");supergroups[sid]=forum
+  chatSuper.filterValues{it==sid}.keys.forEach{id->(candidates[id]?:chats[id])?.let{chats[id]=it.copy(forum=forum)}}
  }
  @Synchronized fun event(e:JSONObject,send:(JSONObject)->Unit){
   val type=e.optString("@type");val tag=e.optString("@extra")
-  if(!tag.startsWith("directory:")&&type !in setOf("updateNewChat","updateChatMessageSender","updateChatPhoto","updateChatTitle","updateSupergroup","updateUser","updateForumTopic"))return
+  if(!tag.startsWith("directory:")&&type !in setOf("updateNewChat","updateChatMessageSender","updateChatPhoto","updateChatTitle","updateSupergroup","updateBasicGroup","updateChatAddedToList","updateChatPosition","updateUser","updateForumTopic"))return
   // Only metadata is projected; message content and last_message are never stored.
   when(type){
    "updateNewChat"->e.optJSONObject("chat")?.let{addChat(it,send)}
+   "updateChatAddedToList","updateChatPosition"->fetchChat(e.optLong("chat_id"),send)
+   "updateBasicGroup"->e.optJSONObject("basic_group")?.let{addBasic(it)}
    "updateChatMessageSender"->updateSender(e.optLong("chat_id"),e.optJSONObject("message_sender_id"))
    "updateChatPhoto"->{val id=e.optLong("chat_id");chats[id]?.let{chats[id]=it.copy(photoId=photoId(e.optJSONObject("photo")))}}
    "updateChatTitle"->{val id=e.optLong("chat_id");chats[id]?.let{chats[id]=it.copy(label=e.optString("title"))}}
@@ -135,6 +147,8 @@ object PersonalDirectory{
     }else note="Не удалось получить контакты"}
     action.startsWith("contact:")->{userBusy=false;if(type=="user")addUser(e);nextUser(send)}
     action.startsWith("super:")&&type=="supergroup"->addSuper(e)
+    action.startsWith("basic:")&&type=="basicGroup"->addBasic(e)
+    action.startsWith("chat:")->{action.substringAfter(":").toLongOrNull()?.let{pendingChat.remove(it)};if(type=="chat")addChat(e,send)}
     action.startsWith("load:")->{
      val list=action.substringAfter(':');loading.remove(list)
      if(type=="ok"){note="Получена порция чатов";load(list,send)}
