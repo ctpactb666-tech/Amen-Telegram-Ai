@@ -61,7 +61,7 @@ class TelegramWebActivity:Activity(){
   window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
   s=Store(this);bookmarks=WebBookmarks(s);adapter=assets.open("amen_web_adapter.js").bufferedReader().use{it.readText().trim()}
   val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(Color.rgb(16,23,39))}
-  label=TextView(this).apply{setTextColor(Color.WHITE);setPadding(16,8,16,8);text="Telegram Web · шаг 1: войди. Шаг 2: открой чат. Шаг 3: проверь чат."}
+  label=TextView(this).apply{setTextColor(Color.WHITE);setPadding(16,8,16,8);text="Личный аккаунт · открой свою группу или топик, затем добавь в выбранные. Бот в группе не нужен."}
   ai=CheckBox(this).apply{setTextColor(Color.WHITE);text="Локальный ИИ: подтверждаю наличие разрешения Telegram и согласия участников на обработку их собственных вопросов"}
   modelLabel=TextView(this).apply{setTextColor(Color.rgb(160,211,244));setPadding(16,0,16,4)}
   connectionLabel=TextView(this).apply{setTextColor(Color.rgb(160,211,244));setPadding(16,4,16,4);text="Подключение: проверка…"}
@@ -69,12 +69,12 @@ class TelegramWebActivity:Activity(){
   retry=Button(this).apply{text="Перезагрузить Web"}
   inspect=Button(this).apply{text="Проверить чат"}
   capture=Button(this).apply{text="Скриншоты"}
-  val toolsRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;addView(inspect,LinearLayout.LayoutParams(0,-2,1f));addView(capture,LinearLayout.LayoutParams(0,-2,1f))}
+  val toolsRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;addView(inspect,LinearLayout.LayoutParams(0,-2,1f))}
   arm=Button(this).apply{text="Запустить автоответы"}
   stop=Button(this).apply{text="Стоп";isEnabled=false}
   rotate=Button(this).apply{text="Несколько чатов"}
   favorites=Button(this).apply{text="Выбранные (0)"}
-  pin=Button(this).apply{text="+ Чат / топик"}
+  pin=Button(this).apply{text="+ Выбрать чат / топик"}
   chatSettings=Button(this).apply{text="Настроить выбранные чаты"}
   savedButton=Button(this).apply{text="Сохранённые настройки"}
   val chatRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;addView(favorites,LinearLayout.LayoutParams(0,-2,1f));addView(pin,LinearLayout.LayoutParams(0,-2,1f))}
@@ -122,7 +122,7 @@ class TelegramWebActivity:Activity(){
   val top=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
   val back=Button(this).apply{text="Назад";setOnClickListener{finish()}}
   val more=Button(this).apply{text="Настройки ▾"}
-  top.addView(back,LinearLayout.LayoutParams(0,-2,1f));top.addView(more,LinearLayout.LayoutParams(0,-2,2f))
+  top.addView(back,LinearLayout.LayoutParams(0,-2,1f));top.addView(more,LinearLayout.LayoutParams(0,-2,1.5f));top.addView(capture,LinearLayout.LayoutParams(0,-2,1.5f))
   details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;visibility=android.view.View.GONE}
   val modelRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;addView(modelLabel,LinearLayout.LayoutParams(0,-2,1f));addView(modelButton)}
   details.addView(modelRow);details.addView(ai);details.addView(toolsRow);details.addView(chatRow);details.addView(chatSettings);details.addView(savedButton);details.addView(rotate);details.addView(retry)
@@ -180,7 +180,7 @@ class TelegramWebActivity:Activity(){
    try{
     delay(350)
     val found=withTimeoutOrNull(3000){destination()}
-    if(found==null){label.text="Открой доступный чат или топик в Telegram Web";return@launch}
+    if(found==null){label.text=diagnosis();return@launch}
     if(found.target !in selectedChats&&selectedChats.size>=50){label.text="Список содержит 50 закладок. Удали ненужные.";return@launch}
     selectedChats[found.target]=found.title
     val saved=pendingBookmark;pendingBookmark=null
@@ -289,6 +289,16 @@ class TelegramWebActivity:Activity(){
    Destination(target,t.getString("title"))
   }.getOrNull()
  }
+ private suspend fun diagnosis():String{
+  val result=withTimeoutOrNull(2000){eval("("+adapter+").diagnose()")}.orEmpty()
+  return when(runCatching{JSONTokener(result).nextValue() as? String}.getOrNull()){
+   "no-composer"->"Нет поля отправки. Открой именно тему форума, не список тем; проверь право писать."
+   "ambiguous"->"Открыто несколько редакторов. Закрой лишнюю панель и открой один чат."
+   "unconfirmed"->"Заголовок, группа и поле отправки ещё не совпали. Подожди загрузки, открой тему повторно."
+   "inactive"->"Окно Telegram Web не активно. Вернись в чат и повтори проверку."
+   else->"Не удалось подтвердить группу или топик. Проверь, что открыт чат твоего аккаунта."
+  }
+ }
  private fun monitorConnection(){
   statusJob?.cancel()
   statusJob=scope.launch{
@@ -320,10 +330,10 @@ class TelegramWebActivity:Activity(){
   if((window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE)==0){
    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);capture.text="Скриншоты";return
   }
-  AlertDialog.Builder(this).setTitle("Разрешить снимки окна Amen?")
+  AlertDialog.Builder(this).setTitle("Включить скриншоты окна Amen?")
    .setMessage("Временно отключает защиту окна Amen, но не ограничения Telegram. Не снимай коды входа или чужие защищённые данные. При выходе защита включится снова.")
    .setNegativeButton("Отмена",null).setPositiveButton("Разрешить"){_,_->
-    if(active){window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE);capture.text="Защитить экран"}
+    if(active){window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE);capture.text="Защитить экран";label.text="Скриншоты окна Amen разрешены до выхода из окна. Ограничения Telegram сохраняются."}
    }.show()
  }
  private fun inspectChat(){
@@ -334,7 +344,7 @@ class TelegramWebActivity:Activity(){
     delay(350)
     val found=withTimeoutOrNull(3000){destination()}
     if(found!=null){s.put("web_verified_at",System.currentTimeMillis().toString());s.put("web_last_check","verified")}else s.put("web_last_check","unconfirmed")
-    label.text=if(found==null)"Вход или чат не подтверждён. Войди в Telegram и открой группу или топик." else "Telegram Web: чат подтверждён · "+found.title+" · "+(if(found.target.topic.isBlank())"чат" else "топик "+found.target.topic)+" · готов к запуску"
+    label.text=if(found==null)diagnosis() else "Telegram Web: чат подтверждён · "+found.title+" · "+(if(found.target.topic.isBlank())"чат" else "топик "+found.target.topic)+" · готов к запуску"
    }finally{if(active){inspectJob=null;updateControls()}}
   }
  }
@@ -397,7 +407,7 @@ class TelegramWebActivity:Activity(){
   job=scope.launch{
    try{
     delay(350)
-    var first=withTimeoutOrNull(3000){snapshot()}?:error("Не удалось однозначно определить чат/топик. Открой его в Telegram Web.")
+    var first=withTimeoutOrNull(3000){snapshot()}?:error(diagnosis())
     if(rotation.isNotEmpty()&&rotation.none{it.target==first.target&&it.title==first.title})error("Открой один из выбранных чатов и повтори запуск")
     visibleTarget=first.target
     if(useAi&&(if(rotation.isEmpty())!localReady(first.target) else rotation.any{!localReady(it.target)}))error("Назначь совместимую модель каждому выбранному чату")

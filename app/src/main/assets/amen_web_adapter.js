@@ -1,27 +1,61 @@
 (function(){
 'use strict';
-const visible=e=>!!e&&e.isConnected&&e.getClientRects().length>0&&getComputedStyle(e).visibility==='visible';
+const visible=e=>{
+ if(!e||!e.isConnected||!e.getClientRects().length||getComputedStyle(e).visibility!=='visible')return false;
+ if(typeof e.getBoundingClientRect!=='function'||typeof innerWidth!=='number')return true;
+ const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&r.right>0&&r.bottom>0&&r.left<innerWidth&&r.top<innerHeight;
+};
 const one=(r,s)=>{const a=Array.from(r.querySelectorAll(s)).filter(visible);return a.length===1?a[0]:null};
 const numeric=s=>/^-?[1-9][0-9]{0,18}$/.test(s||'');
 const positive=s=>/^[1-9][0-9]{0,18}$/.test(s||'');
-function destination(){
- if(location.origin!=='https://web.telegram.org'||!location.pathname.startsWith('/k/')||!document.hasFocus()||document.visibilityState!=='visible')return null;
- const input=one(document,'.chat .input-message-input[contenteditable="true"][data-peer-id]');
- if(!input)return null;
- const chat=input.closest('.chat');
- if(!chat)return null;
- const head=one(chat,'.chat-info .person-avatar[data-peer-id]');
- if(!head||!numeric(head.dataset.peerId)||head.dataset.peerId!==input.dataset.peerId)return null;
- const topic=head.dataset.threadId||'';
- if(topic&&!positive(topic))return null;
- const route=location.hash;
- if(!route||route.length>256)return null;
- const title=one(chat,'.chat-info .peer-title');
- if(!title||!title.textContent.trim())return null;
- const target={peer:head.dataset.peerId,topic,route,title:title.textContent.trim().slice(0,120)};
- return {input,chat,target};
+// Web K uses numeric peer routes and server message IDs in thread=.
+// Its DOM may use channel-local message IDs offset by 2^32.
+function topicRoute(raw){
+ if(!raw)return '';
+ if(!positive(raw))return null;
+ const id=Number(raw),offset=4294967296;
+ if(!Number.isSafeInteger(id)||id>=2*offset)return null;
+ const server=id>=offset?id-offset:id;
+ return server>0?String(server):null;
 }
+function resolveDestination(){
+ if(location.origin!=='https://web.telegram.org'||!location.pathname.startsWith('/k/')||!document.hasFocus()||document.visibilityState!=='visible')return {reason:'inactive'};
+ const inputs=Array.from(document.querySelectorAll('.chat .input-message-input[contenteditable="true"][data-peer-id]')).filter(visible);
+ if(!inputs.length)return {reason:'no-composer'};
+ const candidates=[];
+ for(const input of inputs){
+  const chat=input.closest('.chat');
+  if(!chat||!numeric(input.dataset.peerId))continue;
+  if(chat.dataset?.type&&chat.dataset.type!=='chat')continue;
+  const head=one(chat,'.chat-info .person-avatar[data-peer-id]');
+  if(!head||!numeric(head.dataset.peerId)||head.dataset.peerId!==input.dataset.peerId)continue;
+  const rawTopic=head.dataset.threadId||'',topic=topicRoute(rawTopic);
+  if(topic===null)continue;
+  const title=one(chat,'.chat-info .peer-title')||one(chat,'.chat-info .user-title');
+  if(!title||!title.textContent.trim())continue;
+  const route='#'+head.dataset.peerId+(topic?'?thread='+topic:'');
+  // When the actual address explicitly declares the same peer and a thread, do not
+  // mistake a forum overview or a transitioning composer for that topic.
+  const hashMatch=location.hash.match(/^#(-?[1-9][0-9]{0,18})\?(.+)$/);
+  if(hashMatch&&hashMatch[1]===head.dataset.peerId){
+   const thread=hashMatch[2].split('&').find(x=>x.startsWith('thread='));
+   if(thread&&thread.slice(7)!==topic)continue;
+  }
+  candidates.push({input,chat,target:{peer:head.dataset.peerId,topic,route,title:title.textContent.trim().slice(0,120)}});
+ }
+ if(candidates.length!==1)return {reason:candidates.length?'ambiguous':'unconfirmed'};
+ return {destination:candidates[0]};
+}
+function destination(){return resolveDestination().destination||null;}
 function inspect(){const d=destination();return d?d.target:null;}
+function diagnose(){return resolveDestination().reason||'ready';}
+function personalSender(chat){
+ const controls=Array.from(chat.querySelectorAll('.new-message-send-as-container')).filter(visible);
+ if(!controls.length)return true;
+ if(controls.length!==1)return false;
+ const avatars=Array.from(controls[0].querySelectorAll('.new-message-send-as-avatar[data-peer-id]')).filter(visible);
+ return avatars.length===1&&positive(avatars[0].dataset.peerId);
+}
 function current(){
  const d=destination();if(!d)return null;
  const {input,chat,target}=d;
@@ -57,6 +91,7 @@ function snapshot(expected,after,armedAt,allowAi){
 function send(expected,answer){
  const c=current();
  if(!c||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title||c.mid!==expected.mid||command(c,true)!==expected.command)return 'target-changed';
+ if(!personalSender(c.chat))return 'sender-not-personal';
  if(c.input.textContent.trim()||c.input.querySelector('img,video,svg,[data-document-id]'))return 'draft-exists';
  if(c.chat.querySelector('.btn-send.has-ai-send-style,.btn-send.edit,.btn-send.forward,.btn-send.schedule,.btn-send.is-applying-ai-send-style'))return 'unsafe-composer';
  if(Array.from(document.querySelectorAll('.popup,.modal,.btn-send-stars-badge')).some(visible))return 'confirmation-required';
@@ -64,7 +99,7 @@ function send(expected,answer){
  if(!document.execCommand('insertText',false,answer))return 'draft-not-inserted';
  const normalize=s=>s.replace(/\r\n/g,'\n').replace(/\u00a0/g,' ').trim();
  const again=current();
- if(!again||again.input!==c.input||again.target.peer!==expected.peer||again.target.topic!==expected.topic||again.target.route!==expected.route||again.target.title!==expected.title||again.mid!==expected.mid||command(again,true)!==expected.command)return 'draft-only';
+ if(!again||!personalSender(again.chat)||again.input!==c.input||again.target.peer!==expected.peer||again.target.topic!==expected.topic||again.target.route!==expected.route||again.target.title!==expected.title||again.mid!==expected.mid||command(again,true)!==expected.command)return 'draft-only';
  if(normalize(c.input.innerText||c.input.textContent||'')!==normalize(answer))return 'draft-only';
  const button=one(c.chat,'.btn-send.send:not(.has-ai-send-style)');
  if(!button||button.disabled||button.getAttribute('aria-disabled')==='true'||Array.from(document.querySelectorAll('.popup,.modal,.btn-send-stars-badge')).some(visible))return 'draft-only';
@@ -80,5 +115,5 @@ function navigate(expected,nextRoute){
  location.hash=nextRoute;
  return 'navigation-requested';
 }
-return {snapshot,send,inspect,navigate};
+return {snapshot,send,inspect,navigate,diagnose};
 })()

@@ -13,8 +13,10 @@ function smoke(source, log) {
   const body=Object.assign(el(),{cloneNode:()=>{state.bodyReads++;return {textContent:state.message,querySelectorAll:()=>[]}}});
   state.message="/amen_ai_agree_local test";
   const bubble=Object.assign(el({mid:"12",peerId:"-123",timestamp:String(stamp)}),{classList:{contains:x=>x==="is-in"&&!state.outgoing},matches:()=>!!state.forwarded,querySelectorAll:s=>s===".bubble-content > .message"?[body]:[]});
+  const senderAvatar=el({peerId:"-456"});
+  const sender=Object.assign(el(),{querySelectorAll:()=>[senderAvatar]});
   const chat=Object.assign(el(),{
-   querySelectorAll:s=>s===".chat-info .person-avatar[data-peer-id]"?[head]:s===".chat-info .peer-title"?[title]:s.startsWith(".bubble[")?[bubble]:s.startsWith(".btn-send.send")?[button]:[],
+   querySelectorAll:s=>s===".new-message-send-as-container"&&state.otherSender?[sender]:s===".chat-info .person-avatar[data-peer-id]"?[head]:s===".chat-info .peer-title"&&!state.fallbackTitle?[title]:s===".chat-info .user-title"&&state.fallbackTitle?[title]:s.startsWith(".bubble[")?[bubble]:s.startsWith(".btn-send.send")?[button]:[],
    querySelector:s=>state.unsafe&&s.startsWith(".btn-send")?button:null
   });
   const doc={hasFocus:()=>state.focus,get visibilityState(){return state.visible?"visible":"hidden"},querySelectorAll:s=>s.startsWith(".chat .input")?[input]:s.startsWith(".popup")&&state.modal?[el()]:[],execCommand:(_a,_b,value)=>{input.innerText=value;input.textContent=value;return true}};
@@ -22,6 +24,11 @@ function smoke(source, log) {
   return {api,state,loc,input,head,title,bubble};
  }
  const f=fixture(), expected=f.api.inspect();
+ assert(expected.route==="#-123?thread=5","canonical private topic route");
+ f.loc.hash="";assert(f.api.inspect().route===expected.route,"private group without URL hash");f.loc.hash="#-123_5";
+ f.head.dataset.threadId="4294967301";assert(f.api.inspect().topic==="5","Web K internal channel topic ID normalized");f.head.dataset.threadId="5";
+ f.loc.hash="#-123?thread=6";assert(f.api.inspect()===null,"explicit conflicting topic route rejected");f.loc.hash="#-123_5";
+ f.input.dataset.peerId="-456";assert(f.api.diagnose()==="unconfirmed","mismatched composer diagnosed");f.input.dataset.peerId="-123";
  assert(expected.peer==="-123"&&expected.topic==="5","exact chat and topic");
  assert(f.state.bodyReads===0,"inspect reads no message text");
  assert(f.api.snapshot(null,"0",armedAt,true).command==="","initial snapshot reads no historical command");
@@ -37,7 +44,9 @@ function smoke(source, log) {
  f.state.focus=false;assert(f.api.inspect()===null,"no inspection without focus");f.state.focus=true;
  f.state.visible=false;assert(f.api.inspect()===null,"hidden document excluded");f.state.visible=true;
  f.loc.origin="https://example.com";assert(f.api.inspect()===null,"untrusted origin excluded");f.loc.origin="https://web.telegram.org";
+ f.state.fallbackTitle=true;assert(f.api.inspect().title==="Test chat","alternate Web K header");f.state.fallbackTitle=false;
  const command={...expected,mid:"12",command:"/amen_ai"};
+ f.state.otherSender=true;assert(f.api.send(command,"Amen AI: reply")==="sender-not-personal"&&f.state.clicks===0,"channel or anonymous sender blocked");f.state.otherSender=false;
  f.input.textContent="my draft";assert(f.api.send(command,"Amen AI: reply")==="draft-exists"&&f.state.clicks===0,"protect existing draft");f.input.textContent="";
  f.state.modal=true;assert(f.api.send(command,"Amen AI: reply")==="confirmation-required"&&f.state.clicks===0,"confirmation never clicked");f.state.modal=false;
  f.head.dataset.threadId="6";assert(f.api.send(command,"Amen AI: reply")==="target-changed"&&f.state.clicks===0,"wrong topic never sent");f.head.dataset.threadId="5";

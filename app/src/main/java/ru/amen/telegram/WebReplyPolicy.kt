@@ -10,6 +10,7 @@ object WebReplyPolicy {
  const val MAX_RESPONSE_AGE_MS=120000L
  const val MAX_ROTATION_CHATS=3
  fun sendFailure(state:String?)=when(state){
+  "sender-not-personal"->"Telegram выбран другой отправитель или анонимный режим. Выбери свой личный аккаунт в поле ввода."
   "target-changed"->"Чат, топик или последнее сообщение изменились. Ответ не отправлен."
   "draft-exists"->"В поле ввода уже есть черновик. Сохрани или отправь его самостоятельно."
   "unsafe-composer"->"Открыт режим редактирования, пересылки или отложенной отправки. Закрой его."
