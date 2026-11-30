@@ -276,7 +276,7 @@ class MainActivity:ComponentActivity(){
   BotConnection.clear(s)
   val me=Api.telegram(token,"getMe").getJSONObject("result")
   val webhook=Api.telegram(token,"getWebhookInfo").getJSONObject("result").optString("url")
-  val report="Бот @"+me.optString("username")+" · вступление в группы: "+(if(me.optBoolean("can_join_groups"))"да" else "нет")+" · Business: "+(if(me.optBoolean("can_connect_to_business"))"да" else "нет")+(if(webhook.isNotBlank())" · активен webhook" else " · webhook отсутствует")
+  val report="Бот @"+me.optString("username")+" · вступление в группы: "+(if(me.optBoolean("can_join_groups"))"да" else "нет")+" · приватность групп: "+(if(me.optBoolean("can_read_all_group_messages"))"выключена" else "включена (команды боту доступны)")+" · Business: "+(if(me.optBoolean("can_connect_to_business"))"да" else "нет")+(if(webhook.isNotBlank())" · активен webhook" else " · webhook отсутствует")
  BotConnection.record(s,token,webhook.isNotBlank())
  withContext(Dispatchers.Main){botCheck=report}
  if(webhook.isNotBlank())"Токен действителен, но активен webhook другого сервиса." else "Токен действителен. Права конкретного чата проверяются отдельно."
@@ -507,15 +507,18 @@ class MainActivity:ComponentActivity(){
   "Выбери открытую или закрытую группу. Отправь в группе /amen_ai@"+username+" при активном поиске чатов."
  }}
  if(!running)LinkTile("Запустить обнаружение групп","Без автоматических ответов"){nav("Telegram Business")}
+ Action("Скопировать команду обнаружения",!busy){work{val username=Api.telegram(token,"getMe").getJSONObject("result").getString("username");require(username.matches(Regex("[A-Za-z0-9_]+")));withContext(Dispatchers.Main){copyRootText("Команда обнаружения","/amen_connect@"+username)};"Команда скопирована. Вставь её в нужный топик при работающем поиске чатов."}}
  Text("Закрытая группа не обязана иметь @username. Добавь в неё бота и отправь команду /amen_ai@имя_бота, пока поиск чатов активен. Можно также указать числовой ID.",fontSize=12.sp,color=AmenMuted,lineHeight=16.sp)
  if(running&&SenderPolicy.mode(s)==SenderMode.BOT)Tile("Получение групп",AssistantService.botStatus)
  Text("В этом разделе сообщения отправляются от имени обычного бота после его запуска. Личный аккаунт настраивается отдельно.")
  val groups=entries.filter{it.group&&it.topic==0L&&visible(it)&&(it.label.contains(query,true)||it.id.toString().contains(query))}
  if(groups.isEmpty())Tile("Пока нет групп","Добавь бота, запусти обнаружение и отправь в группе команду боту.")
  var chatLookup by rememberSaveable{mutableStateOf("")}
- OutlinedTextField(chatLookup,{chatLookup=it},label={Text("ID закрытой группы или @username")},modifier=Modifier.fillMaxWidth(),singleLine=true)
- Action("Найти группу вручную",!busy&&chatLookup.trim().matches(Regex("(-[0-9]+|@[A-Za-z0-9_]+)"))){
-  val query=chatLookup.trim()
+ Text("Закрытые группы: скопируй ссылку на сообщение в нужном топике, если Telegram разрешает копирование. Вставь её сюда. Повторное вступление не требуется.",color=AmenMuted,fontSize=12.sp)
+ OutlinedTextField(chatLookup,{chatLookup=it.take(512)},label={Text("ID, @username или ссылка на сообщение")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+ Action("Проверить и добавить группу / топик",!busy&&BotGroupLink.parse(chatLookup)!=null){
+  val target=BotGroupLink.parse(chatLookup)?:return@Action
+  val query=target.chat
   work{
    val me=Api.telegram(token,"getMe").getJSONObject("result")
    val chat=Api.telegram(token,"getChat",JSONObject().put("chat_id",query.toLongOrNull()?:query)).getJSONObject("result")
@@ -523,9 +526,14 @@ class MainActivity:ComponentActivity(){
    val id=chat.getLong("id")
    val member=Api.telegram(token,"getChatMember",JSONObject().put("chat_id",id).put("user_id",me.getLong("id"))).getJSONObject("result")
    val memberStatus=member.optString("status")
-   require(memberStatus in listOf("creator","administrator","member")||(memberStatus=="restricted"&&member.optBoolean("is_member"))){"Бот не состоит в этой группе"}
-   directory.remember(KnownChat(id,chat.optString("title",id.toString()),true,chat.optBoolean("is_forum")))
-   "Группа добавлена в список. Разрешения не изменены."
+   require(BotGroupLink.member(memberStatus,member.optBoolean("is_member"))){"Бот не состоит в этой группе. Добавь его через участников группы."}
+   val group=KnownChat(id,chat.optString("title",id.toString()),true,chat.optBoolean("is_forum"))
+   directory.remember(group)
+   val topic=target.topic
+   if(group.forum&&topic!=null&&directory.all().none{it.id==id&&it.topic==topic})directory.remember(group.copy(topic=topic,topicLabel="Топик #"+topic+" (по ссылке)"))
+   withContext(Dispatchers.Main){expandedBot=id;permissionFilter=0;chatLookup="";revision++}
+   val access=if(memberStatus=="restricted"&&!member.optBoolean("can_send_messages"))" · бот ограничен в отправке" else " · членство подтверждено"
+   group.label+access+if(group.forum&&topic!=null)" · топик #"+topic+" добавлен по ссылке; отправь команду обнаружения для проверки. Разрешения не изменены." else " · группа добавлена. Для форума открой нужный топик и отправь команду обнаружения."
   }
  }
  groups.take(botLimit).forEach{g->
@@ -538,7 +546,7 @@ class MainActivity:ComponentActivity(){
  }
  if(expandedBot==g.id){
   Text("Разреши группу и нужные темы. Ответы только внутри отмеченных тем.",fontSize=12.sp,color=AmenMuted)
-  if(topics.isEmpty())Tile("Нет обнаруженных топиков","При активном поиске отправь команду боту из каждого нужного топика. Telegram Bot API не предоставляет полный список.")
+  if(topics.isEmpty())Tile("Нет обнаруженных топиков","При активном поиске отправь /amen_connect@имя_бота из каждого нужного топика или вставь ссылку на сообщение. Bot API не предоставляет полный список.")
   topics.forEach{t->
    if(t.topicClosed)Tile(directory.topicAlias(t),"Топик закрыт или скрыт")
    else {

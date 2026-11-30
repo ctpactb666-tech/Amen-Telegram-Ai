@@ -193,14 +193,19 @@ class AssistantService:Service(){
  val migratedTo=m.optLong("migrate_to_chat_id");val migratedFrom=m.optLong("migrate_from_chat_id")
  if(migratedTo!=0L){directory.removeGroup(id);return}
  if(migratedFrom!=0L)directory.removeGroup(migratedFrom)
- val topic=if(!forum)0L else if(m.has("message_thread_id"))m.optLong("message_thread_id").takeIf{it>0}?:return else if(!m.optBoolean("is_topic_message"))1L else return
  val entry=KnownChat(id,chat.optString("title",id.toString()),true,forum)
  directory.remember(entry)
+ val topic=BotGroupLink.topic(forum,if(m.has("message_thread_id"))m.optLong("message_thread_id") else null,m.optBoolean("is_topic_message"))?:return
  if(forum){
  val name=m.optJSONObject("forum_topic_created")?.optString("name")?:m.optJSONObject("forum_topic_edited")?.optString("name")?:m.optJSONObject("reply_to_message")?.takeIf{it.optLong("message_id")==topic}?.optJSONObject("forum_topic_created")?.optString("name")?:if(topic==1L)"Общий" else ""
  val closed=when{m.has("forum_topic_closed")||m.has("general_forum_topic_hidden")->true;m.has("forum_topic_reopened")||m.has("general_forum_topic_unhidden")||m.has("forum_topic_created")->false;else->null}
  directory.remember(entry.copy(topic=topic,topicLabel=name),closed)
  if(closed==true){directory.set(entry.copy(topic=topic),false);return}
+ }
+ val discovery=m.optString("text").trim().substringBefore(" ")
+ if(discovery.equals("/amen_connect@"+botUsername,true)&&botUsername.isNotBlank()){
+  s.log("Обнаружение: группа "+id+(if(forum)" · топик "+topic else "")+" · событие получено; разрешения не изменены")
+  return
  }
  val from=m.optJSONObject("from")?:return
  if(from.optBoolean("is_bot")||m.has("sender_chat")||m.has("via_bot"))return
