@@ -199,11 +199,37 @@ function verified(expected,test){
 }
 function composerGuard(c){
  if(!personalSender(c.chat))return 'sender-not-personal';
+ if(c.chat.classList?.contains('is-helper-active'))return 'unsafe-composer';
  if(c.chat.querySelector('.btn-send.has-ai-send-style,.btn-send.edit,.btn-send.forward,.btn-send.schedule,.btn-send.is-applying-ai-send-style'))return 'unsafe-composer';
  if(Array.from(document.querySelectorAll('.popup,.modal,.btn-send-stars-badge')).some(visible))return 'confirmation-required';
  return '';
 }
 const normalize=s=>s.replace(/\r\n/g,'\n').replace(/\u00a0/g,' ').trim();
+function activateSend(button){
+ // Telegram Web K attachClickEvent selects mousedown on touch-capable clients,
+ // click on desktop. Never fire both events for a single message.
+ const touch=typeof window!=='undefined'&&('ontouchstart' in window||(window.DocumentTouch&&document instanceof window.DocumentTouch));
+ if(touch){
+  const r=button.getBoundingClientRect();
+  button.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true,view:window,button:0,buttons:1,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));
+ }else button.click();
+}
+function confirmSent(expected,answer,notice=false){
+ const c=current();
+ if(!c||!expected||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title)return 'changed';
+ if(!expected.mid||!/^\d+$/.test(expected.mid))return 'unconfirmed';
+ if(notice)answer=GROUP_NOTICE;
+ const later=b=>b.dataset.mid.length>expected.mid.length||(b.dataset.mid.length===expected.mid.length&&b.dataset.mid>expected.mid);
+ const bubbles=Array.from(c.chat.querySelectorAll('.bubble[role="article"][data-mid][data-peer-id][data-timestamp]')).filter(b=>visible(b)&&b.dataset.peerId===c.target.peer&&positive(b.dataset.mid)&&later(b)&&b.classList.contains('is-out')&&!b.matches('.is-error,.forwarded,.service'));
+ for(const b of bubbles){
+  const body=one(b,'.bubble-content > .message');
+  if(!body)continue;
+  const copy=body.cloneNode(true);
+  copy.querySelectorAll('.time,.clearfix,reactions-element,.message-time,.spoiler-overlay,.reply,.quote-text').forEach(e=>e.remove());
+  if(normalize(copy.textContent||'')===normalize(answer))return 'observed';
+ }
+ return 'pending';
+}
 function prepareNotice(expected){
  const c=destination();
  if(!c||!expected||!expected.peer.startsWith('-')||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title)return 'target-changed';
@@ -218,7 +244,7 @@ function commitNotice(expected){
  if(composerGuard(c)||c.input.querySelector('img,video,svg,[data-document-id]')||normalize(c.input.innerText||c.input.textContent||'')!==GROUP_NOTICE)return 'draft-only';
  const button=one(c.chat,'.btn-send.send:not(.has-ai-send-style)');
  if(!button||button.disabled||button.getAttribute('aria-disabled')==='true')return 'send-not-ready';
- button.click();return 'submitted';
+ activateSend(button);return 'submitted';
 }
 function prepare(expected,answer,test=false){
  const c=verified(expected,test);
@@ -239,7 +265,7 @@ function commit(expected,answer,test=false){
  if(normalize(c.input.innerText||c.input.textContent||'')!==normalize(answer))return 'draft-only';
  const button=one(c.chat,'.btn-send.send:not(.has-ai-send-style)');
  if(!button||button.disabled||button.getAttribute('aria-disabled')==='true')return 'send-not-ready';
- button.click();return 'submitted';
+ activateSend(button);return 'submitted';
 }
 // Synchronous wrapper for existing smoke tests. Android uses the two stages.
 function send(expected,answer){const state=prepare(expected,answer);return state==='prepared'?commit(expected,answer):state;}
@@ -253,5 +279,5 @@ function navigate(expected,nextRoute){
  location.hash=nextRoute;
  return 'navigation-requested';
 }
-return {snapshot,send,prepare,commit,inspect,navigate,diagnose,voiceRead,openSavedRoute,prepareNotice,commitNotice};
+return {snapshot,send,prepare,commit,inspect,navigate,diagnose,voiceRead,openSavedRoute,prepareNotice,commitNotice,confirmSent};
 })()

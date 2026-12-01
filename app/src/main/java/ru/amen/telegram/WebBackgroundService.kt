@@ -150,7 +150,7 @@ class WebBackgroundService:Service(){
       val answer=if(groupDialogue.isControl(cmd))groupDialogue.control(row.target,cmd)?:continue else when(cmd){
        "@private-invite"->"🤖 Иван Амен AI · Автоответчик. Привет! Я автоматический помощник. Если разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения и отвечать без записи переписки в Amen, напиши «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ»."
        LocalReplyProtocol.HELP->WebReplyPolicy.NOTICE
-       "/amen_ai_chat"->{consent.add(row.target);contextual.remove(row.target);dialogue.forget(row.target);"Можно писать обычным текстом без памяти. Для короткой памяти беседы: /amen_ai — условия. Отзыв: /amen_revoke."}
+       "/amen_ai_chat"->{consent.add(row.target);contextual.remove(row.target);dialogue.forget(row.target);"Спасибо! Теперь можешь писать обычным текстом. Для отказа напиши «Отключить ответы ИИ»."}
         "/amen_ai_dialog"->{consent.add(row.target);contextual.add(row.target);dialogue.forget(row.target);"Диалог с памятью в ОЗУ до 5 минут включён. Отзыв: /amen_revoke."}
        "/amen_ai_voice"->{if(s.flag("web_voice_premium",true)){voiceConsent[row.target]=System.currentTimeMillis()+120000L;"Отправь одно голосовое в течение двух минут для расшифровки Telegram."}else "Расшифровка отключена."}
        "/amen_revoke"->"Согласие отозвано."
@@ -177,8 +177,8 @@ class WebBackgroundService:Service(){
       if(result!="submitted")error(WebReplyPolicy.sendFailure(result))
       if(cmd=="@private-invite")groupDialogue.markSubmitted(row.target)
       if(row.target in contextual)rememberedQuestion?.let{dialogue.record(row.target,it,answer,System.currentTimeMillis())}
-      lastSend=System.currentTimeMillis();s.log("Web фон: команда отправки выполнена; доставка не подтверждена")
-      publish("Команда отправки выполнена · "+row.title,true)
+      lastSend=System.currentTimeMillis();s.log("Web фон: исходящее сообщение обнаружено в чате")
+      publish("Ответ появился в чате · "+row.title,true)
      }
     }
     current=next
@@ -289,16 +289,30 @@ class WebBackgroundService:Service(){
   }
   throw RetryConnection(detail)
  }
- private suspend fun sendGroupNotice(next:Snap,row:WebBookmark):String?{
-  val args=next.expected().toString()
-  val p=call("prepareNotice",args);if(p!="prepared")return p
-  repeat(12){delay(250);currentCoroutineContext().ensureActive();if(!allowed(row)||!ActivityGate.allowed(s)||!s.flag("web_auto_invite",true)||!s.flag("web_group_dialog",false))return "draft-only";val result=call("commitNotice",args);if(result!="send-not-ready")return result}
-  return "send-not-ready"
- }
- private suspend fun send(next:Snap,text:String,row:WebBookmark):String?{
-  val args=next.expected().toString()+","+JSONObject.quote(text)+",false"
-  val p=call("prepare",args);if(p!="prepared")return p
-  repeat(12){delay(250);currentCoroutineContext().ensureActive();if(!allowed(row)||!ActivityGate.allowed(s))return "draft-only";val result=call("commit",args);if(result!="send-not-ready")return result}
+ private suspend fun sendGroupNotice(next:Snap,row:WebBookmark):String?=sendChecked(next,"",row,true)
+ private suspend fun send(next:Snap,text:String,row:WebBookmark):String?=sendChecked(next,text,row,false)
+ private suspend fun sendChecked(next:Snap,text:String,row:WebBookmark,notice:Boolean):String?{
+  val expected=next.expected().toString()
+  val args=if(notice)expected else expected+","+JSONObject.quote(text)+",false"
+  val prepared=call(if(notice)"prepareNotice" else "prepare",args)
+  if(prepared!="prepared")return prepared
+  repeat(24){
+   delay(250);currentCoroutineContext().ensureActive()
+   if(!allowed(row)||!ActivityGate.allowed(s)||notice&&(!s.flag("web_auto_invite",true)||!s.flag("web_group_dialog",false)))return "draft-only"
+   val result=call(if(notice)"commitNotice" else "commit",args)
+   if(result=="submitted"){
+    repeat(20){
+     delay(350);currentCoroutineContext().ensureActive()
+     if(!allowed(row)||!ActivityGate.allowed(s))return "unconfirmed-send"
+     when(call("confirmSent",expected+","+JSONObject.quote(text)+","+notice)){
+      "observed"->return "submitted"
+      "changed"->return "unconfirmed-send"
+     }
+    }
+    return "unconfirmed-send"
+   }
+   if(result!="send-not-ready")return result
+  }
   return "send-not-ready"
  }
  private suspend fun transcribe(next:Snap,row:WebBookmark):String?{

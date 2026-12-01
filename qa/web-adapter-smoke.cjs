@@ -2,7 +2,7 @@
 function smoke(source, log) {
  const assert=(condition,name)=>{if(!condition)throw new Error("FAIL: "+name);log("PASS: "+name)};
  const now=Date.now(), stamp=Math.floor(now/1000), armedAt=stamp*1000-500;
- function fixture(background=false){
+ function fixture(background=false,touch=false){
   const GROUP_NOTICE="🤖 Иван Амен AI · Автоответчик. Разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения в этом топике и отвечать здесь? Ответь на это сообщение «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ». Не отправляй чужие данные и секреты.",PRIVATE_NOTICE="🤖 Иван Амен AI · Автоответчик. Привет! Я автоматический помощник. Если разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения и отвечать без записи переписки в Amen, напиши «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ».";
   const state={focus:true,visible:true,modal:false,unsafe:false,disabled:false,clicks:0,bodyReads:0,shell:false};
   const loc={origin:"https://web.telegram.org",pathname:"/k/",hash:"#-123_5"};
@@ -10,7 +10,7 @@ function smoke(source, log) {
   const input=Object.assign(el({peerId:"-123"}),{textContent:"",innerText:"",focus:()=>{},closest:()=>chat});
   const head=el({peerId:"-123",threadId:"5"});
   const title=Object.assign(el(),{textContent:"Test chat"});
-  const button=Object.assign(el(),{getAttribute:()=>null,click:()=>{state.clicks++}});
+  const button=Object.assign(el(),{getAttribute:()=>null,click:()=>{state.clicks++},dispatchEvent:e=>{if(e.type==="mousedown")state.downs=(state.downs||0)+1},getBoundingClientRect:()=>({left:0,top:0,width:24,height:24})});
   Object.defineProperty(button,"disabled",{get:()=>state.disabled});
   const body=Object.assign(el(),{cloneNode:()=>{state.bodyReads++;return {textContent:state.message,querySelectorAll:()=>[]}}});
   state.message="/amen_ai_agree_local test";
@@ -27,7 +27,7 @@ function smoke(source, log) {
    querySelector:s=>state.unsafe&&s.startsWith(".btn-send")?button:null
   });
   const doc={hasFocus:()=>state.focus,get visibilityState(){return state.visible?"visible":"hidden"},querySelectorAll:s=>s.startsWith(".chat .input")?(state.noInput?[]:[input]):s==="#page-chats"&&state.shell?[el()]:s.startsWith(".popup")&&state.modal?[el()]:[],execCommand:(_a,_b,value)=>{input.innerText=value;input.textContent=value;return true}};
-  const api=new Function("document","location","getComputedStyle","return "+(background?source.replace(/\}\)\(\)\s*$/,"})(true)"):source))(doc,loc,()=>({visibility:"visible"}));
+  const api=new Function("document","location","getComputedStyle","window","MouseEvent","return "+(background?source.replace(/\}\)\(\)\s*$/,"})(true)"):source))(doc,loc,()=>({visibility:"visible"}),touch?{ontouchstart:null}:{},function(type,options){this.type=type;Object.assign(this,options)});
   return {api,state,loc,input,head,title,bubble,prior};
  }
  const bg=fixture(true);bg.state.focus=false;bg.state.visible=false;assert(bg.api.inspect()!==null,"background mode does not require window focus");bg.loc.origin="https://example.com";assert(bg.api.inspect()===null,"background mode checks trusted origin");
@@ -88,6 +88,9 @@ function smoke(source, log) {
  pi.state.noticeKind="private";pi.prior.dataset.peerId="123";assert(pi.api.snapshot(pid,"11",armedAt,true).command==="/amen_ai_chat","yes to actual private invitation");pi.state.message="Нет";assert(pi.api.snapshot(pid,"11",armedAt,true).command==="/amen_revoke","private decline");
  gr.state.noticeKind="group";gr.state.message="Да";gr.bubble.dataset.replyToMid="11";gr.bubble.dataset.replyToPeerId="-123";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="@join:777","yes reply to actual group invite");
  gr.state.message="Нет";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="@leave:777","group decline");gr.state.message="Да";gr.bubble.dataset.replyToMid="10";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="","yes to unrelated message ignored");
+ const mobile=fixture(false,true),md=mobile.api.inspect();assert(mobile.api.prepareNotice(md)==="prepared","touch invitation prepared");assert(mobile.api.commitNotice(md)==="submitted"&&mobile.state.downs===1&&mobile.state.clicks===0,"touch sends mousedown once without click");
+ const confirmed=fixture(),cd={...confirmed.api.inspect(),mid:"11"};assert(confirmed.api.confirmSent(cd,"Ответ")==="pending","incoming message cannot confirm sending");
+ confirmed.state.outgoing=true;confirmed.bubble.classList.contains=x=>x==="is-out";confirmed.state.message="Ответ";assert(confirmed.api.confirmSent(cd,"Ответ")==="observed","new matching outgoing message detected");assert(confirmed.api.confirmSent({...cd,mid:"12"},"Ответ")==="pending","old outgoing message does not confirm sending");
  const command={...expected,mid:"12",command:"/amen_ai"};
  f.state.otherSender=true;assert(f.api.send(command,"Amen AI: reply")==="sender-not-personal"&&f.state.clicks===0,"channel or anonymous sender blocked");f.state.otherSender=false;
  f.input.textContent="my draft";assert(f.api.send(command,"Amen AI: reply")==="draft-exists"&&f.state.clicks===0,"protect existing draft");f.input.textContent="";

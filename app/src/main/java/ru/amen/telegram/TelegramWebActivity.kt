@@ -147,7 +147,7 @@ class TelegramWebActivity:Activity(){
   connectionLabel.textSize=14f;label.textSize=13f;modelLabel.textSize=14f
   connectionLabel.setPadding(dp(12),dp(4),dp(12),dp(3));label.setPadding(dp(12),dp(2),dp(12),dp(5))
   details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(12));setBackgroundColor(Color.rgb(8,13,28))}
-  val guide=TextView(this).apply{setTextColor(Color.WHITE);text="Отправитель: личный аккаунт. Тест отправки не требует модели. Автоответы: /amen_ai — справка, /amen_ai_yes вопрос — ответ ИИ. В личке /amen_ai_chat разрешает обычный диалог, /amen_ai_voice — одно голосовое.";setPadding(dp(4),dp(8),dp(4),dp(8))}
+  val guide=TextView(this).apply{setTextColor(Color.WHITE);text="Отправитель: личный аккаунт. После согласия собеседники пишут обычные сообщения. Тест связи не требует модели.";setPadding(dp(4),dp(8),dp(4),dp(8))}
   details.addView(guide);details.addView(modelLabel);details.addView(modelButton);details.addView(ai);listOf(chatSettings,savedButton,rotate,capture,retry).forEach{button->details.addView(button,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(6)})}
   settingsButton.setOnClickListener{showSettings()}
   box.addView(row(back,settingsButton));box.addView(connectionLabel);box.addView(label)
@@ -434,18 +434,31 @@ class TelegramWebActivity:Activity(){
     updateControls()
    }.show()
  }
- private suspend fun submit(expected:JSONObject,answer:String,test:Boolean):String?{
-  suspend fun call(method:String):String?{
-   val raw=withTimeoutOrNull(4000){eval("("+adapter+")."+method+"("+expected+","+JSONObject.quote(answer)+","+test+")")}.orEmpty()
+ private suspend fun submit(expected:JSONObject,answer:String,test:Boolean,notice:Boolean=false):String?{
+  suspend fun call(method:String,args:String):String?{
+   val raw=withTimeoutOrNull(4000){eval("("+adapter+")."+method+"("+args+")")}.orEmpty()
    return runCatching{JSONTokener(raw).nextValue() as? String}.getOrNull()
   }
-  val state=call("prepare")
-  if(state!="prepared")return state
-  repeat(12){
+  val args=if(notice)expected.toString() else expected.toString()+","+JSONObject.quote(answer)+","+test
+  val prepared=call(if(notice)"prepareNotice" else "prepare",args)
+  if(prepared!="prepared")return prepared
+  repeat(24){
    delay(250);currentCoroutineContext().ensureActive()
    if(ConnectionProfile.WEB !in ConnectionProfiles.selected(s)||!active||rendererGone||pageLoading||pageFailed||!test&&(!ActivityGate.allowed(s)||AssistantService.running||job?.isActive!=true))return "draft-only"
-   val result=call("commit")
-   // Retry only a positively identified pre-click wait, never an uncertain or completed click.
+   if(notice&&(!s.flag("web_auto_invite",true)||!s.flag("web_group_dialog",false)))return "draft-only"
+   val result=call(if(notice)"commitNotice" else "commit",args)
+   if(result=="submitted"){
+    if(test)return result
+    repeat(20){
+     delay(350);currentCoroutineContext().ensureActive()
+     if(!active||rendererGone||pageLoading||pageFailed)return "unconfirmed-send"
+     when(call("confirmSent",expected.toString()+","+JSONObject.quote(answer)+","+notice)){
+      "observed"->return "submitted"
+      "changed"->return "unconfirmed-send"
+     }
+    }
+    return "unconfirmed-send"
+   }
    if(result!="send-not-ready")return result
   }
   return "send-not-ready"
@@ -510,7 +523,7 @@ class TelegramWebActivity:Activity(){
     val chosen=items.filterIndexed{i,_->checked[i]}
     if(!WebReplyPolicy.rotationAllowed(chosen.map{it.target})){label.text="Выбери 2 или 3 разных чата / топика";return@setPositiveButton}
     AlertDialog.Builder(this).setTitle("Запустить поочерёдную проверку?")
-     .setMessage("Amen будет видимо переключать выбранные чаты, что может отмечать сообщения прочитанными. Только новые явные команды; возможны пропуски. Не вводи сообщения во время работы. Подтверди разрешение Telegram и согласие участников на обработку их вопросов. Открытым должен быть один из выбранных чатов.")
+     .setMessage("Amen будет по очереди открывать выбранные чаты. Возможны пропуски. Ответы только по выбранным правилам и с согласием участников. Не вводи сообщения во время автоматической отправки.")
      .setNegativeButton("Отмена",null).setPositiveButton("Подтверждаю"){_,_->if(active)start(chosen)}.show()
    }.show()
  }
@@ -528,7 +541,7 @@ class TelegramWebActivity:Activity(){
   if(!active||job!=null||visibleTarget==null)return
   if(!localReady()){label.text="Выбери установленную локальную модель в настройках";return}
   AlertDialog.Builder(this,R.style.AmenWebDialog).setTitle("Запустить локальный ИИ?")
-   .setMessage("Ответы отправляются от твоего аккаунта с отметкой Amen AI. Собеседник отправляет /amen_ai для инструкции. В личке после /amen_ai_chat — обычные сообщения; /amen_ai_voice разрешает обработку одного следующего голосового через Telegram Premium. Автоответы работают только в открытом окне. Подтверди, что у тебя есть необходимое разрешение Telegram.")
+   .setMessage("Ответы отправляются от твоего аккаунта с отметкой Amen AI. Помощник приглашает собеседников к общению; после согласия они пишут обычные сообщения. Правила ответов выбираются в настройках. Этот режим работает в открытом окне; для фоновой работы используй главную кнопку.")
    .setNegativeButton("Отмена",null).setPositiveButton("Запустить"){_,_->if(active&&job==null){ai.isChecked=true;start()}}.show()
  }
  private fun start(rotation:List<Destination> = emptyList()){
@@ -561,7 +574,7 @@ class TelegramWebActivity:Activity(){
     val contextual=mutableSetOf<WebReplyPolicy.Target>()
     val voiceConsent=mutableMapOf<WebReplyPolicy.Target,Long>()
     var switchedAt=android.os.SystemClock.elapsedRealtime()
-    label.text="Работает: "+first.title+" · "+if(useAi)"ожидаю запрос /amen_ai_yes вопрос" else "только /amen_ai (ИИ выключен)"
+    label.text="Работает: "+first.title+" · "+if(useAi)"ожидаю новые сообщения" else "локальный ИИ выключен"
     while(isActive&&active&&epoch==generation){
      delay(2200)
      if(AssistantService.running||ConnectionProfile.WEB !in ConnectionProfiles.selected(s))error("Web отключён или запущена другая служба Amen")
@@ -580,6 +593,14 @@ class TelegramWebActivity:Activity(){
       label.text="Чат "+(rotation.indexOfFirst{it.target==first.target}+1)+"/"+rotation.size+" · "+first.title
      }
      if(!ActivityGate.allowed(s)){privateConsent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();continue}
+     if(useAi&&first.target.peer.startsWith("-")&&s.flag("web_group_dialog",false)&&groupDialogue.invitePending(first.target)){
+      groupDialogue.markAttempt(first.target)
+      label.text="Отправляю приглашение · "+first.title
+      val noticeState=submit(first.expected(),"",false,notice=true)
+      if(noticeState!="submitted")error(WebReplyPolicy.sendFailure(noticeState))
+      groupDialogue.markSubmitted(first.target)
+      label.text="Приглашение появилось в чате · "+first.title
+     }
      val next=withTimeoutOrNull(3000){snapshot(first,last,armedAt,useAi,first.target in privateConsent,s.flag("web_voice_premium",true)&&(voiceConsent[first.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(first.target))}?:error("Web-интерфейс изменился или чат закрыт")
      if(next.target!=first.target||next.title!=first.title)error("Выбран другой чат или топик. Запусти снова.")
      val now=System.currentTimeMillis()
@@ -591,9 +612,10 @@ class TelegramWebActivity:Activity(){
      val replyModel=modelFor(first.target)
      var rememberedQuestion:String?=null
      val answer=if(groupDialogue.isControl(next.command))groupDialogue.control(first.target,next.command)?:continue else when(next.command){
+      "@private-invite"->"🤖 Иван Амен AI · Автоответчик. Привет! Я автоматический помощник. Если разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения и отвечать без записи переписки в Amen, напиши «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ»."
       LocalReplyProtocol.HELP->if(useAi)WebReplyPolicy.NOTICE else "Это автоматический помощник Amen AI. Сейчас включены только служебные ответы, локальный ИИ отключён."
-      "/amen_ai_chat"->{privateConsent.add(first.target);contextual.remove(first.target);dialogue.forget(first.target);"Можно писать обычным текстом без памяти. Для короткой памяти беседы: /amen_ai — условия. Отзыв: /amen_revoke."}
-       "/amen_ai_dialog"->{privateConsent.add(first.target);contextual.add(first.target);dialogue.forget(first.target);"Диалог с памятью в ОЗУ до 5 минут включён. Отзыв: /amen_revoke."}
+      "/amen_ai_chat"->{privateConsent.add(first.target);contextual.remove(first.target);dialogue.forget(first.target);"Спасибо! Теперь можешь писать обычным текстом. Для отказа напиши «Отключить ответы ИИ»."}
+       "/amen_ai_dialog"->{privateConsent.add(first.target);contextual.add(first.target);dialogue.forget(first.target);"Диалог с краткой памятью включён. Для отказа напиши «Отключить ответы ИИ»."}
       "/amen_ai_voice"->{if(s.flag("web_voice_premium",true)){voiceConsent[first.target]=now+120000L;"Отправь одно голосовое в течение двух минут. Telegram расшифрует его, а локальный ИИ подготовит ответ."}else "Распознавание голосовых выключено владельцем."}
       "/amen_revoke"->"Согласие отозвано. Обычные сообщения и голосовые больше не обрабатываются."
       else->{
@@ -618,13 +640,15 @@ class TelegramWebActivity:Activity(){
      if(!active||epoch!=generation||!allowedSaved(next.target,next.title)||!ActivityGate.allowed(s)||AssistantService.running||System.currentTimeMillis()-next.stamp>WebReplyPolicy.MAX_RESPONSE_AGE_MS){label.text="Запрос устарел или режим остановлен · "+first.title;continue}
      if(next.command!=LocalReplyProtocol.HELP&&(!useAi||!localReady(first.target)||modelFor(first.target)!=replyModel))continue
      if(next.command.startsWith("@group:")&&groupDialogue.query(first.target,next.command)==null)continue
-     val out=LocalReplyProtocol.disclose(answer,s.get("personal_ai_name","Иван Амен AI"))
+     if(next.command=="@private-invite"){if(!groupDialogue.invitePending(first.target))continue;groupDialogue.markAttempt(first.target)}
+     val out=if(next.command=="@private-invite")answer else LocalReplyProtocol.disclose(answer,s.get("personal_ai_name","Иван Амен AI"))
      val state=submit(next.expected(),out,false)
      if(state!="submitted")error(WebReplyPolicy.sendFailure(state))
+     if(next.command=="@private-invite")groupDialogue.markSubmitted(first.target)
      if(first.target in privateConsent)rememberedQuestion?.let{dialogue.record(first.target,it,answer,System.currentTimeMillis())}
      sentAt=System.currentTimeMillis()
-     label.text="Отправка инициирована · "+first.title+" · ожидаю новое сообщение"
-     s.log("Telegram Web: нажата отправка в выбранном чате; доставка не подтверждена")
+     label.text="Ответ появился в чате · "+first.title+" · ожидаю новое сообщение"
+     s.log("Telegram Web: исходящее сообщение обнаружено в чате")
     }
    }catch(e:CancellationException){throw e}catch(e:Exception){if(epoch==generation){val note=(e.message?:"Web-режим остановлен").take(300);label.text=note;s.put("web_last_error",note)}}
    finally{if(epoch==generation){job=null;refreshModel();updateFavorites()}}
