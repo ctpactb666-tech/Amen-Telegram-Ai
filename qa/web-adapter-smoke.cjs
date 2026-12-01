@@ -76,6 +76,8 @@ function smoke(source, log) {
  for(const value of ["диван сломался","Иванов приехал","Ванюшка приехал"]){gr.state.message=value;assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,aliasRules).command==="","not a whole alias "+value);}
  gr.state.message="Ваня, всё сломалось";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,{...aliasRules,members:[]}).command==="","alias does not override consent");
  gr.state.message="@amen что делать?";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command.startsWith("@group:777:"),"mention");
+ gr.state.message="Спокойной ночи!";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="@group:777:Спокойной ночи!","night greeting");
+ gr.state.message="Спасибо!";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="@group:777:Спасибо!","thanks");
  gr.state.message="Как перезагрузить телефон?";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command.startsWith("@group:777:"),"group question");
  gr.state.message="Друзья, я приехал с отдыха";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,{...rules,conversation:true}).command.startsWith("@group:777:"),"consented conversation without question mark");
  gr.state.message="Как перезагрузить телефон";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command.startsWith("@group:777:"),"Cyrillic question without punctuation");
