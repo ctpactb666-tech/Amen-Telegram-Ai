@@ -10,6 +10,9 @@ object WebReplyPolicy {
  const val MAX_RESPONSE_AGE_MS=120000L
  const val MAX_ROTATION_CHATS=3
  const val CHECK_TTL_MS=25000L
+ const val CONNECT_ATTEMPTS=3
+ const val CONNECT_TIMEOUT_MS=45000L
+ fun connectDelay(attempt:Int)=when(attempt){0->0L;1->5000L;else->15000L}
  fun freshCheck(running:Boolean,verified:Boolean,last:Long,now:Long)=running&&verified&&last>0L&&now>=last&&now-last<=CHECK_TTL_MS
  fun sendFailure(state:String?)=when(state){
   "sender-not-personal"->"Telegram выбран другой отправитель или анонимный режим. Выбери свой личный аккаунт в поле ввода."

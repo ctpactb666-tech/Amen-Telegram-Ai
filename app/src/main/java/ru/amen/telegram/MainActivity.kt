@@ -123,7 +123,7 @@ class MainActivity:ComponentActivity(){
  val profiles=remember(revision){ConnectionProfiles.selected(s)}
  val webRunning=remember(revision){WebBackgroundService.running}
  val webFresh=remember(revision){WebBackgroundService.fresh()}
- val webServiceStatus=remember(revision){WebBackgroundService.displayStatus()}
+ val webServiceStatus=remember(revision){if(WebBackgroundService.running)WebBackgroundService.displayStatus() else s.get("web_background_error").ifBlank{WebBackgroundService.displayStatus()}}
  val showWeb=ConnectionProfile.WEB in profiles
  val showBot=ConnectionProfile.BOT in profiles
  val showTd=ConnectionProfile.TDLIB in profiles
@@ -277,21 +277,26 @@ class MainActivity:ComponentActivity(){
  val pm=getSystemService(android.os.PowerManager::class.java)
  val notifications=Build.VERSION.SDK_INT<33||checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED
  val unrestricted=pm.isIgnoringBatteryOptimizations(packageName)
- Tile("Уведомления",if(notifications)"Разрешены" else "Не разрешены")
+ AmenPermissionRow("Уведомления",notifications,if(notifications)"Разрешены" else "Требуется разрешение")
  if(!notifications)Action("Разрешить уведомления"){notify.launch(Manifest.permission.POST_NOTIFICATIONS)}
- Tile("Энергосбережение",if(unrestricted)"Исключено из оптимизации батареи" else "Android может приостанавливать сеть при блокировке")
- Action("Настройки батареи"){runCatching{startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))}.onFailure{startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))}}
- Tile("Samsung Galaxy","Выбери «Без ограничений» и исключи Amen из списка спящих приложений. Root и доступность не нужны.")
+ AmenPermissionRow("Оптимизация батареи",unrestricted,if(unrestricted)"Разрешено · исключение Android активно" else "Не исключено из оптимизации Android")
+ Action("Батарея приложения"){startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))}
+ TextButton(onClick={runCatching{startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))}}){Text("Проверить исключения оптимизации")}
+ Text("Samsung: в карточке приложения → Батарея → Без ограничений. Список спящих приложений Samsung проверяется отдельно; Android не сообщает приложению все параметры One UI.",fontSize=12.sp,color=AmenMuted)
  val selected=webBookmarks.filter{it.enabled}
  Tile("Разрешённые чаты",selected.size.toString()+" · "+selected.take(3).joinToString(" · "){it.title})
  AmenWebState(webRunning,webFresh,webServiceStatus,selected.size,webBookmarks.size)
+ if(!webRunning&&s.get("web_background_error").isNotBlank()){
+  Tile("Причина остановки",s.get("web_background_error"))
+  Action("Открыть Web и проверить вход",!running){openWeb()}
+ }
  Flag("Экономия при выключенном экране","Примерно 12 секунд вместо 3; Android может увеличить задержку.",s,"web_background_economy",true)
  Flag("Удержание CPU на время проверки","Короткие блокировки сна только при работающей службе.",s,"web_background_wake",false)
  var confirmWeb by remember{mutableStateOf(false)}
  if(webRunning)Action("Остановить службу Web"){stopService(Intent(this@MainActivity,WebBackgroundService::class.java));revision++}
  else Action("Запустить службу Web",notifications&&!running&&selected.size in 1..WebReplyPolicy.MAX_ROTATION_CHATS){confirmWeb=true}
  if(selected.size>WebReplyPolicy.MAX_ROTATION_CHATS)Tile("Лимит тестового режима","Выбери не более трёх чатов.")
- if(confirmWeb)AlertDialog(onDismissRequest={confirmWeb=false},title={Text("Запустить независимый Web?")},text={Text("Проверь вход в нужный личный аккаунт и разрешение на автоматизацию. Только выбранные чаты и добровольные запросы. В фоне WebView может не получать события. При ошибке отправка прекращается.")},confirmButton={TextButton(onClick={
+ if(confirmWeb)AlertDialog(onDismissRequest={confirmWeb=false},title={Text("Запустить независимый Web?")},text={Text("Проверь вход в нужный личный аккаунт и разрешение на автоматизацию. Только выбранные чаты и добровольные запросы. В фоне WebView может не получать события. При сбое подключения служба выполнит до трёх попыток. При неопределённом результате отправки повтор не выполняется.")},confirmButton={TextButton(onClick={
  confirmWeb=false
  runCatching{ConnectionProfiles.activate(s,ConnectionProfile.WEB);startForegroundService(Intent(this@MainActivity,WebBackgroundService::class.java));revision++}.onFailure{status="Не удалось запустить службу Web"}
  }){Text("Запустить")}},dismissButton={TextButton(onClick={confirmWeb=false}){Text("Отмена")}})
