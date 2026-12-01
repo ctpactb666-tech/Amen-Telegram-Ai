@@ -139,11 +139,11 @@ internal fun amenIcon(title:String):ImageVector=when{
  Column(Modifier.fillMaxSize(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
  Icon(Icons.Outlined.PowerSettingsNew,contentDescription=null,tint=AmenWhite,modifier=Modifier.size(32.dp))
  Text(if(active)"Автоответ" else if(running)"Служба" else "Запуск",color=AmenWhite,fontWeight=FontWeight.Bold,fontSize=13.sp,lineHeight=16.sp)
- Text(if(active)"включён" else if(running)"работает" else "помощника",color=tone,fontSize=11.sp,lineHeight=14.sp)
+ Text(if(active)"включён" else if(running)"ожидает" else "помощника",color=tone,fontSize=11.sp,lineHeight=14.sp)
  }
  }
  }
- Text(if(active)"Нажми, чтобы остановить" else if(running)"Автоответы выключены или приостановлены" else "Нажми для запуска",color=AmenMuted,fontSize=11.sp,lineHeight=14.sp,textAlign=TextAlign.Center)
+ Text(if(active)"Нажми, чтобы остановить" else if(running)"Подключение или пауза · нажми для остановки" else "Нажми для запуска",color=AmenMuted,fontSize=11.sp,lineHeight=14.sp,textAlign=TextAlign.Center)
  }
  }
 }

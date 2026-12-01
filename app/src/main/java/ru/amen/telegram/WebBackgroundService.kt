@@ -23,6 +23,8 @@ class WebBackgroundService:Service(){
  private var gone=false
  private var stopping=false
  private var lastLoadError=""
+ private var terminalHttp=false
+ private class RetryConnection(message:String):Exception(message)
  private var wake:PowerManager.WakeLock?=null
  private data class Snap(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String){
   fun expected()=JSONObject().put("peer",target.peer).put("topic",target.topic).put("route",target.route).put("title",title).put("mid",mid.toString()).put("command",command)
@@ -50,7 +52,7 @@ class WebBackgroundService:Service(){
   val n=Notification.Builder(this,"amen_web_failure").setSmallIcon(R.drawable.ic_amen).setContentTitle("Telegram Web остановлен").setContentText(note).setStyle(Notification.BigTextStyle().bigText(note)).setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build()
   runCatching{getSystemService(NotificationManager::class.java).notify(83,n)}
  }
- private fun permitted()=running&&!stopping&&!AssistantService.running&&ConnectionProfiles.active(s)==ConnectionProfile.WEB
+ private fun permitted()=running&&!stopping&&s.flag("web_background_requested")&&!AssistantService.running&&ConnectionProfiles.active(s)==ConnectionProfile.WEB
  private fun rows()=WebBookmarks(s).all().filter{it.enabled}
  private fun allowed(row:WebBookmark)=permitted()&&rows().any{it.target==row.target&&it.title==row.title&&it.model==row.model}
  private fun model(row:WebBookmark)=row.model.ifBlank{ReplyModel.webDefault(s)}
@@ -58,15 +60,38 @@ class WebBackgroundService:Service(){
  private fun acquire(timeout:Long=20000L){if(!s.flag("web_background_wake",false))return;runCatching{if(wake==null)wake=getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Amen:WebCheck").apply{setReferenceCounted(false)};wake?.acquire(timeout.coerceIn(1000L,60000L))}}
  private fun release(){runCatching{wake?.let{if(it.isHeld)it.release()}}}
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
-  if(intent?.action=="STOP"){stopping=true;s.put("web_background_error","");publish("Служба остановлена");task?.cancel();stopSelf();return START_NOT_STICKY}
-  if(task?.isActive==true)return START_NOT_STICKY
+  if(intent?.action=="STOP"){stopping=true;s.setFlag("web_background_requested",false);s.put("web_background_error","");publish("Служба остановлена");task?.cancel();stopSelf();return START_NOT_STICKY}
+  if(task?.isActive==true)return START_STICKY
   running=true;stopping=false;status="Подключение Web";verified=false;lastCheck=0L;s.put("web_background_error","");s.put("web_background_status",status);getSystemService(NotificationManager::class.java).cancel(83);startForeground(81,notification())
-  if(intent==null||!permitted()){reportFailure("Web не выбран или запущен другой транспорт");stopSelf();return START_NOT_STICKY}
+  if(!permitted()){s.setFlag("web_background_requested",false);reportFailure("Web не выбран, не запрошен запуск или запущен другой транспорт");stopSelf();return START_NOT_STICKY}
   task=scope.launch{
-   try{runSession()}catch(e:CancellationException){throw e}catch(e:Exception){reportFailure(e.message?:"Web остановлен")}
-   finally{release();verified=false;stopSelf()}
+   var failures=0
+   try{
+    while(isActive&&permitted()){
+     try{
+      runSession()
+      break
+     }catch(e:CancellationException){throw e}
+     catch(e:RetryConnection){
+      closeClient();release()
+      if(!permitted())break
+      failures=(failures+1).coerceAtMost(8)
+      val wait=WebReplyPolicy.recoveryDelay(failures)
+      val reason=(e.message?:"Нет связи").take(160)
+      s.put("web_background_error",reason)
+      publish("Ожидание связи · "+reason+" · повтор через "+wait/1000+" с")
+      delay(wait)
+     }
+    }
+   }catch(e:CancellationException){throw e}
+   catch(e:Exception){reportFailure(e.message?:"Web остановлен; требуется проверка")}
+   finally{
+    release();verified=false
+    if(!stopping)s.setFlag("web_background_requested",false)
+    stopSelf()
+   }
   }
-  return START_NOT_STICKY
+  return START_STICKY
  }
  private suspend fun runSession(){
   val selected=rows();check(selected.size in 1..WebReplyPolicy.MAX_ROTATION_CHATS){"Выбери от одного до трёх чатов"}
@@ -78,13 +103,15 @@ class WebBackgroundService:Service(){
   val voiceConsent=mutableMapOf<WebReplyPolicy.Target,Long>()
   var row=selected.first()
   var current=connectInitial(row)
+  s.put("web_background_error","")
   baselines[row.target]=current.mid
   var switched=android.os.SystemClock.elapsedRealtime()
   var lastSend=0L
   while(currentCoroutineContext().isActive&&permitted()){
    delay(idleDelay());acquire()
    try{
-    if(failed||gone)error(lastLoadError.ifBlank{"Сбой WebView или загрузки Telegram"})
+    if(failed||gone)connectionFailure(lastLoadError.ifBlank{"Сбой WebView или загрузки Telegram"})
+    if(NetworkRecovery.snapshot(applicationContext).offline)throw RetryConnection("Нет сети Android")
     check(allowed(row)){"Разрешения или модель изменились. Перезапусти службу."}
     if(!ActivityGate.allowed(s)){publish("Пауза по расписанию");consent.clear();voiceConsent.clear();continue}
     val last=baselines[row.target]?:current.mid
@@ -140,7 +167,7 @@ class WebBackgroundService:Service(){
  }
  @android.annotation.SuppressLint("SetJavaScriptEnabled")
  private fun createClient(){
-  loading=true;failed=false;gone=false;lastLoadError=""
+  loading=true;failed=false;gone=false;terminalHttp=false;lastLoadError=""
   web=WebView(this).apply{
    settings.javaScriptEnabled=true;settings.domStorageEnabled=true;settings.allowFileAccess=false;settings.allowContentAccess=false;settings.mixedContentMode=WebSettings.MIXED_CONTENT_NEVER_ALLOW;settings.setSupportMultipleWindows(false)
    CookieManager.getInstance().setAcceptThirdPartyCookies(this,false)
@@ -149,7 +176,7 @@ class WebBackgroundService:Service(){
     override fun onPageStarted(view:WebView,url:String?,favicon:android.graphics.Bitmap?){loading=true}
     override fun onPageFinished(view:WebView,url:String?){loading=false;CookieManager.getInstance().flush()}
     override fun onReceivedError(view:WebView,request:WebResourceRequest,error:WebResourceError){if(request.isForMainFrame){lastLoadError="Ошибка сети Web: "+error.errorCode;failed=true;loading=false}}
-    override fun onReceivedHttpError(view:WebView,request:WebResourceRequest,errorResponse:WebResourceResponse){if(request.isForMainFrame){lastLoadError=WebReplyPolicy.httpFailure(errorResponse.statusCode);failed=true;loading=false}}
+    override fun onReceivedHttpError(view:WebView,request:WebResourceRequest,errorResponse:WebResourceResponse){if(request.isForMainFrame){lastLoadError=WebReplyPolicy.httpFailure(errorResponse.statusCode);terminalHttp=WebReplyPolicy.requiresManualHttp(errorResponse.statusCode);failed=true;loading=false}}
     override fun onRenderProcessGone(view:WebView,detail:RenderProcessGoneDetail):Boolean{gone=true;failed=true;lastLoadError="Процесс WebView завершён Android";view.destroy();return true}
    }
    val width=resources.displayMetrics.widthPixels.coerceIn(480,1080)
@@ -176,6 +203,10 @@ class WebBackgroundService:Service(){
  private fun closeClient(){
   if(::web.isInitialized&&!gone){runCatching{CookieManager.getInstance().flush();web.stopLoading();web.destroy()};gone=true}
  }
+ private fun connectionFailure(reason:String):Nothing{
+  if(terminalHttp)error(reason+" · проверь доступ вручную")
+  throw RetryConnection(reason)
+ }
  private suspend fun connectInitial(row:WebBookmark):Snap{
   var reason="Web ещё не подтвердил чат"
   repeat(WebReplyPolicy.CONNECT_ATTEMPTS){index->
@@ -194,12 +225,12 @@ class WebBackgroundService:Service(){
     web.loadUrl("https://web.telegram.org/k/"+row.target.route)
     return awaitTarget(row)
    }catch(e:CancellationException){throw e}
-   catch(e:Exception){
+   catch(e:RetryConnection){
     reason=(e.message?:"Не удалось открыть Web").take(150)
     s.put("web_background_status",reason)
    }finally{release()}
   }
-  error("Подключение не подтверждено: "+reason+". Открой обычный Web и проверь вход.")
+  throw RetryConnection("Подключение не подтверждено: "+reason)
  }
  private suspend fun awaitTarget(row:WebBookmark):Snap{
   val until=android.os.SystemClock.elapsedRealtime()+WebReplyPolicy.CONNECT_TIMEOUT_MS
@@ -207,13 +238,13 @@ class WebBackgroundService:Service(){
   while(android.os.SystemClock.elapsedRealtime()<until){
    currentCoroutineContext().ensureActive()
    check(allowed(row)){"Разрешение чата изменилось"}
-   check(!failed&&!gone){lastLoadError.ifBlank{"Web недоступен"}}
+   if(failed||gone)connectionFailure(lastLoadError.ifBlank{"Web недоступен"})
    val found=read();if(found!=null&&WebReplyPolicy.matchesBookmark(row.target,row.title,found.target,found.title)){publish("Чат проверен · "+row.title,true);return found}
    detail=if(loading)"страница загружается" else when(call("diagnose","")){"no-composer"->"поле чата не найдено: проверь авторизацию или доступ к теме";"ambiguous"->"открыто несколько чатов";"unconfirmed"->"не совпадают адрес чата и заголовок";"inactive"->"страница недоступна";"ready"->"адрес или название не совпадают";else->"WebView не отвечает на проверку"}
    publish("Ожидание Web · "+detail)
    delay(1500)
   }
-  error(detail)
+  throw RetryConnection(detail)
  }
  private suspend fun send(next:Snap,text:String,row:WebBookmark):String?{
   val args=next.expected().toString()+","+JSONObject.quote(text)+",false"
@@ -230,7 +261,7 @@ class WebBackgroundService:Service(){
   }
   return null
  }
- override fun onDestroy(){stopping=true;running=false;verified=false;lastCheck=0L;scope.cancel();release();closeClient();if(status.startsWith("Чат")||status.startsWith("Команда")||status.startsWith("Локальная")||status.startsWith("Расшифровка"))status="Служба остановлена";s.put("web_background_status",status);stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()}
+ override fun onDestroy(){stopping=true;running=false;verified=false;lastCheck=0L;scope.cancel();release();closeClient();if(!s.flag("web_background_requested")&&s.get("web_background_error").isBlank())status="Служба остановлена";s.put("web_background_status",status);stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()}
  companion object{@Volatile var running=false;private set
   @Volatile var verified=false;private set
   @Volatile var status="Служба не запущена";private set

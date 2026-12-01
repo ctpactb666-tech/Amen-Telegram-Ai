@@ -2,6 +2,7 @@ package ru.amen.telegram
 import org.junit.Test
 import org.junit.Assert.*
 class WebReplyPolicyTest {
+ @Test fun recoveryBackoffAndManualErrors(){assertEquals(15000L,WebReplyPolicy.recoveryDelay(1));assertEquals(30000L,WebReplyPolicy.recoveryDelay(2));assertEquals(60000L,WebReplyPolicy.recoveryDelay(3));assertEquals(120000L,WebReplyPolicy.recoveryDelay(100));assertTrue(WebReplyPolicy.requiresManualHttp(401));assertTrue(WebReplyPolicy.requiresManualHttp(429));assertFalse(WebReplyPolicy.requiresManualHttp(503))}
  @Test fun initialRetryIsBounded(){assertEquals(3,WebReplyPolicy.CONNECT_ATTEMPTS);assertEquals(45000L,WebReplyPolicy.CONNECT_TIMEOUT_MS);assertEquals(5000L,WebReplyPolicy.connectDelay(1));assertEquals(15000L,WebReplyPolicy.connectDelay(2))}
  @Test fun staleStatusNeverLooksConnected(){assertTrue(WebReplyPolicy.freshCheck(true,true,1000L,26000L));assertFalse(WebReplyPolicy.freshCheck(true,true,1000L,26001L));assertFalse(WebReplyPolicy.freshCheck(false,true,1000L,1001L));assertFalse(WebReplyPolicy.freshCheck(true,false,1000L,1001L));assertFalse(WebReplyPolicy.freshCheck(true,true,1000L,999L))}
  @Test fun webConnectionStateDoesNotClaimLiveSession(){
