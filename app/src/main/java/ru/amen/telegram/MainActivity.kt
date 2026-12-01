@@ -135,6 +135,8 @@ class MainActivity:ComponentActivity(){
  val showBot=ConnectionProfile.BOT in profiles
  val showTd=ConnectionProfile.TDLIB in profiles
  val webBookmarks=remember(revision){runCatching{WebBookmarks(s).all()}.getOrDefault(emptyList())}
+ var webSetupStep by rememberSaveable{mutableIntStateOf((s.get("web_setup_step","0").toIntOrNull()?:0).coerceIn(0,5))}
+ fun webStep(step:Int){webSetupStep=step.coerceIn(0,5);s.put("web_setup_step",webSetupStep.toString())}
  val tabs=listOf("Главная","Чаты","Модели","Инструменты")
  val botSections=listOf("Бот" to "Обзор","Telegram Business" to "Подключение","Владелец бота" to "Владелец","Чаты" to "Чаты","Согласия пользователей" to "Согласия","Модели" to "ИИ","Манера общения" to "Стиль","Ответы бота" to "Ответы","Режим активности" to "Расписание","Помощь" to "Помощь")
  val botPages=botSections.map{it.first}+listOf("Производительность","Ресурсы","История нагрузки","История","Статистика ИИ")
@@ -173,11 +175,11 @@ class MainActivity:ComponentActivity(){
  fun startWeb(){
   if(WebBackgroundService.running||AssistantService.running)return
   val selected=webBookmarks.filter{it.enabled}
-  if(selected.isEmpty()){nav("Чаты");return}
-  if(selected.size>WebReplyPolicy.MAX_ROTATION_CHATS){nav("Фоновый Web");status="Выбери до трёх чатов";return}
-  if(selected.any{!ReplyModel.ready(this@MainActivity,it.model.ifBlank{ReplyModel.webDefault(s)})}){nav("Фоновый Web");status="Назначь установленную локальную модель";return}
-  if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){nav("Фоновый Web");return}
-  if(!s.flag("web_background_start_confirmed")){nav("Фоновый Web");return}
+  if(selected.isEmpty()){webStep(4);nav("Telegram Web без API");return}
+  if(selected.size>WebReplyPolicy.MAX_ROTATION_CHATS){webStep(4);nav("Telegram Web без API");status="Выбери до трёх чатов";return}
+  if(selected.any{!ReplyModel.ready(this@MainActivity,it.model.ifBlank{ReplyModel.webDefault(s)})}){webStep(2);nav("Telegram Web без API");status="Назначь установленную локальную модель";return}
+  if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){webStep(1);nav("Telegram Web без API");return}
+  if(!s.flag("web_background_start_confirmed")){webStep(0);nav("Telegram Web без API");return}
   runCatching{
    ConnectionProfiles.activate(s,ConnectionProfile.WEB)
    s.setFlag("web_background_requested",true)
@@ -194,6 +196,7 @@ class MainActivity:ComponentActivity(){
  var origin by remember{mutableStateOf(Offset.Zero)}
  val density=LocalDensity.current
  val pageScroll=rememberSaveable(page,saver=ScrollState.Saver){ScrollState(0)}
+ LaunchedEffect(page,webSetupStep){if(page=="Telegram Web без API")pageScroll.scrollTo(0)}
  val buildVersion=remember{runCatching{packageManager.getPackageInfo(packageName,0).versionName}.getOrNull()?:"—"}
  Surface(color=bg,modifier=Modifier.fillMaxSize()){
  BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().onGloballyPositioned{origin=it.positionInWindow()}){
@@ -268,36 +271,88 @@ class MainActivity:ComponentActivity(){
  Action("Продолжить настройку",profiles.isNotEmpty()){nav("Главная")}
  }
  "Telegram Web без API"->ScreenContent {
- AmenSection("Telegram Web","Ответы от твоего аккаунта · без API ID и Hash")
+ AmenSection("Настройка Telegram Web","Один мастер · без API ID и Hash")
+ val stages=listOf("Подключение","Разрешения","Модель ИИ","Правила ответов","Чаты и топики","Запуск")
+ val pm=getSystemService(android.os.PowerManager::class.java)
+ val notifications=Build.VERSION.SDK_INT<33||checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED
+ val unrestricted=pm.isIgnoringBatteryOptimizations(packageName)
  val webModel=ReplyModel.webDefault(s)
- val webReady=ReplyModel.ready(this@MainActivity,webModel)
- val verified=s.get("web_verified_at").toLongOrNull()?:0L
- val confirmed=verified>0L&&s.get("web_last_check")=="verified"
- val webState=WebReplyPolicy.connectionState(s.get("web_last_check"),verified)
- if(!webRunning)Text(webState,color=AmenMuted,fontSize=12.sp)
- AmenWebState(webRunning,webFresh,webServiceStatus,webBookmarks.count{it.enabled},webBookmarks.size)
- Tile("1. Локальная модель",if(webReady)"Готова: "+webModel else "Скачай модель без ключа и назначь её для Web.")
- if(!webRunning)ReplyModelPicker("Модель Telegram Web",s.get("web_reply_model"),webModel){s.putDurable("web_reply_model",it);revision++}
- if(!webReady)LinkTile("Скачать модель","Qwen 3 4B и другие открытые модели"){nav("Модели")}
- if(s.get("web_last_error").isNotBlank())Tile("Последняя ошибка",s.get("web_last_error"))
- if(running)Action("Остановить другую службу"){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
- Tile("2. Войти и выбрать чат","Открой официальный Telegram Web, выбери нужную группу или тему. Нажми «Выбрать чат» и «Запустить ИИ».")
- Action("Открыть Telegram Web",!running&&!WebBackgroundService.running){openWeb()}
- LinkTile("Фоновый Web","Запуск, остановка, разрешения и экономия"){nav("Фоновый Web")}
- if(webRunning)Action("Остановить Web"){stopWeb()}
- if(webBookmarks.isNotEmpty()){
-  val last=webBookmarks.last()
-  LinkTile("Продолжить в последнем чате",last.title+" · проверь аккаунт и чат перед запуском"){openWebBookmark(last)}
-  LinkTile("Сохранённые чаты и топики",webBookmarks.size.toString()+" · настройки сохранены"){nav("Чаты")}
+ val selected=webBookmarks.filter{it.enabled}
+ val modelReady=ReplyModel.ready(this@MainActivity,webModel)
+ if(webRunning){
+  AmenWebState(webRunning,webFresh,webServiceStatus,selected.size,webBookmarks.size)
+  Action("Открыть рабочий чат"){nav("Рабочий Web")}
+  Action("Остановить для изменения настроек"){stopWeb()}
+ }else{
+  Text("ШАГ "+(webSetupStep+1)+" ИЗ "+stages.size,color=AmenBlue,fontSize=12.sp,fontWeight=FontWeight.Bold)
+  LinearProgressIndicator(progress={(webSetupStep+1)/stages.size.toFloat()},modifier=Modifier.fillMaxWidth(),color=AmenBlue,trackColor=AmenBorder)
+  Text(stages[webSetupStep],fontSize=20.sp,fontWeight=FontWeight.Bold)
+  FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){stages.forEachIndexed{i,title->TextButton(onClick={webStep(i)}){Text((i+1).toString()+". "+title,color=if(i==webSetupStep)AmenBlue else AmenMuted,fontSize=11.sp)}}}
+  when(webSetupStep){
+   0->{
+    Tile("Вход в личный аккаунт","Открой официальный Telegram Web, войди по номеру телефона или QR-коду. Если уже входил, сессия может сохраниться.")
+    Tile("Последняя проверка",WebReplyPolicy.connectionState(s.get("web_last_check"),s.get("web_verified_at").toLongOrNull()?:0L))
+    Action("Войти / открыть Telegram Web",!running){openWeb()}
+    Text("После входа вернись кнопкой «Меню» и продолжи настройку.",color=AmenMuted,fontSize=12.sp)
+   }
+   1->{
+    AmenPermissionRow("Уведомления",notifications,if(notifications)"Разрешены" else "Нужно разрешить")
+    if(!notifications)Action("Разрешить уведомления"){notify.launch(Manifest.permission.POST_NOTIFICATIONS)}
+    AmenPermissionRow("Оптимизация батареи",unrestricted,if(unrestricted)"Исключение Android активно" else "Настрой работу без ограничений")
+    Action("Настройки батареи"){startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))}
+    TextButton(onClick={runCatching{startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))}}){Text("Проверить исключения Android")}
+    Text("Samsung: Батарея → Без ограничений. Также проверь список спящих приложений.",color=AmenMuted,fontSize=12.sp)
+    Flag("Экономия при выключенном экране","Более редкая проверка в фоне",s,"web_background_economy",true)
+    Flag("Удержание CPU","Ограниченное удержание процессора во время проверки",s,"web_background_wake",false)
+   }
+   2->{
+    Tile("Локальная модель",if(modelReady)"Готова: "+webModel else "Скачай и выбери модель")
+    ReplyModelPicker("Модель Telegram Web",s.get("web_reply_model"),webModel){s.putDurable("web_reply_model",it);revision++}
+    LinkTile("Скачать или импортировать модель","Qwen и другие локальные модели"){nav("Модели")}
+   }
+   3->{
+    Field("Имена через запятую",s,"web_address_name","Иван Амен, Иван, Ваня, Вань, Ванёк")
+    Text("Например: Иван, Ваня, Вань. Совпадают целые слова, в любом месте сообщения.",color=AmenMuted,fontSize=12.sp)
+    Field("Мой @username",s,"web_address_username")
+    Flag("Диалог в группах","Ответы участникам, давшим согласие",s,"web_group_dialog")
+    Flag("При обращении по имени","Распознавать все указанные варианты",s,"web_address_name_enabled",true)
+    Flag("При упоминании","Реагировать на @username",s,"web_address_mention",true)
+    Flag("При ответе на моё сообщение","Продолжать адресованную беседу",s,"web_address_reply",true)
+    Flag("Приветствия","Привет, доброе утро, добрый день",s,"web_address_greeting")
+    Flag("Общие вопросы","Отвечать на вопросы в выбранных группах",s,"web_address_question")
+    Flag("Поддерживать беседу","Реагировать и на обычные реплики",s,"web_address_conversation")
+    Flag("Автоматическое приглашение","Не отправлять запрос повторно; обычный диалог после согласия",s,"web_auto_invite",true)
+    Flag("Расшифровка Premium","Голосовые после согласия собеседника",s,"web_voice_premium",true)
+    Flag("Разрешение платформы подтверждено","Только при наличии необходимого разрешения Telegram",s,"consent_platform_permission")
+   }
+   4->{
+    Tile("Выбранные чаты",selected.size.toString()+" из "+webBookmarks.size+" · максимум "+WebReplyPolicy.MAX_ROTATION_CHATS+" активных")
+    selected.forEach{row->Tile(row.title,(if(row.target.topic.isBlank())"Чат" else "Топик "+row.target.topic)+" · "+row.model.ifBlank{webModel})}
+    Action("Добавить чат / топик",!running){openWeb()}
+    LinkTile("Управление списком","Включение, отключение и отдельные модели"){nav("Чаты")}
+   }
+   5->{
+    AmenPermissionRow("Уведомления",notifications,if(notifications)"Готово" else "Нужны уведомления")
+    val chatsReady=selected.size in 1..WebReplyPolicy.MAX_ROTATION_CHATS
+    val modelsReady=chatsReady&&selected.all{ReplyModel.ready(this@MainActivity,it.model.ifBlank{webModel})}
+    AmenPermissionRow("Чаты",chatsReady,selected.size.toString()+" выбрано")
+    AmenPermissionRow("Модели",modelsReady,if(modelsReady)"Готовы" else "Назначь модели выбранным чатам")
+    Tile("Как работает служба","После запуска можно вернуться в меню или свернуть приложение. Рабочий Web показывает именно окно службы. При сбое подключения статус и причина отображаются отдельно.")
+    Action("Запустить и открыть рабочий чат",notifications&&chatsReady&&modelsReady&&!running&&s.flag("consent_platform_permission")){
+     s.setFlag("web_background_start_confirmed",true);startWeb()
+     if(s.flag("web_background_requested"))nav("Рабочий Web")
+    }
+    if(!s.flag("consent_platform_permission"))Text("Проверь разрешение платформы на шаге 4.",color=AmenMuted,fontSize=12.sp)
+   }
+  }
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+   if(webSetupStep>0)OutlinedButton(onClick={webStep(webSetupStep-1)},modifier=Modifier.weight(1f)){Text("Назад")}
+   if(webSetupStep<5)Button(onClick={webStep(webSetupStep+1)},modifier=Modifier.weight(1f)){Text("Далее")}
+  }
  }
- Tile("3. Как общаться","Включи автоматическое приглашение. В группе собеседник отвечает «Да» на сообщение помощника, в личке — «Да» после приветствия. Далее обычное общение без команд.")
- LinkTile("Правила ответов","Упоминания, ответы, приветствия, вопросы"){nav("Правила ответов")}
- Flag("Не выключать экран в Web","Пока окно Telegram Web открыто. Не заменяет фоновую службу.",s,"web_keep_screen",false)
- Flag("Расшифровка Telegram Premium","В личном Web-чате использует кнопку Telegram после согласия собеседника. Без отдельной голосовой модели.",s,"web_voice_premium",true)
- Tile("Работа в фоне","Отдельная служба Web с уведомлением. Android может ограничить скрытый WebView и сеть в режиме сна.")
+ LinkTile("Фоновая работа и диагностика","Статус, питание и ошибки"){nav("Фоновый Web")}
+ LinkTile("Помощь","Инструкция по подключению"){nav("Помощь")}
  ChatToggle("Скриншоты в Web","Могут показать личные сообщения и коды входа.",s.flag("web_capture_allowed")){s.setFlag("web_capture_configured",true);s.setFlag("web_capture_allowed",it);revision++}
- LinkTile("Помощь по подключению","Инструкция для Web и бота"){nav("Помощь")}
- if(showTd)LinkTile("TDLib с API","Полный каталог и фоновая служба"){nav("Личный аккаунт")}
  }
  "Рабочий Web"->ScreenContent {
  AmenSection("Рабочий Web","Тот же WebView фоновой службы, а не новый вход")
@@ -532,7 +587,7 @@ class MainActivity:ComponentActivity(){
  val allowedGroups=if(SenderPolicy.mode(s)==SenderMode.PERSONAL)personalLists.chats.count{it.kind=="group"&&PersonalPermissions.enabled(s,personalLists.owner,"group",it.id)} else remember(revision){runCatching{val token=s.secret("bot");if(token.isBlank())0 else ChatDirectory(s,token).let{d->d.all().count{it.group&&it.topic==0L&&d.enabled(it)}}}.getOrDefault(0)}
  val knowledgeCount=remember(revision){KnowledgeFolders.count(s)+runCatching{LearningStore(s).examples().count{it.enabled}}.getOrDefault(0)}
  AmenHero(if(webSelected)webFresh&&ActivityGate.allowed(s) else running&&!AssistantService.botDiscoveryOnly)
- if(webSelected){AmenWebState(webRunning,webFresh,webServiceStatus,webBookmarks.count{it.enabled},webBookmarks.size);if(webRunning&&!webFresh)LinkTile("Проверить рабочий Web","Посмотреть фактическое окно Telegram"){nav("Рабочий Web")}}
+ if(webSelected){AmenWebState(webRunning,webFresh,webServiceStatus,webBookmarks.count{it.enabled},webBookmarks.size);if(webRunning&&!webFresh)LinkTile("Проверить подключение","Посмотреть фактическое окно Telegram"){nav("Рабочий Web")}}
  AmenMetrics(s.repliesToday(),if(webSelected&&showWeb)webBookmarks.count{it.enabled} else allowedGroups,knowledgeCount,if(webSelected)"разрешено\nчатов и тем" else "разрешено\nгрупп")
  AmenPower(running||webSelected&&webRunning,autoReply=if(webSelected)webFresh&&ActivityGate.allowed(s) else s.flag("auto_send")&&ActivityGate.allowed(s)&&!AssistantService.botDiscoveryOnly,animate=motion,onClick={
  if(webSelected&&WebBackgroundService.running){stopWeb()}
@@ -545,6 +600,7 @@ class MainActivity:ComponentActivity(){
  else if(activeProfile==ConnectionProfile.BOT&&runCatching{s.secret("bot")}.getOrDefault("").isBlank()){nav("Подключение Telegram")}
  else{runCatching{ConnectionProfiles.activate(s,checkNotNull(activeProfile));startForegroundService(Intent(this@MainActivity,AssistantService::class.java));if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS)}.onFailure{status="Не удалось запустить фоновую службу"}}
  })
+ if(webSelected)Action(if(webRunning)"Открыть рабочий чат" else "Настроить Telegram Web"){nav(if(webRunning)"Рабочий Web" else "Telegram Web без API")}
  AmenShortcuts(listOf(AmenShortcut("Чаты и группы","Разрешения и топики",if(webSelected)"Чаты" else if(SenderPolicy.mode(s)==SenderMode.PERSONAL)"Личные чаты Telegram" else "Чаты"),AmenShortcut("Правила ответов","Автоматизация","Правила ответов"),AmenShortcut("Быстрые ответы","Шаблон и правила","Быстрые ответы"),AmenShortcut("Настройки","Подключения и система","Настройки")),compact=true,nav=nav)
  if(showWeb)LinkTile("Telegram Web","Личный аккаунт · "+webBookmarks.size+" сохранённых чатов и тем"){nav("Telegram Web без API")}
  if(showBot)LinkTile("Telegram Bot","Обычный бот и Business"){nav("Бот")}
@@ -768,8 +824,8 @@ class MainActivity:ComponentActivity(){
  Tile("Согласие","В группе ответь «Да» именно на приглашение. В личке достаточно «Да» после приветствия. Опрос с кнопками пока не подключён. Согласия действуют в текущем сеансе.")
  Flag("При упоминании","Обращение по @username",s,"web_address_mention",true)
  Field("Мой @username",s,"web_address_username")
- Flag("При обращении по имени","Имя в начале сообщения",s,"web_address_name_enabled",true)
- Field("Имя для обращений",s,"web_address_name","Иван Амен")
+ Flag("При обращении по имени","Все варианты имени в любом месте сообщения",s,"web_address_name_enabled",true)
+ Field("Имена через запятую",s,"web_address_name","Иван Амен, Иван, Ваня, Вань, Ванёк")
  Flag("При ответе на моё сообщение","Подтверждённый исходящий текст в открытом топике",s,"web_address_reply",true)
  Flag("Приветствия в группе","Привет, доброе утро и другие приветствия",s,"web_address_greeting")
  Flag("Общие вопросы в группе","Вопросы участников с согласием; не все сообщения подряд",s,"web_address_question")

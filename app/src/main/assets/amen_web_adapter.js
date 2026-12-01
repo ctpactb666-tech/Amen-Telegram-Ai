@@ -117,12 +117,22 @@ function groupSender(c){
  return ids.length===1&&positive(ids[0])?ids[0]:'';
 }
 function groupAddress(c,text,rules){
- const name=(rules.name||'').trim().toLowerCase();
+ const names=String(rules.name||'').split(/[,;\n]+/u).map(n=>n.trim().toLowerCase().replace(/\s+/gu,' ')).filter(n=>n.length>0&&n.length<=80).slice(0,30);
  const username=(rules.username||'').trim().replace(/^@/,'').toLowerCase();
  const lower=text.toLowerCase();
  const word=(s)=>s.replace(/[^a-z0-9_]/gi,'');
  if(rules.mention&&/^[a-z0-9_]{1,32}$/i.test(username)&&new RegExp('(^|[^a-z0-9_])@'+word(username)+'(?![a-z0-9_])','i').test(text))return true;
- if(rules.nameEnabled&&name&&(lower===name||lower.startsWith(name+',')||lower.startsWith(name+' ')||lower.startsWith(name+':')))return true;
+ if(rules.nameEnabled){
+  const normalized=lower.replace(/\s+/gu,' ');
+  const isWord=ch=>!!ch&&/[\p{L}\p{N}_]/u.test(ch);
+  for(const name of names){
+   let at=normalized.indexOf(name);
+   while(at>=0){
+    if(!isWord(normalized[at-1])&&!isWord(normalized[at+name.length]))return true;
+    at=normalized.indexOf(name,at+1);
+   }
+  }
+ }
  if(rules.reply&&positive(c.bubble.dataset.replyToMid)&&c.bubble.dataset.replyToPeerId===c.target.peer){
   const originals=Array.from(c.chat.querySelectorAll('.bubble[role="article"][data-mid][data-peer-id][data-timestamp]')).filter(b=>b.dataset.mid===c.bubble.dataset.replyToMid&&b.dataset.peerId===c.target.peer);
   if(originals.length===1&&originals[0].classList.contains('is-out'))return true;

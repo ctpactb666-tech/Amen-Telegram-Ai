@@ -71,6 +71,10 @@ function smoke(source, log) {
  gr.state.message="Доброе утро!";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="@group:777:Доброе утро!","consenting group greeting");
  assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,{...rules,members:[]}).command==="","no group consent no answer");
  gr.state.message="Иван Амен, помоги";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command.startsWith("@group:777:"),"address by name");
+ const aliasRules={...rules,name:"Иван Амен, Иван, Ваня, Вань, Ванёк",mention:false,question:false,greeting:false,conversation:false,reply:false};
+ for(const value of ["Ваня, всё сломалось","Иван!","Слушай, Вань, помоги","Привет, Ванёк","ИВАН АМЕН: вопрос"]){gr.state.message=value;assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,aliasRules).command.startsWith("@group:777:"),"alias "+value);}
+ for(const value of ["диван сломался","Иванов приехал","Ванюшка приехал"]){gr.state.message=value;assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,aliasRules).command==="","not a whole alias "+value);}
+ gr.state.message="Ваня, всё сломалось";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,{...aliasRules,members:[]}).command==="","alias does not override consent");
  gr.state.message="@amen что делать?";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command.startsWith("@group:777:"),"mention");
  gr.state.message="Как перезагрузить телефон?";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command.startsWith("@group:777:"),"group question");
  gr.state.message="Друзья, я приехал с отдыха";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,{...rules,conversation:true}).command.startsWith("@group:777:"),"consented conversation without question mark");

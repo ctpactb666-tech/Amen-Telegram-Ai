@@ -92,7 +92,7 @@ class TelegramWebActivity:Activity(){
   retry=Button(this).apply{text="Перезагрузить Web"}
   inspect=Button(this).apply{text="Тест связи"}
   capture=Button(this).apply{text="Скриншоты"}
-  arm=Button(this).apply{text="Запустить ИИ"}
+  arm=Button(this).apply{text="Запустить в фоне"}
   stop=Button(this).apply{text="Стоп";isEnabled=false}
   rotate=Button(this).apply{text="Несколько чатов"}
   favorites=Button(this).apply{text="Выбранные (0)"}
@@ -539,10 +539,26 @@ class TelegramWebActivity:Activity(){
  }
  private fun requestStart(){
   if(!active||job!=null||visibleTarget==null)return
-  if(!localReady()){label.text="Выбери установленную локальную модель в настройках";return}
-  AlertDialog.Builder(this,R.style.AmenWebDialog).setTitle("Запустить локальный ИИ?")
-   .setMessage("Ответы отправляются от твоего аккаунта с отметкой Amen AI. Помощник приглашает собеседников к общению; после согласия они пишут обычные сообщения. Правила ответов выбираются в настройках. Этот режим работает в открытом окне; для фоновой работы используй главную кнопку.")
-   .setNegativeButton("Отмена",null).setPositiveButton("Запустить"){_,_->if(active&&job==null){ai.isChecked=true;start()}}.show()
+  val selected=runCatching{bookmarks.all().filter{it.enabled}}.getOrDefault(emptyList())
+  if(selected.size !in 1..WebReplyPolicy.MAX_ROTATION_CHATS){label.text="Выбери от одного до трёх чатов";return}
+  if(selected.any{!ReplyModel.ready(this,it.model.ifBlank{ReplyModel.webDefault(s)})}){label.text="Назначь установленную модель выбранным чатам";return}
+  if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){label.text="Вернись в мастер Web и разреши уведомления";return}
+  if(!s.flag("consent_platform_permission")){label.text="Проверь разрешение платформы в мастере Web";return}
+  if(AssistantService.running||WebBackgroundService.running)return
+  AlertDialog.Builder(this,R.style.AmenWebDialog).setTitle("Запустить фоновый Web?")
+   .setMessage("Служба продолжит работу при переходе в меню. Ответы отправляются по выбранным правилам и с согласием собеседников. Открой «Рабочий чат» на главном экране для наблюдения.")
+   .setNegativeButton("Отмена",null).setPositiveButton("Запустить"){_,_->
+    if(active&&job==null){
+     runCatching{
+      CookieManager.getInstance().flush()
+      ConnectionProfiles.activate(s,ConnectionProfile.WEB)
+      s.setFlag("web_background_start_confirmed",true)
+      s.setFlag("web_background_requested",true)
+      startForegroundService(android.content.Intent(this,WebBackgroundService::class.java))
+      finish()
+     }.onFailure{s.setFlag("web_background_requested",false);label.text="Не удалось запустить фоновый Web"}
+    }
+   }.show()
  }
  private fun start(rotation:List<Destination> = emptyList()){
   if(job!=null||inspectJob?.isActive==true||!active||pageLoading||pageFailed||rendererGone)return

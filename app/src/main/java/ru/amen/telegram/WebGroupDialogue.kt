@@ -15,7 +15,7 @@ internal class WebGroupDialogue(private val s:Store){
   if(!t.peer.startsWith("-"))return JSONObject().put("privateInvite",invitePending(t)).toString()
   return JSONObject().put("enabled",s.flag("web_group_dialog",false))
    .put("members",JSONArray((members[t]?:emptySet<String>()).toList()))
-   .put("name",s.get("web_address_name","Иван Амен"))
+   .put("name",s.get("web_address_name","Иван Амен, Иван, Ваня, Вань, Ванёк"))
    .put("username",s.get("web_address_username",""))
    .put("nameEnabled",s.flag("web_address_name_enabled",true))
    .put("mention",s.flag("web_address_mention",true))
