@@ -33,6 +33,8 @@ class AssistantService:Service(){
  val usePersonal=s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL
   val n=Notification.Builder(this,"assistant").setSmallIcon(R.drawable.ic_amen).setContentTitle("Amen Telegram AI").setContentText(if(usePersonal)"Личный аккаунт: автоматизация" else if(scanOnly)"Telegram: поиск чатов без ответов" else "Telegram Business: фоновый режим").setOngoing(true).setContentIntent(open).addAction(Notification.Action.Builder(null,"Остановить",stop).build()).build()
  startForeground(10,n)
+ val required=if(usePersonal)ConnectionProfile.TDLIB else ConnectionProfile.BOT
+ if(s.flag("web_mode_selected")||required !in ConnectionProfiles.selected(s)){ServiceRecovery.clear(s);stopSelf();return START_NOT_STICKY}
  if((usePersonal&&PersonalAccount.state.value.phase!="ready")||(!usePersonal&&SenderPolicy.mode(s)==SenderMode.PERSONAL)){ServiceRecovery.clear(s);stopSelf();return START_NOT_STICKY}
  if(job?.isActive!=true&&intent!=null){ServiceRecovery.rememberStart(s,scanOnly);ServiceRecovery.clearFailure(s)}
  if(intent==null||intent?.action=="ROOT_BOOT"){s.log(if(intent?.action=="ROOT_BOOT")"Root PRO: автозапуск бота; старые события пропускаются" else "Android восстановил службу бота; прежние события пропускаются");botStatus="Восстановление подключения…"}
@@ -60,7 +62,7 @@ class AssistantService:Service(){
  var lastLink:DefaultLink?=null;var offlineWait=2000L
  while(currentCoroutineContext().isActive&&running){
  try{
- if(SenderPolicy.mode(s)!=SenderMode.BOT||s.flag("web_mode_selected")){stopForFailure("Выбран другой способ подключения");return}
+ if(SenderPolicy.mode(s)!=SenderMode.BOT||s.flag("web_mode_selected")||ConnectionProfile.BOT !in ConnectionProfiles.selected(s)){stopForFailure("Выбран другой способ подключения");return}
  val token=s.secret("bot");if(!token.matches(Regex("[0-9]+:[A-Za-z0-9_-]+"))){stopForFailure("Нет действительного формата Bot Token. Проверь подключение.");return}
  val link=NetworkRecovery.snapshot(applicationContext)
  if(NetworkRecoveryPolicy.changed(lastLink,link)){

@@ -143,11 +143,12 @@ class MainActivity:ComponentActivity(){
  }
  val loginPage=if(loginPreference=="qr")"Вход через QR-код" else "Вход по телефону"
  fun backDestination()=if(botHub&&page!="Бот")"Бот" else if(page=="Telegram API")loginPage else LayoutPolicy.parent(page)
- val webSelected=remember(revision){showWeb&&(s.flag("web_mode_selected")||!showBot&&!showTd)}
+ val activeProfile=remember(revision){ConnectionProfiles.active(s)}
+ val webSelected=activeProfile==ConnectionProfile.WEB
  fun openWebBookmark(row:WebBookmark?){
   if(!showWeb){status="Включи Telegram Web в подключениях.";return}
   if(AssistantService.running){status="Сначала останови службу Bot API или TDLib.";return}
-  ServiceRecovery.clear(s);s.setFlag("web_mode_selected",true);revision++
+  ConnectionProfiles.activate(s,ConnectionProfile.WEB);revision++
   val intent=Intent(this@MainActivity,TelegramWebActivity::class.java)
   if(row!=null){intent.putExtra("web_peer",row.target.peer);intent.putExtra("web_topic",row.target.topic)}
   startActivity(intent)
@@ -327,7 +328,7 @@ class MainActivity:ComponentActivity(){
  Text("Выбери, кто отправляет сообщения",fontSize=15.sp,fontWeight=FontWeight.Bold)
  Text("Режимы не переключаются автоматически. Для смены режима останови службу.",fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)
  if(running)Action("Остановить службу для смены режима"){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
- if(showWeb)Surface(onClick={ServiceRecovery.clear(s);s.setFlag("web_mode_selected",true);revision++;status="Выбран Web. Открой чат и запусти автоответчик."},enabled=!running&&!busy,color=panel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(webSelected)cyan else AmenBorder),modifier=Modifier.fillMaxWidth()){
+ if(showWeb)Surface(onClick={ConnectionProfiles.activate(s,ConnectionProfile.WEB);revision++;status="Выбран Web. Открой чат и запусти автоответчик."},enabled=!running&&!busy,color=panel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(webSelected)cyan else AmenBorder),modifier=Modifier.fillMaxWidth()){
   Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
    Icon(Icons.Outlined.AccountCircle,contentDescription=null,tint=cyan,modifier=Modifier.size(30.dp))
    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
@@ -339,8 +340,8 @@ class MainActivity:ComponentActivity(){
   }
  }
  SenderMode.entries.filter{if(it==SenderMode.PERSONAL)showTd else showBot}.forEach{item->
-  val selected=!webSelected&&sender==item
-  Surface(onClick={ServiceRecovery.clear(s);s.setFlag("web_mode_selected",false);s.put("sender_mode",item.name);revision++;status="Режим сохранён. Настрой разрешения перед запуском."},enabled=!running&&!busy,color=panel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(selected)cyan else AmenBorder),modifier=Modifier.fillMaxWidth()){
+  val selected=activeProfile==(if(item==SenderMode.PERSONAL)ConnectionProfile.TDLIB else ConnectionProfile.BOT)
+  Surface(onClick={ConnectionProfiles.activate(s,if(item==SenderMode.PERSONAL)ConnectionProfile.TDLIB else ConnectionProfile.BOT);revision++;status="Режим сохранён. Настрой разрешения перед запуском."},enabled=!running&&!busy,color=panel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(selected)cyan else AmenBorder),modifier=Modifier.fillMaxWidth()){
    Row(Modifier.background(Brush.horizontalGradient(listOf(if(selected)cyan.copy(alpha=.08f) else Color.Transparent,Color.Transparent))).padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
     Icon(if(item==SenderMode.PERSONAL)Icons.Outlined.AccountCircle else Icons.Outlined.SmartToy,contentDescription=null,tint=if(selected)cyan else violet,modifier=Modifier.size(30.dp))
     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
@@ -352,10 +353,11 @@ class MainActivity:ComponentActivity(){
    }
   }
  }
- if(webSelected){
+ if(activeProfile==null){Tile("Способ не выбран","Выбери активное подключение перед запуском автоответчика.")}
+ else if(webSelected){
  Action("Открыть личные чаты и группы",!running){openWeb()}
  LinkTile("Настройка Web и локального ИИ","Без API ID и API Hash"){nav("Telegram Web без API")}
- }else if(sender==SenderMode.PERSONAL){
+ }else if(activeProfile==ConnectionProfile.TDLIB){
   LinkTile("Личный аккаунт",if(account.phase=="ready")"Сессия подключена" else "Войти по телефону или QR-коду"){nav("Личный аккаунт")}
   if(account.phase=="ready")LinkTile("Мои группы и чаты","Открытые, закрытые, архив и топики"){nav("Личные чаты Telegram")}
  }else LinkTile("Подключение бота","Токен и проверка доступа"){nav("Telegram Business")}
@@ -456,17 +458,20 @@ class MainActivity:ComponentActivity(){
  AmenMetrics(s.repliesToday(),if(webSelected&&showWeb)webBookmarks.map{it.target.peer}.distinct().size else allowedGroups,knowledgeCount)
  AmenPower(running,autoReply=s.flag("auto_send")&&ActivityGate.allowed(s)&&!AssistantService.botDiscoveryOnly,animate=motion,onClick={
  if(running){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
- else if(showWeb&&(webSelected||!showBot&&!showTd)){openWeb()}
- else if(SenderPolicy.mode(s)==SenderMode.PERSONAL&&!s.flag("personal_transport")){nav("Правила ответов")}
- else if(SenderPolicy.mode(s)==SenderMode.PERSONAL&&PersonalAccount.state.value.phase!="ready"){nav("Личный аккаунт")}
- else if(SenderPolicy.mode(s)==SenderMode.BOT&&runCatching{s.secret("bot")}.getOrDefault("").isBlank()){nav("Подключение Telegram")}
- else{runCatching{startForegroundService(Intent(this@MainActivity,AssistantService::class.java));if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS)}.onFailure{status="Не удалось запустить фоновую службу"}}
+ else if(profiles.isEmpty()){nav("Подключение Telegram")}
+ else if(activeProfile==null){nav("Отправитель")}
+ else if(webSelected){openWeb()}
+ else if(activeProfile==ConnectionProfile.TDLIB&&!s.flag("personal_transport")){nav("Правила ответов")}
+ else if(activeProfile==ConnectionProfile.TDLIB&&PersonalAccount.state.value.phase!="ready"){nav("Личный аккаунт")}
+ else if(activeProfile==ConnectionProfile.BOT&&runCatching{s.secret("bot")}.getOrDefault("").isBlank()){nav("Подключение Telegram")}
+ else{runCatching{ConnectionProfiles.activate(s,checkNotNull(activeProfile));startForegroundService(Intent(this@MainActivity,AssistantService::class.java));if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS)}.onFailure{status="Не удалось запустить фоновую службу"}}
  })
  AmenShortcuts(listOf(AmenShortcut("Чаты и группы","Разрешения и топики",if(webSelected)"Чаты" else if(SenderPolicy.mode(s)==SenderMode.PERSONAL)"Личные чаты Telegram" else "Чаты"),AmenShortcut("Правила ответов","Автоматизация","Правила ответов"),AmenShortcut("Быстрые ответы","Шаблон и правила","Быстрые ответы"),AmenShortcut("Настройки","Подключения и система","Настройки")),compact=true,nav=nav)
  if(showWeb)LinkTile("Telegram Web","Личный аккаунт · "+webBookmarks.size+" сохранённых чатов и тем"){nav("Telegram Web без API")}
  if(showBot)LinkTile("Telegram Bot","Обычный бот и Business"){nav("Бот")}
  if(showTd)LinkTile("API ID / Hash","Личный аккаунт TDLib"){nav("Личный аккаунт")}
  LinkTile("Мои подключения",profiles.joinToString(" · "){it.label}.ifBlank{"Выбери нужные способы"}){nav("Подключение Telegram")}
+ if(profiles.isNotEmpty())LinkTile("От чьего имени отвечать",activeProfile?.label?:"Выбери активный режим"){nav("Отправитель")}
  if(showWeb)Tile("Telegram Web · сохранённые чаты",webBookmarks.size.toString()+" · не означает активную работу. Автоответы только в открытом Web-окне.")
  if(running&&AssistantService.botDiscoveryOnly)Tile("Поиск обычного бота","Это не Web. Автоответы отключены.")
 
