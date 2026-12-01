@@ -244,27 +244,17 @@ class MainActivity:ComponentActivity(){
  val confirmed=verified>0L&&s.get("web_last_check")=="verified"
  val webState=WebReplyPolicy.connectionState(s.get("web_last_check"),verified)
  AmenStatus(false,inactiveText=webState)
- val steps=SetupGuide.web(webReady,confirmed,!running)
- Tile("Отправитель","Твой личный аккаунт. Обычного бота добавлять в группу не нужно.")
- Tile("Последняя проверка",if(confirmed)"Чат был доступен: "+DateFormat.getDateTimeInstance().format(Date(verified)) else "Чат пока не подтверждён. Вход проверяется в Web.")
- if(s.get("web_last_error").isNotBlank())Tile("Последняя ошибка Web",s.get("web_last_error"))
- Text("При ошибке загрузки открой Web → Настройки → Перезагрузить Web. После перезагрузки запусти ответы вручную.",fontSize=12.sp,color=AmenMuted)
- Text("Подготовка",fontWeight=FontWeight.Bold,fontSize=17.sp)
- steps.forEachIndexed{index,step->SetupStepRow(index+1,step){
-  if(step.destination=="Модели")nav("Модели")
-  else if(!running)openWeb()
-  else status="Сначала останови работающую службу кнопкой ниже."
- }}
+ Tile("1. Локальная модель",if(webReady)"Готова: "+webModel else "Скачай модель без ключа и назначь её для Web.")
  ReplyModelPicker("Модель Telegram Web",s.get("web_reply_model"),webModel){s.putDurable("web_reply_model",it);revision++}
+ if(!webReady)LinkTile("Скачать модель","Qwen 3 4B и другие открытые модели"){nav("Модели")}
+ if(s.get("web_last_error").isNotBlank())Tile("Последняя ошибка",s.get("web_last_error"))
  if(running)Action("Остановить другую службу"){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
- Action(if(confirmed)"Открыть Telegram Web" else "Войти в Telegram Web",!running){openWeb()}
- Text("После входа",fontWeight=FontWeight.Bold,fontSize=17.sp)
- Tile("1. Открой чат или топик","Выбери группу, личку или тему в Telegram. Можно использовать папки и архив.")
- Tile("2. Выбери чат","Открой нужный чат или топик и нажми «Выбрать чат». Выбор сохраняется на телефоне. При повторном входе проверь аккаунт и подтверди чат заново.")
- ChatToggle("Скриншоты в Web","Одна настройка для всех входов в Web. Может показать личные сообщения и коды входа. Защита других экранов не изменяется.",s.flag("web_capture_allowed")){s.setFlag("web_capture_configured",true);s.setFlag("web_capture_allowed",it);revision++}
- Tile("Проверка отправки","В выбранном чате нажми «Проверить отправку» и подтверди тестовое сообщение. Модель для этого не нужна.")
- Tile("3. Запусти ответы","При необходимом разрешении включи локальный ИИ и запусти ответы. /amen_ai — справка; /amen_ai_agree_local вопрос — разовый запрос.")
- Tile("Несколько чатов · в открытом окне","Добавь 2–3 чата в выбранные, затем Настройки → Несколько чатов. Amen поочерёдно открывает их при активном окне. Первый просмотр устанавливает границу новых сообщений. Возможны пропуски; история не выгружается. Для фоновой работы нужен TDLib.")
+ Tile("2. Войти и выбрать чат","Открой официальный Telegram Web, выбери нужную группу или тему. Нажми «Выбрать чат» и «Запустить ИИ».")
+ Action("Открыть Telegram Web",!running){openWeb()}
+ if(webBookmarks.isNotEmpty())LinkTile("Сохранённые чаты и топики",webBookmarks.size.toString()+" · настройки сохранены"){nav("Чаты")}
+ Tile("3. Как получить ответ","/amen_ai — инструкция для собеседника. /amen_ai_yes вопрос — добровольный запрос локальному ИИ. Обычная переписка не обрабатывается.")
+ Tile("Работа в фоне","Web отвечает только пока его окно активно. При закрытии ответы прекращаются; чаты, модели и сессия сохраняются. Для фоновой службы нужен API/TDLib или бот.")
+ ChatToggle("Скриншоты в Web","Могут показать личные сообщения и коды входа.",s.flag("web_capture_allowed")){s.setFlag("web_capture_configured",true);s.setFlag("web_capture_allowed",it);revision++}
  LinkTile("Помощь по подключению","Инструкция для Web и бота"){nav("Помощь")}
  if(showTd)LinkTile("TDLib с API","Полный каталог и фоновая служба"){nav("Личный аккаунт")}
  }
@@ -679,7 +669,7 @@ class MainActivity:ComponentActivity(){
  if(webSelected){
  AmenSection("Правила Telegram Web","Отдельный режим")
  Tile("Разрешённый чат","Открой чат или топик и явно запусти автоответчик. При смене чата он остановится.")
- Tile("Локальные ответы","/amen_ai — справка; /amen_ai_agree_local вопрос — добровольный запрос к локальному ИИ.")
+ Tile("Локальные ответы","/amen_ai — справка; /amen_ai_yes вопрос — добровольный запрос к локальному ИИ.")
  LinkTile("Локальная модель","Выбор модели на устройстве"){nav("Модели")}
  LinkTile("Манера общения",TonePolicy.selected(s).label){nav("Манера общения")}
  LinkTile("Режим активности","Расписание и пауза"){nav("Режим активности")}
@@ -1085,7 +1075,7 @@ class MainActivity:ComponentActivity(){
  Text("Личный аккаунт через Telegram Web",fontWeight=FontWeight.Bold)
  Tile("1. Модель и вход","Открой подключение Telegram Web, выбери локальную модель. Войди в официальный Web по QR или номеру. Бот в группе не нужен.")
  Tile("2. Чат","Открой нужную группу, личку или топик, нажми «Проверить чат». Добавь закладку при необходимости.")
- Tile("3. Автоответы","При наличии необходимого разрешения включи локальный ИИ и запусти автоответы. Собеседник отправляет /amen_ai_agree_local и свой вопрос. Отправка маркируется как автоответчик.")
+ Tile("3. Автоответы","При наличии необходимого разрешения включи локальный ИИ и запусти автоответы. Собеседник отправляет /amen_ai_yes и свой вопрос. Отправка маркируется как автоответчик.")
  Tile("4. Несколько чатов и ограничения","В настройках Web можно явно выбрать 2–3 закладки для экспериментальной поочерёдной проверки. Выход или неожиданная смена чата останавливают работу. Возможны пропуски. Для фоновой работы нужен TDLib с API ID и Hash.")
  LinkTile("Настройка Telegram Web","Подключение личного аккаунта"){nav("Telegram Web без API")}
  }
@@ -1508,7 +1498,6 @@ class MainActivity:ComponentActivity(){
  var format by rememberSaveable{mutableStateOf("Все")}
  var url by remember{mutableStateOf("")}
  var checksum by remember{mutableStateOf("")}
- var accessEntry by remember{mutableStateOf<CatalogEntry?>(null)}
  var deleteCandidate by remember{mutableStateOf<File?>(null)}
  val installed=remember(revision){ModelFiles.list(this@MainActivity)}
  val currentModel=s.get("model_"+ModelPolicy.provider(s))
@@ -1517,7 +1506,7 @@ class MainActivity:ComponentActivity(){
   if(file.extension.equals("gguf",true)&&!GgufEngine.available){status="Нужна полная сборка с GGUF";return}
   s.put("provider","Локальная модель");s.put("model_Локальная модель",file.name);p="Локальная модель";revision++;status="Выбрана: "+file.name
  }
- fun download(source:String,hash:String,label:String,useToken:Boolean=true){
+ fun download(source:String,hash:String,label:String,useToken:Boolean=false){
   if(busy||source.isBlank())return
   busy=true;status="";transfer="Подключение…";transferFraction=null;downloadingModel=label
   val task=scope.launch(start=CoroutineStart.LAZY){
@@ -1582,12 +1571,12 @@ class MainActivity:ComponentActivity(){
       Column(Modifier.weight(1f)){Text(entry.title,fontSize=14.sp,fontWeight=FontWeight.Bold,lineHeight=18.sp);Text(entry.size+" · "+if(entry.file.endsWith(".gguf"))"GGUF" else "MediaPipe",fontSize=11.sp,color=AmenMuted)}
      }
      Text(entry.notes,fontSize=12.sp,color=AmenMuted,lineHeight=16.sp)
-     Text(if(entry.requiresAccess)"Требуется лицензия и HF-токен" else "Открытая загрузка · без ключа",fontSize=11.sp,color=if(entry.requiresAccess)violet else AmenGreen)
+     Text("Открытая загрузка · без ключа",fontSize=11.sp,color=AmenGreen)
      Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
       TextButton(onClick={runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(entry.page)))}.onFailure{status="Не удалось открыть страницу модели"}},contentPadding=PaddingValues(horizontal=4.dp)){Text("Лицензия",fontSize=12.sp)}
       Spacer(Modifier.weight(1f))
-      Button(enabled=!busy&&compatible&&!active,onClick={if(file!=null)activateLocal(file) else if(entry.requiresAccess)accessEntry=entry else download(entry.download,"",entry.title,false)},contentPadding=PaddingValues(horizontal=12.dp,vertical=6.dp)){
-       Text(when{loading->"Загрузка…";!compatible->"Нужна Full";active->"Активна";file!=null->"Выбрать";entry.requiresAccess->"Доступ / скачать";else->"Скачать"},fontSize=12.sp)
+      Button(enabled=!busy&&compatible&&!active,onClick={if(file!=null)activateLocal(file) else download(entry.download,"",entry.title,false)},contentPadding=PaddingValues(horizontal=12.dp,vertical=6.dp)){
+       Text(when{loading->"Загрузка…";!compatible->"Нужна Full";active->"Активна";file!=null->"Выбрать";else->"Скачать"},fontSize=12.sp)
       }
      }
     }
@@ -1595,25 +1584,10 @@ class MainActivity:ComponentActivity(){
   }
   if(entries.isEmpty())Text("Модели не найдены. Измени поиск или формат.",color=AmenMuted)
   }
-  accessEntry?.let{entry->
-   AlertDialog(onDismissRequest={accessEntry=null},title={Text("Доступ к "+entry.title,fontSize=17.sp)},text={
-    Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
-     Text("Hugging Face требует согласия с условиями Gemma. Войди в свой аккаунт, прими условия и создай токен с правом чтения этой модели.",fontSize=13.sp,lineHeight=18.sp)
-     TextButton(onClick={runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(entry.page)))}}){Text("Открыть лицензию")}
-     TextButton(onClick={runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://huggingface.co/settings/tokens")))}}){Text("Создать HF-токен")}
-     SecretField("HF-токен (hf_…)",s,"hf")
-    }
-   },confirmButton={TextButton(onClick={
-    val token=runCatching{s.secret("hf")}.getOrDefault("")
-    if(!token.matches(Regex("hf_[A-Za-z0-9]+"))){status="Ошибка: сохрани действительный HF-токен";accessEntry=null}
-    else{accessEntry=null;download(entry.download,"",entry.title,true)}
-   }){Text("Скачать")}},dismissButton={TextButton(onClick={accessEntry=null}){Text("Отмена")}})
-  }
   if(!GgufEngine.available)Tile("GGUF","Для запуска GGUF установи полную сборку. Модели .task доступны в обычной версии.")
   TextButton(onClick={advanced=!advanced},modifier=Modifier.fillMaxWidth()){Text(if(advanced)"Скрыть настройки" else "Импорт и настройки");Icon(if(advanced)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
   if(advanced){
-   Text("Модели Gemma требуют принятия лицензии Hugging Face и токена чтения.",fontSize=12.sp,color=AmenMuted)
-   SecretField("Hugging Face read token",s,"hf")
+   Text("Каталог и ручная загрузка используют открытые ссылки без HF-токена.",fontSize=12.sp,color=AmenMuted)
  Action("Импортировать модель с телефона",!busy){picker.launch(arrayOf("*/*"))}
  OutlinedTextField(url,{url=it},label={Text("Прямая HTTPS-ссылка на .task / .gguf")},modifier=Modifier.fillMaxWidth())
  OutlinedTextField(checksum,{checksum=it},label={Text("SHA-256 (необязательно)")},modifier=Modifier.fillMaxWidth())

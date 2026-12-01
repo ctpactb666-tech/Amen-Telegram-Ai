@@ -50,6 +50,8 @@ class WebReplyPolicyTest {
   assertNull(WebReplyPolicy.query("Привет"))
   assertNull(WebReplyPolicy.query("/amen_ai_local Привет"))
   assertEquals("Привет",WebReplyPolicy.query("/amen_ai_agree_local Привет"))
+  assertEquals("Привет",WebReplyPolicy.query("/amen_ai_yes Привет"))
+  assertNull(WebReplyPolicy.query("/amen_ai_yes "))
   assertNull(WebReplyPolicy.query("/amen_ai_agree_local "))
  }
  @Test fun invalidTargetFails(){assertFalse(t.copy(peer="").valid());assertFalse(t.copy(topic="oops").valid());assertFalse(t.copy(route="").valid())}

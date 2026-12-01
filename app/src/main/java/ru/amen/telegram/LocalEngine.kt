@@ -52,7 +52,7 @@ object LocalEngine {
   if(info.lowMemory){closeEngine();error("Недостаточно свободной ОЗУ. Закрой другие приложения или выбери меньшую модель.")}
   if(loaded()&&fingerprint==id)return engine
   closeEngine()
-  if(file.extension.equals("gguf",true)){ModelFiles.validate(file,file.name);try{GgufEngine.open(file)}catch(e:Exception){runCatching{GgufEngine.close()};throw e};ggufLoaded=true;fingerprint=id;resident=true;return null}
+  if(file.extension.equals("gguf",true)){am.getMemoryInfo(info);check(!info.lowMemory&&LocalRamPolicy.canLoad(file.length(),info.availMem,info.threshold)){"Недостаточно свободной ОЗУ для этой GGUF-модели. Закрой приложения или выбери Q4 / меньшую модель."};ModelFiles.validate(file,file.name);try{GgufEngine.open(file)}catch(e:Exception){runCatching{GgufEngine.close()};throw e};ggufLoaded=true;fingerprint=id;resident=true;return null}
   val cap=if(file.name.contains("ekv1280",true))1280 else 2048
   val options=LlmInference.LlmInferenceOptions.builder().setModelPath(file.absolutePath).setMaxTokens(cap).build()
   return LlmInference.createFromOptions(context.applicationContext,options).also{engine=it;fingerprint=id;resident=true}

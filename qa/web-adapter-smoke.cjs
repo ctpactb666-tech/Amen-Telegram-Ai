@@ -37,6 +37,7 @@ function smoke(source, log) {
  assert(f.api.snapshot(expected,"12",armedAt,true).command==="","duplicate ID ignored");
  assert(f.api.snapshot(expected,"11",stamp*1000+1,true).command==="","pre-start message ignored");
  assert(f.api.snapshot(expected,"11",armedAt,false).command==="","AI disabled");
+ f.state.message="/amen_ai_yes test";assert(f.api.snapshot(expected,"11",armedAt,true).command==="/amen_ai_yes test","short explicit opt-in");
  f.state.message="ordinary message";assert(f.api.snapshot(expected,"11",armedAt,true).command==="","ordinary text ignored");
  f.state.message="/amen_ai";assert(f.api.snapshot(expected,"11",armedAt,false).command==="/amen_ai","help works with AI disabled");
  f.state.outgoing=true;assert(f.api.snapshot(expected,"11",armedAt,true).command==="","outgoing excluded");f.state.outgoing=false;
@@ -61,7 +62,7 @@ function smoke(source, log) {
  assert(y.api.prepare(yd,"",true)==="prepared","test prepared");
  y.input.textContent="changed";y.input.innerText="changed";assert(y.api.commit(yd,"",true)==="draft-only","changed test draft not sent");
  const v=fixture(), vd=v.api.inspect();
- assert(v.api.prepare(vd,"",true)==="prepared"&&v.api.commit(vd,"",true)==="submitted"&&v.state.clicks===1,"manual test clicks once after recheck");
+ assert(v.api.prepare(vd,"",true)==="prepared","test draft prepared");v.state.disabled=true;assert(v.api.commit(vd,"",true)==="send-not-ready"&&v.state.clicks===0,"wait before click");v.state.disabled=false;assert(v.api.commit(vd,"",true)==="submitted"&&v.state.clicks===1,"manual test clicks once after readiness");
  assert(v.state.bodyReads===0,"test sends without reading history");
  const n=fixture(), dest=n.api.inspect();
  assert(n.api.navigate(dest,"https://example.com")==="invalid-route","navigation cannot leave origin");

@@ -17,6 +17,7 @@ object WebReplyPolicy {
   "confirmation-required"->"Telegram требует подтверждения. Проверь окно вручную."
   "invalid-answer"->"Неверный формат сообщения; отправка отменена."
   "draft-not-inserted"->"Не удалось вставить ответ. Проверь поле ввода."
+  "send-not-ready"->"Кнопка отправки Telegram не стала доступна. Текст мог остаться в поле ввода. Проверь его; повторной отправки не будет."
   "draft-only"->"Ответ мог остаться черновиком. Проверь его перед ручной отправкой."
   else->"Результат отправки неизвестен. Проверь чат вручную; автоматического повтора не будет."
  }
@@ -38,8 +39,8 @@ object WebReplyPolicy {
  fun matchesBookmark(expected:Target,expectedTitle:String,current:Target,currentTitle:String)=expected.valid()&&expected==current&&expectedTitle.isNotBlank()&&expectedTitle==currentTitle
  fun rotationAllowed(targets:List<Target>)=targets.size in 2..MAX_ROTATION_CHATS&&targets.all{it.valid()}&&targets.map{it.peer to it.topic}.distinct().size==targets.size&&targets.map{it.route}.distinct().size==targets.size
  const val CONSENT="/amen_ai_agree_local "
- const val NOTICE="Это автоматический помощник Amen AI. Если согласен на разовую обработку только своего вопроса локальной моделью на устройстве владельца, отправь /amen_ai_agree_local и вопрос. Не отправляй чужие данные или секреты. Нет облачной обработки, сохранения вопроса в Amen или обучения. Ответ виден в этом чате. Для отказа просто не используй команду."
- fun query(text:String):String?=text.takeIf{it.startsWith(CONSENT)}?.removePrefix(CONSENT)?.trim()?.takeIf{it.isNotEmpty()&&it.length<=500}
+ const val NOTICE="Это автоматический помощник Amen AI. Если согласен на разовую обработку только своего вопроса локальной моделью на устройстве владельца, отправь /amen_ai_yes и вопрос. Не отправляй чужие данные или секреты. Нет облачной обработки, сохранения вопроса в Amen или обучения. Ответ виден в этом чате. Для отказа просто не используй команду."
+ fun query(text:String):String?=listOf(CONSENT,"/amen_ai_yes ").firstOrNull{text.startsWith(it)}?.let{text.removePrefix(it).trim()}?.takeIf{it.isNotEmpty()&&it.length<=500}
  fun eligible(target:Target,current:Target,mid:Long,baseline:Long,stamp:Long,armedAt:Long,now:Long)=
   target.valid()&&target==current&&mid>baseline&&stamp>=armedAt&&stamp<=now+1000L&&now-stamp<=30000L
 }

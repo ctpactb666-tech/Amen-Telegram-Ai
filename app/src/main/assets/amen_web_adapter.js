@@ -76,7 +76,7 @@ function command(c,allowAi){
  copy.querySelectorAll('.time,.clearfix,reactions-element,.message-time,.spoiler-overlay').forEach(e=>e.remove());
  const text=(copy.textContent||'').trim();
  if(text==='/amen_ai')return text;
- if(allowAi&&text.startsWith('/amen_ai_agree_local ')&&text.length<=521)return text;
+ if(allowAi&&((text.startsWith('/amen_ai_agree_local ')&&text.length<=521)||(text.startsWith('/amen_ai_yes ')&&text.length<=514)))return text;
  return '';
 }
 function snapshot(expected,after,armedAt,allowAi){
@@ -120,7 +120,7 @@ function commit(expected,answer,test=false){
  if(composerGuard(c)||c.input.querySelector('img,video,svg,[data-document-id]'))return 'draft-only';
  if(normalize(c.input.innerText||c.input.textContent||'')!==normalize(answer))return 'draft-only';
  const button=one(c.chat,'.btn-send.send:not(.has-ai-send-style)');
- if(!button||button.disabled||button.getAttribute('aria-disabled')==='true')return 'draft-only';
+ if(!button||button.disabled||button.getAttribute('aria-disabled')==='true')return 'send-not-ready';
  button.click();return 'submitted';
 }
 // Synchronous wrapper for existing smoke tests. Android uses the two stages.

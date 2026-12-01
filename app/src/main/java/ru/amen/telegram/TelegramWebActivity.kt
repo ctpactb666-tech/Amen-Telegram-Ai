@@ -53,7 +53,7 @@ class TelegramWebActivity:Activity(){
   fun bg(color:Int)=GradientDrawable().apply{setColor(color);cornerRadius=dp(14).toFloat()}
   button.background=StateListDrawable().apply{addState(intArrayOf(-android.R.attr.state_enabled),bg(Color.rgb(35,43,67)));addState(intArrayOf(android.R.attr.state_pressed),bg(Color.rgb(76,56,170)));addState(intArrayOf(),bg(if(primary)Color.rgb(30,92,203) else Color.rgb(27,38,64)))}
   button.setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled),intArrayOf()),intArrayOf(Color.rgb(136,150,153),Color.WHITE)))
-  button.isAllCaps=false;button.textSize=14f;button.minHeight=dp(48);button.minimumHeight=dp(48);button.setPadding(dp(8),dp(8),dp(8),dp(8))
+  button.isAllCaps=false;button.textSize=13f;button.minHeight=dp(44);button.minimumHeight=dp(44);button.setPadding(dp(6),dp(4),dp(6),dp(4))
  }
  private var statusJob:Job?=null
  private data class Destination(val target:WebReplyPolicy.Target,val title:String)
@@ -84,15 +84,15 @@ class TelegramWebActivity:Activity(){
   WindowCompat.setDecorFitsSystemWindows(window,false)
   val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(Color.rgb(8,13,28))}
   ViewCompat.setOnApplyWindowInsetsListener(box){v,insets->val edges=insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime());v.setPadding(edges.left,edges.top,edges.right,edges.bottom);insets}
-  label=TextView(this).apply{setTextColor(Color.WHITE);setPadding(16,8,16,8);text="1. Открой чат в Telegram. 2. Выбери чат. 3. Запусти."}
-  ai=CheckBox(this).apply{setTextColor(Color.WHITE);text="Локальный ИИ · подтверждаю разрешение и согласие участников на обработку их вопросов"}
+  label=TextView(this).apply{setTextColor(Color.WHITE);setPadding(16,8,16,8);text="Открой нужную тему → выбери чат → запусти ИИ."}
+  ai=CheckBox(this).apply{setTextColor(Color.WHITE);text="Разрешаю локальный ИИ для добровольных запросов собеседников"}
   modelLabel=TextView(this).apply{setTextColor(Color.rgb(160,211,244));setPadding(16,0,16,4)}
   connectionLabel=TextView(this).apply{setTextColor(Color.rgb(160,211,244));setPadding(16,4,16,4);text="Подключение: проверка…"}
   modelButton=Button(this).apply{text="Выбрать ИИ"}
   retry=Button(this).apply{text="Перезагрузить Web"}
-  inspect=Button(this).apply{text="Проверить отправку"}
+  inspect=Button(this).apply{text="Тест связи"}
   capture=Button(this).apply{text="Скриншоты"}
-  arm=Button(this).apply{text="Запустить"}
+  arm=Button(this).apply{text="Запустить ИИ"}
   stop=Button(this).apply{text="Стоп";isEnabled=false}
   rotate=Button(this).apply{text="Несколько чатов"}
   favorites=Button(this).apply{text="Выбранные (0)"}
@@ -147,7 +147,7 @@ class TelegramWebActivity:Activity(){
   connectionLabel.textSize=14f;label.textSize=13f;modelLabel.textSize=14f
   connectionLabel.setPadding(dp(12),dp(4),dp(12),dp(3));label.setPadding(dp(12),dp(2),dp(12),dp(5))
   details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(12));setBackgroundColor(Color.rgb(8,13,28))}
-  val guide=TextView(this).apply{setTextColor(Color.WHITE);text="Отправитель: личный аккаунт. Тест отправки не требует модели. Автоответы: /amen_ai — справка, /amen_ai_agree_local вопрос — ответ ИИ. Обычные сообщения не запускают ИИ.";setPadding(dp(4),dp(8),dp(4),dp(8))}
+  val guide=TextView(this).apply{setTextColor(Color.WHITE);text="Отправитель: личный аккаунт. Тест отправки не требует модели. Автоответы: /amen_ai — справка, /amen_ai_yes вопрос — ответ ИИ. Обычные сообщения не запускают ИИ.";setPadding(dp(4),dp(8),dp(4),dp(8))}
   details.addView(guide);details.addView(modelLabel);details.addView(modelButton);details.addView(ai);listOf(chatSettings,savedButton,rotate,capture,retry).forEach{button->details.addView(button,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(6)})}
   settingsButton.setOnClickListener{showSettings()}
   box.addView(row(back,settingsButton));box.addView(connectionLabel);box.addView(label)
@@ -155,7 +155,7 @@ class TelegramWebActivity:Activity(){
   box.addView(chatActions);box.addView(replyActions)
   box.addView(web,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
   setContentView(box)
-  arm.setOnClickListener{start()}
+  arm.setOnClickListener{requestStart()}
   stop.setOnClickListener{halt("Остановлено")}
   rotate.setOnClickListener{settingsDialog?.dismiss();chooseRotation()}
   inspect.setOnClickListener{testChat()}
@@ -193,7 +193,7 @@ class TelegramWebActivity:Activity(){
  private fun confirmReload(){
   if(!active||rendererGone||job!=null||inspectJob?.isActive==true)return
   AlertDialog.Builder(this).setTitle("Перезагрузить Telegram Web?")
-   .setMessage("Сохрани свой черновик перед перезагрузкой. Автоответы останутся выключенными; выбранные чаты текущего окна нужно подтвердить заново. Сохранённый список на телефоне не удаляется.")
+   .setMessage("Сохрани свой черновик перед перезагрузкой. Автоответы останутся выключенными; список чатов и модели останутся на телефоне. После загрузки проверь нужный чат.")
    .setNegativeButton("Отмена",null).setPositiveButton("Перезагрузить"){_,_->
     if(active&&!rendererGone&&job==null){
      halt("Повторная загрузка");selectedChats.clear();chatModels.clear();pendingBookmark=null;visibleTarget=null;ai.isChecked=false
@@ -300,7 +300,7 @@ class TelegramWebActivity:Activity(){
       if(active&&job==null&&inspectJob?.isActive!=true){
        pendingBookmark=row
        web.loadUrl("https://web.telegram.org/k/"+row.target.route)
-       label.text="Открой сохранённый чат и нажми «+ Чат / топик» для повторного подтверждения"
+       label.text="Открываю сохранённый чат. Подтверди его кнопкой «Выбрать чат»."
       }
      }.show()
    }.setNegativeButton("Закрыть",null).show()
@@ -416,7 +416,7 @@ class TelegramWebActivity:Activity(){
       check(current.target==target&&current.title==title&&selectedChats[target]==title){"Чат изменился. Проверка отменена."}
       val expected=JSONObject().put("peer",target.peer).put("topic",target.topic).put("route",target.route).put("title",title)
       val result=submit(expected,"",true)
-      label.text=if(result=="submitted")"Тест: нажата отправка. Убедись, что сообщение появилось в чате." else WebReplyPolicy.sendFailure(result)
+      label.text=if(result=="submitted")"Тест: команда отправки выполнена. Проверь появление сообщения в чате." else WebReplyPolicy.sendFailure(result)
      }catch(e:CancellationException){throw e}catch(e:Exception){label.text=e.message?:"Проверка не выполнена"}
      finally{inspectJob=null;updateControls()}
     }
@@ -430,9 +430,14 @@ class TelegramWebActivity:Activity(){
   }
   val state=call("prepare")
   if(state!="prepared")return state
-  delay(300);currentCoroutineContext().ensureActive()
-  if(ConnectionProfile.WEB !in ConnectionProfiles.selected(s)||!active||rendererGone||pageLoading||pageFailed||!test&&(!ActivityGate.allowed(s)||AssistantService.running||job?.isActive!=true))return "draft-only"
-  return call("commit")
+  repeat(12){
+   delay(250);currentCoroutineContext().ensureActive()
+   if(ConnectionProfile.WEB !in ConnectionProfiles.selected(s)||!active||rendererGone||pageLoading||pageFailed||!test&&(!ActivityGate.allowed(s)||AssistantService.running||job?.isActive!=true))return "draft-only"
+   val result=call("commit")
+   // Retry only a positively identified pre-click wait, never an uncertain or completed click.
+   if(result!="send-not-ready")return result
+  }
+  return "send-not-ready"
  }
  private fun inspectChat(){
   if(job!=null||inspectJob?.isActive==true||!active||pageLoading||pageFailed||rendererGone)return
@@ -447,7 +452,7 @@ class TelegramWebActivity:Activity(){
   }
  }
  override fun onResume(){super.onResume();if(!::web.isInitialized)return;active=true;if(::web.isInitialized&&!rendererGone){applyCapturePreference();web.onResume();refreshModel();updateControls();monitorConnection();web.post{if(active&&!isFinishing)askCaptureOnce()}}}
- override fun onPause(){if(!::web.isInitialized){super.onPause();return};active=false;s.put("web_last_check",if(pageFailed)"error" else "closed");statusJob?.cancel();statusJob=null;inspectJob?.cancel();inspectJob=null;window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);ai.isChecked=false;halt("Автоответчик остановлен: окно не активно");if(!rendererGone){web.onPause();CookieManager.getInstance().flush()};super.onPause()}
+ override fun onPause(){if(!::web.isInitialized){super.onPause();return};active=false;s.put("web_last_check",if(pageFailed)"error" else "closed");statusJob?.cancel();statusJob=null;inspectJob?.cancel();inspectJob=null;window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);ai.isChecked=false;halt("Автоответчик остановлен: Web закрыт или не активен. Чаты и модели сохранены.");if(!rendererGone){web.onPause();CookieManager.getInstance().flush()};super.onPause()}
  override fun onDestroy(){halt("");scope.cancel();if(::web.isInitialized&&!rendererGone){(web.parent as? ViewGroup)?.removeView(web);web.destroy()};super.onDestroy()}
  private fun halt(message:String){
   generation++;job?.cancel();job=null
@@ -494,6 +499,13 @@ class TelegramWebActivity:Activity(){
   }
   error("Не удалось подтвердить выбранный чат: "+to.title)
  }
+ private fun requestStart(){
+  if(!active||job!=null||visibleTarget==null)return
+  if(!localReady()){label.text="Выбери установленную локальную модель в настройках";return}
+  AlertDialog.Builder(this,R.style.AmenWebDialog).setTitle("Запустить локальный ИИ?")
+   .setMessage("Ответы отправляются от твоего аккаунта с отметкой Amen AI. Собеседник может отправить /amen_ai для инструкции, затем /amen_ai_yes вопрос для согласия на обработку. Автоответы работают только в открытом окне. Подтверди, что у тебя есть необходимое разрешение Telegram.")
+   .setNegativeButton("Отмена",null).setPositiveButton("Запустить"){_,_->if(active&&job==null){ai.isChecked=true;start()}}.show()
+ }
  private fun start(rotation:List<Destination> = emptyList()){
   if(job!=null||inspectJob?.isActive==true||!active||pageLoading||pageFailed||rendererGone)return
   if(AssistantService.running||ConnectionProfile.WEB !in ConnectionProfiles.selected(s)){label.text="Включи профиль Web и останови другую службу Amen";return}
@@ -518,7 +530,7 @@ class TelegramWebActivity:Activity(){
     var last=first.mid;var sentAt=0L
     val baselines=mutableMapOf(first.target to first.mid)
     var switchedAt=android.os.SystemClock.elapsedRealtime()
-    label.text="Работает: "+first.title+" · "+if(useAi)"ожидаю /amen_ai_agree_local вопрос" else "только /amen_ai (ИИ выключен)"
+    label.text="Работает: "+first.title+" · "+if(useAi)"ожидаю запрос /amen_ai_yes вопрос" else "только /amen_ai (ИИ выключен)"
     while(isActive&&active&&epoch==generation){
      delay(2200)
      if(AssistantService.running||ConnectionProfile.WEB !in ConnectionProfiles.selected(s))error("Web отключён или запущена другая служба Amen")
