@@ -82,7 +82,7 @@ object LocalEngine {
  @Synchronized fun trimIfNeeded(context:Context){
   val pm=context.getSystemService(PowerManager::class.java)
   val am=context.getSystemService(ActivityManager::class.java);val info=ActivityManager.MemoryInfo();am.getMemoryInfo(info)
-  if(info.lowMemory||pm.isPowerSaveMode||(Build.VERSION.SDK_INT>=29&&pm.currentThermalStatus>=PowerManager.THERMAL_STATUS_MODERATE))release()
+  if(info.lowMemory||pm.isPowerSaveMode||(Build.VERSION.SDK_INT>=29&&pm.currentThermalStatus>=PowerManager.THERMAL_STATUS_MODERATE)||(Store(context).flag("performance_auto",true)&&info.availMem<maxOf(info.threshold*2,1536L*1024*1024)))release()
  }
  @Synchronized fun delete(file:File):Boolean{release();return file.delete()}
 }

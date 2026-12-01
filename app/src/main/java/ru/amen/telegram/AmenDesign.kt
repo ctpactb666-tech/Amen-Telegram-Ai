@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.layout.ContentScale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -35,10 +36,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal val AmenBackground=Color(0xFF080D1C)
-internal val AmenPanel=Color(0xFF111A30)
+internal val AmenPanel=Color(0xFF10182B)
 internal val AmenBlue=Color(0xFF38CFFF)
 internal val AmenViolet=Color(0xFFB28AFF)
-internal val AmenBorder=Color(0xFF344467)
+internal val AmenBorder=Color(0xFF36476C)
 internal val AmenMuted=Color(0xFFAAB9D7)
 internal val AmenGreen=Color(0xFF43E6B0)
 internal val AmenWhite=Color(0xFFF2F5FF)
@@ -85,20 +86,26 @@ internal fun amenIcon(title:String):ImageVector=when{
  else->Icons.Outlined.Info
 }
 @Composable internal fun AmenAtmosphere(modifier:Modifier=Modifier,intensity:Float=.55f){
- Canvas(modifier){
+ Spacer(modifier.drawWithCache{
   val w=size.width;val h=size.height
-  if(w<=0f||h<=0f)return@Canvas
-  drawRect(Brush.verticalGradient(listOf(Color(0xFF0D1430),AmenBackground,Color(0xFF080F25))))
-  drawCircle(Brush.radialGradient(listOf(AmenViolet.copy(alpha=.14f*intensity),Color.Transparent),center=Offset(w*.96f,h*.22f),radius=w*.7f),radius=w*.7f,center=Offset(w*.96f,h*.22f))
-  drawCircle(Brush.radialGradient(listOf(AmenBlue.copy(alpha=.13f*intensity),Color.Transparent),center=Offset(w*.05f,h*.9f),radius=w*.75f),radius=w*.75f,center=Offset(w*.05f,h*.9f))
-  repeat(4){i->
-   val y=h*(.86f+i*.035f)
-   val path=Path().apply{moveTo(-w*.1f,y);cubicTo(w*.19f,y-h*.15f,w*.34f,y+h*.11f,w*.59f,y-h*.015f);cubicTo(w*.8f,y-h*.12f,w*.93f,y+h*.035f,w*1.1f,y-h*.095f)}
-   val gradient=Brush.horizontalGradient(listOf(AmenBlue,AmenViolet,AmenBlue))
-   drawPath(path,gradient,alpha=.10f*intensity,style=Stroke(12.dp.toPx()))
-   drawPath(path,gradient,alpha=.35f*intensity,style=Stroke(1.4.dp.toPx()))
+  val base=Brush.verticalGradient(listOf(Color(0xFF090E22),AmenBackground,Color(0xFF080F25)))
+  val violetCenter=Offset(w*.96f,h*.22f);val blueCenter=Offset(w*.05f,h*.9f)
+  val vr=(w*.7f).coerceAtLeast(1f);val br=(w*.75f).coerceAtLeast(1f)
+  val halo=Brush.radialGradient(listOf(AmenViolet.copy(alpha=.18f*intensity),Color.Transparent),center=violetCenter,radius=vr)
+  val lower=Brush.radialGradient(listOf(AmenBlue.copy(alpha=.16f*intensity),Color.Transparent),center=blueCenter,radius=br)
+  val gradient=Brush.horizontalGradient(listOf(AmenBlue,AmenViolet,AmenBlue))
+  val waves=List(3){i->
+   val y=h*(.86f+i*.045f)
+   Path().apply{moveTo(-w*.1f,y);cubicTo(w*.19f,y-h*.15f,w*.34f,y+h*.11f,w*.59f,y-h*.015f);cubicTo(w*.8f,y-h*.12f,w*.93f,y+h*.035f,w*1.1f,y-h*.095f)}
   }
- }
+  val glow=Stroke(8.dp.toPx());val line=Stroke(1.2.dp.toPx())
+  onDrawBehind{
+   drawRect(base)
+   drawCircle(halo,radius=vr,center=violetCenter)
+   drawCircle(lower,radius=br,center=blueCenter)
+   waves.forEach{path->drawPath(path,gradient,alpha=.10f*intensity,style=glow);drawPath(path,gradient,alpha=.52f*intensity,style=line)}
+  }
+ })
 }
 @Composable internal fun AmenMark(modifier:Modifier=Modifier){
  Image(painterResource(R.drawable.amen_hood),contentDescription=null,modifier=modifier)
@@ -114,23 +121,20 @@ internal fun amenIcon(title:String):ImageVector=when{
  val tone=if(active)AmenGreen else AmenViolet
  val pulse=if(active&&animate){
   val transition=rememberInfiniteTransition(label="power")
-  val value by transition.animateFloat(.35f,.85f,infiniteRepeatable(tween(1900),RepeatMode.Reverse),label="glow")
-  value
- }else .42f
+  transition.animateFloat(.35f,.85f,infiniteRepeatable(tween(2400),RepeatMode.Reverse),label="glow")
+ }else remember{mutableStateOf(.60f)}
  Box(Modifier.fillMaxWidth().padding(vertical=2.dp),contentAlignment=Alignment.Center){
- AmenAtmosphere(Modifier.matchParentSize(),intensity=.85f)
  Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(2.dp)){
  Box(Modifier.size(182.dp),contentAlignment=Alignment.Center){
  Canvas(Modifier.matchParentSize()){
-  val c=center;val radius=size.minDimension/2
-  drawCircle(brush=Brush.radialGradient(listOf(tone.copy(alpha=.25f*pulse),Color.Transparent),center=c,radius=radius),radius=radius)
+  val c=center;val radius=size.minDimension/2;val glow=pulse.value
+  drawCircle(brush=Brush.radialGradient(listOf(tone.copy(alpha=.25f*glow),Color.Transparent),center=c,radius=radius),radius=radius)
   drawCircle(tone.copy(alpha=.16f),radius*.94f,style=Stroke(1.dp.toPx()))
-  drawCircle(tone.copy(alpha=.32f*pulse),radius*.83f,style=Stroke(2.dp.toPx()))
+  drawCircle(tone.copy(alpha=.32f*glow),radius*.83f,style=Stroke(2.dp.toPx()))
   val ring=if(active) listOf(AmenBlue,Color(0xFFA84DFF),Color(0xFF1BE8FF),AmenGreen,AmenBlue) else listOf(AmenBlue,Color(0xFF7757CE),Color(0xFF4774F0),AmenBlue)
   val gradient=Brush.sweepGradient(ring,center=c)
-  drawCircle(brush=gradient,radius=radius*.76f,alpha=.26f*pulse,style=Stroke(28.dp.toPx()))
-  drawCircle(brush=gradient,radius=radius*.76f,alpha=.30f*pulse,style=Stroke(18.dp.toPx()))
-  drawCircle(brush=gradient,radius=radius*.76f,alpha=.24f*pulse,style=Stroke(10.dp.toPx()))
+  drawCircle(brush=gradient,radius=radius*.76f,alpha=.26f*glow,style=Stroke(28.dp.toPx()))
+  drawCircle(brush=gradient,radius=radius*.76f,alpha=.24f*glow,style=Stroke(10.dp.toPx()))
   drawCircle(brush=gradient,radius=radius*.76f,style=Stroke(4.dp.toPx()))
   drawCircle(brush=gradient,radius=radius*.72f,alpha=.6f,style=Stroke(1.dp.toPx()))
   drawArc(tone.copy(alpha=.75f),-74f,104f,false,topLeft=Offset(c.x-radius*.9f,c.y-radius*.9f),size=androidx.compose.ui.geometry.Size(radius*1.8f,radius*1.8f),style=Stroke(2.dp.toPx()))

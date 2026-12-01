@@ -59,7 +59,7 @@ class WebBackgroundService:Service(){
  private fun rows()=WebBookmarks(s).all().filter{it.enabled}
  private fun allowed(row:WebBookmark)=permitted()&&rows().any{it.target==row.target&&it.title==row.title&&it.model==row.model}
  private fun model(row:WebBookmark)=row.model.ifBlank{ReplyModel.webDefault(s)}
- private fun idleDelay():Long=if(s.flag("web_background_economy",true)&&!getSystemService(PowerManager::class.java).isInteractive)12000L else 3000L
+ private fun idleDelay():Long{val pm=getSystemService(PowerManager::class.java);return PerformancePolicy.webInterval(pm.isInteractive,s.flag("web_background_economy",true),pm.isPowerSaveMode,if(android.os.Build.VERSION.SDK_INT>=29)pm.currentThermalStatus else null)}
  private fun acquire(timeout:Long=20000L){if(!s.flag("web_background_wake",false))return;runCatching{if(wake==null)wake=getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Amen:WebCheck").apply{setReferenceCounted(false)};wake?.acquire(timeout.coerceIn(1000L,60000L))}}
  private fun release(){runCatching{wake?.let{if(it.isHeld)it.release()}}}
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
@@ -97,6 +97,8 @@ class WebBackgroundService:Service(){
   return START_STICKY
  }
  private suspend fun runSession(){
+  var lastResourceCheck=0L
+  val monitor=ResourceMonitor(applicationContext)
   val selected=rows();check(selected.size in 1..WebReplyPolicy.MAX_ROTATION_CHATS){"Выбери от одного до трёх чатов"}
   check(selected.all{ReplyModel.ready(applicationContext,model(it))}){"Назначь установленную модель всем выбранным чатам"}
   adapter=assets.open("amen_web_adapter.js").bufferedReader().use{it.readText().trim()}.replace(Regex("\\}\\)\\(\\)\\s*$"),"})(true)")
@@ -114,7 +116,14 @@ class WebBackgroundService:Service(){
   var switched=android.os.SystemClock.elapsedRealtime()
   var lastSend=0L
   while(currentCoroutineContext().isActive&&permitted()){
-   delay(idleDelay());acquire()
+   delay(idleDelay())
+   val clock=android.os.SystemClock.elapsedRealtime()
+   if(clock-lastResourceCheck>=60000L){
+    lastResourceCheck=clock
+    if(LocalEngine.isResident())LocalEngine.requestTrim(applicationContext)
+    if(s.flag("resource_history",false))withContext(Dispatchers.IO){runCatching{MetricsDb.get(applicationContext).sample(monitor.sample())}}
+   }
+   acquire()
    try{
     if(failed||gone)connectionFailure(lastLoadError.ifBlank{"Сбой WebView или загрузки Telegram"})
     if(NetworkRecovery.snapshot(applicationContext).offline)throw RetryConnection("Нет сети Android")
@@ -324,7 +333,7 @@ class WebBackgroundService:Service(){
   }
   return null
  }
- override fun onDestroy(){stopping=true;running=false;verified=false;lastCheck=0L;scope.cancel();release();closeClient();if(!s.flag("web_background_requested")&&s.get("web_background_error").isBlank())status="Служба остановлена";s.put("web_background_status",status);stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()}
+ override fun onDestroy(){LocalEngine.requestRelease();stopping=true;running=false;verified=false;lastCheck=0L;scope.cancel();release();closeClient();if(!s.flag("web_background_requested")&&s.get("web_background_error").isBlank())status="Служба остановлена";s.put("web_background_status",status);stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()}
  companion object{
   private val liveView=MutableStateFlow<WebView?>(null)
   val preview=liveView.asStateFlow()

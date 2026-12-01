@@ -62,6 +62,9 @@ private val panel=AmenPanel
 private val cyan=AmenBlue
 private val violet=AmenViolet
 class MainActivity:ComponentActivity(){
+ private var screenVisible by mutableStateOf(false)
+ override fun onStart(){super.onStart();screenVisible=true}
+ override fun onStop(){screenVisible=false;super.onStop()}
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{
  MaterialTheme(colorScheme=darkColorScheme(primary=cyan,onPrimary=Color(0xFF071429),secondary=violet,secondaryContainer=Color(0xFF30234F),onSecondaryContainer=AmenWhite,background=bg,onBackground=AmenWhite,surface=panel,onSurface=AmenWhite,surfaceVariant=Color(0xFF1B2742),onSurfaceVariant=AmenMuted,outline=AmenBorder),typography=Typography(bodyLarge=TextStyle(fontSize=14.sp,lineHeight=19.sp),bodyMedium=TextStyle(fontSize=13.sp,lineHeight=17.sp),bodySmall=TextStyle(fontSize=11.sp,lineHeight=15.sp),labelLarge=TextStyle(fontSize=13.sp,lineHeight=17.sp),labelMedium=TextStyle(fontSize=12.sp,lineHeight=16.sp),titleMedium=TextStyle(fontSize=15.sp,lineHeight=19.sp))){Amen()}
  }}
@@ -81,7 +84,7 @@ class MainActivity:ComponentActivity(){
   if(secure&&!already)window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
   onDispose{if(secure&&!already)window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);if(cabinetPage)cabinetSession.lock()}
  }
- val motion=s.flag("ui_motion",true)
+ val motion=screenVisible&&s.flag("ui_motion",false)&&!getSystemService(android.os.PowerManager::class.java).isPowerSaveMode
  val transition=remember{Animatable(1f)}
  LaunchedEffect(page,motion){if(motion){transition.snapTo(.65f);transition.animateTo(1f,tween(160))}else transition.snapTo(1f)}
  var loginPreference by rememberSaveable{mutableStateOf("phone")}
@@ -126,7 +129,7 @@ class MainActivity:ComponentActivity(){
  finally{temp.delete()}
  s.put("model_Локальная модель",safe);s.put("provider","Локальная модель");"Модель импортирована: "+safe
  }}
- LaunchedEffect(Unit){while(true){running=AssistantService.running;revision++;delay(2000)}}
+ LaunchedEffect(screenVisible){if(screenVisible){while(true){running=AssistantService.running;revision++;delay(PerformancePolicy.uiInterval(running||WebBackgroundService.running||downloadActive))}}}
  val profiles=remember(revision){ConnectionProfiles.selected(s)}
  val webRunning=remember(revision){WebBackgroundService.running}
  val webFresh=remember(revision){WebBackgroundService.fresh()}
@@ -200,7 +203,7 @@ class MainActivity:ComponentActivity(){
  val buildVersion=remember{runCatching{packageManager.getPackageInfo(packageName,0).versionName}.getOrNull()?:"—"}
  Surface(color=bg,modifier=Modifier.fillMaxSize()){
  BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().onGloballyPositioned{origin=it.positionInWindow()}){
- AmenAtmosphere(Modifier.matchParentSize())
+ AmenAtmosphere(Modifier.matchParentSize(),intensity=.85f)
  val vertical=fold?.takeIf{it.orientation==FoldingFeature.Orientation.VERTICAL}
  val horizontal=fold?.takeIf{it.orientation==FoldingFeature.Orientation.HORIZONTAL}
  val left=vertical?.let{with(density){(it.bounds.left-origin.x).toDp().value.toInt()}}
@@ -927,50 +930,61 @@ class MainActivity:ComponentActivity(){
  "Производительность"->ScreenContent {
  var profile by remember{mutableStateOf(PerformanceSettings.mode(s))}
  var measured by remember{mutableStateOf("")}
+ AmenSection("Производительность","Автоматическая экономия памяти и батареи")
+ Flag("Автоматическая оптимизация","Короткое удержание модели, снижение нагрузки при выключенном экране, нехватке ОЗУ и нагреве.",s,"performance_auto",true)
  Text("Профиль локального движка",fontWeight=FontWeight.Bold)
  PerformanceMode.entries.filter{it!=PerformanceMode.CONTINUOUS||RootRuntime.enabled(s)}.forEach{m->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){RadioButton(profile==m,onClick={profile=m;s.put("performance_mode",m.name);revision++},enabled=!busy);Text(m.label)}}
  val plan=PerformanceSettings.plan(applicationContext,s)
  Tile("Текущая конфигурация","Удержание "+plan.keepSeconds+" сек · GGUF: "+plan.threads+" потока, до "+plan.outputTokens+" токенов")
  Tile("Модель в памяти",if(LocalEngine.isResident())"Загружена" else "Не загружена")
  Tile("Защита ресурсов","При нехватке памяти, сильном перегреве или уходе приложения в фон без активной службы модель выгружается после завершения текущего вычисления.")
- Action("Освободить ОЗУ",!busy){work{LocalEngine.release();"Модель выгружена из памяти"}}
+ Action("Освободить ОЗУ",!busy&&!running&&!webRunning){work{LocalEngine.release();"Модель выгружена из памяти"}}
  Text("При энергосбережении или умеренном перегреве применяется экономичный профиль. При сильном перегреве или системном lowMemory генерация блокируется. Число потоков и лимит ответа относятся только к GGUF; MediaPipe управляет вычислениями самостоятельно.")
- Action("Измерить холодный и повторный запрос",!busy&&ModelPolicy.provider(s)=="Локальная модель"&&s.get("model_Локальная модель").isNotBlank()&&!running){
+ Action("Измерить холодный и повторный запрос",!busy&&ModelPolicy.provider(s)=="Локальная модель"&&s.get("model_Локальная модель").isNotBlank()&&!running&&!webRunning){
  val f=File(filesDir,"models/"+File(s.get("model_Локальная модель")).name)
  work{
  LocalEngine.release()
+ val monitor=ResourceMonitor(applicationContext)
+ val before=monitor.sample()
  val prompt="Ответь одним коротким предложением: доброе утро."
- val t1=android.os.SystemClock.elapsedRealtime()
- LocalEngine.generate(applicationContext,f,prompt,true)
- val cold=android.os.SystemClock.elapsedRealtime()-t1
- val t2=android.os.SystemClock.elapsedRealtime()
- try{LocalEngine.generate(applicationContext,f,prompt,true)
- val warm=android.os.SystemClock.elapsedRealtime()-t2
- "Первый запрос: "+formatNumber(cold/1000.0)+" с; повторный: "+formatNumber(warm/1000.0)+" с"}
- finally{LocalEngine.release()}
+ try{
+  val t1=android.os.SystemClock.elapsedRealtime()
+  LocalEngine.generate(applicationContext,f,prompt,true)
+  val cold=android.os.SystemClock.elapsedRealtime()-t1
+  val first=monitor.sample()
+  val retained=LocalEngine.isResident()
+  val t2=android.os.SystemClock.elapsedRealtime()
+  LocalEngine.generate(applicationContext,f,prompt,true)
+  val warm=android.os.SystemClock.elapsedRealtime()-t2
+  val after=monitor.sample()
+  val result="Первый запрос: "+formatNumber(cold/1000.0)+" с; "+(if(retained)"повторный с моделью в памяти" else "повторный после выгрузки")+": "+formatNumber(warm/1000.0)+" с. PSS до: "+formatMb(before.pssKb*1024)+"; после: "+formatMb(first.pssKb*1024)+" / "+formatMb(after.pssKb*1024)+". Это снимки, не пик."
+  s.put("last_local_benchmark",result)
+  result
+ }finally{LocalEngine.release()}
  }
  }
- Text("Замер выполняется только при остановленной службе. Время включает генерацию, а первый запрос — загрузку модели. Это не гарантия задержки в Telegram.")
+ if(s.get("last_local_benchmark").isNotBlank())Tile("Последний замер",s.get("last_local_benchmark"))
+ Text("Замер выполняется только при остановленных службах. Время включает генерацию; PSS не учитывает отдельный процесс WebView. Это не гарантия задержки в Telegram.")
  LinkTile("Ресурсы устройства","Фактические показатели"){nav("Ресурсы")}
  }
  "Ресурсы"->ScreenContent {
  val monitor=remember{ResourceMonitor(applicationContext)}
  var stats by remember{mutableStateOf<ResourceSnapshot?>(null)}
  var resourceError by remember{mutableStateOf(false)}
- LaunchedEffect(Unit){
- while(true){
- try{stats=withContext(Dispatchers.IO){val v=monitor.sample();if(s.flag("resource_history",false)&&!AssistantService.running)MetricsDb.get(applicationContext).sample(v);v};resourceError=false}
+ LaunchedEffect(screenVisible){
+ while(screenVisible){
+ try{stats=withContext(Dispatchers.IO){val v=monitor.sample();if(s.flag("resource_history",false)&&!AssistantService.running&&!WebBackgroundService.running)MetricsDb.get(applicationContext).sample(v);v};resourceError=false}
  catch(e:CancellationException){throw e}catch(e:Exception){resourceError=true}
- delay(3000)
+ delay(5000)
  }
  }
- Text("Обновление каждые 3 секунды на этом экране.",color=violet)
+ Text("Замер каждые 5 секунд, только пока открыт экран ресурсов.",color=violet)
  LinkTile("Производительность","Настройка профиля и замер задержки"){nav("Производительность")}
  Flag("История за 24 часа","Сохранять показатели раз в минуту при работающей службе или открытом экране",s,"resource_history")
  LinkTile("История нагрузки","Среднее, максимум, график"){nav("История нагрузки")}
  if(resourceError)Text("Не удалось прочитать показатели устройства")
  stats?.let{v->
- Tile("ОЗУ приложения (PSS)",formatMb(v.pssKb*1024L)+" · пропорциональная доля физической памяти")
+ Tile("ОЗУ процесса Amen (PSS)",formatMb(v.pssKb*1024L)+" · без отдельного процесса WebView")
  Tile("Java / Kotlin heap",formatMb(v.heapBytes)+" / "+formatMb(v.heapMaxBytes))
  Tile("ОЗУ устройства",formatMb(v.availableRam)+" свободно из "+formatMb(v.totalRam))
  Tile("CPU приложения",v.cpuOneCorePercent?.let{formatNumber(it)+"% от одного ядра · "+formatNumber(v.cpuAllCoresPercent?:0.0)+"% от "+v.cores+" доступных ядер"}?:"Идёт измерение")
@@ -1633,7 +1647,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Кабинет лицензий",if(ManualRootLicense.configured())"Вход с закрытым ключом выпуска" else "Требуется публичный ключ сборки"){nav("Лицензии Root PRO")}
  Action("Разрешить уведомления"){if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS) else status="Уведомления управляются в настройках Android"}
  if(showWeb)LinkTile("Разрешения и фоновая работа Web","Уведомления, батарея, экономия"){nav("Фоновый Web")}
- Flag("Анимации интерфейса","Свечение кольца и мягкие переходы",s,"ui_motion",true)
+ Flag("Анимации интерфейса","Необязательное свечение. Статический неон экономит батарею.",s,"ui_motion",false)
  Text("Подключение и ИИ",fontWeight=FontWeight.Bold)
  LinkTile("Модели ИИ","Локальные модели и параметры работы"){nav("Модели")}
  LinkTile("Ресурсы устройства","Мониторинг нагрузки"){nav("Ресурсы")}

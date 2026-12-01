@@ -4,6 +4,16 @@ enum class PerformanceMode(val label:String){
 }
 data class PerformancePlan(val keepSeconds:Int,val threads:Int,val outputTokens:Int)
 object PerformancePolicy{
+ /** Retain the engine briefly for a burst of dialogue, not indefinitely. */
+ fun adaptive(base:PerformancePlan,interactive:Boolean,lowMemory:Boolean,saver:Boolean,thermal:Int?,keep:Boolean):PerformancePlan{
+  val constrained=lowMemory||saver||(thermal?:0)>=2
+  if(constrained)return PerformancePlan(0,minOf(base.threads,2),minOf(base.outputTokens,64))
+  if(!interactive)return PerformancePlan(if(keep)minOf(base.keepSeconds,8) else 0,minOf(base.threads,2),minOf(base.outputTokens,96))
+  return base.copy(keepSeconds=if(keep)minOf(base.keepSeconds,30) else 0)
+ }
+ fun webInterval(interactive:Boolean,economy:Boolean,saver:Boolean,thermal:Int?):Long=
+  if(saver||(thermal?:0)>=2)12000L else if(!interactive&&economy)12000L else 3000L
+ fun uiInterval(running:Boolean)=if(running)2000L else 5000L
  fun plan(mode:PerformanceMode,cores:Int,saver:Boolean,thermal:Int?,keep:Boolean):PerformancePlan{
   val reduced=saver||(thermal!=null&&thermal>=2)
   val effective=if(reduced)PerformanceMode.ECO else mode
