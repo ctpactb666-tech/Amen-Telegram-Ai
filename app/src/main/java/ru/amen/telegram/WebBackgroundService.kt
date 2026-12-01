@@ -1,0 +1,189 @@
+package ru.amen.telegram
+
+import android.app.*
+import android.content.Intent
+import android.os.IBinder
+import android.os.PowerManager
+import android.webkit.*
+import android.view.View
+import kotlinx.coroutines.*
+import org.json.JSONObject
+import org.json.JSONTokener
+import kotlin.coroutines.resume
+
+/** Independent user-started Web runtime. A detached renderer is best effort, not a guaranteed transport. */
+class WebBackgroundService:Service(){
+ private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
+ private lateinit var s:Store
+ private lateinit var web:WebView
+ private lateinit var adapter:String
+ private var task:Job?=null
+ private var loading=true
+ private var failed=false
+ private var gone=false
+ private var stopping=false
+ private var wake:PowerManager.WakeLock?=null
+ private data class Snap(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String){
+  fun expected()=JSONObject().put("peer",target.peer).put("topic",target.topic).put("route",target.route).put("title",title).put("mid",mid.toString()).put("command",command)
+ }
+ override fun onBind(intent:Intent?):IBinder?=null
+ override fun onCreate(){super.onCreate();s=Store(this);getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("amen_web_service","Amen · фоновый Web",NotificationManager.IMPORTANCE_LOW))}
+ private fun notification():Notification{
+  val stop=PendingIntent.getService(this,81,Intent(this,WebBackgroundService::class.java).setAction("STOP"),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+  val open=PendingIntent.getActivity(this,82,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+  return Notification.Builder(this,"amen_web_service").setSmallIcon(R.drawable.ic_amen).setContentTitle("Amen Telegram AI · Web").setContentText(status).setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(true).setContentIntent(open).addAction(Notification.Action.Builder(null,"Остановить",stop).build()).build()
+ }
+ private fun publish(value:String,ok:Boolean=false){if(status==value&&verified==ok)return;status=value;verified=ok;if(running)getSystemService(NotificationManager::class.java).notify(81,notification())}
+ private fun permitted()=running&&!stopping&&!AssistantService.running&&ConnectionProfiles.active(s)==ConnectionProfile.WEB
+ private fun rows()=WebBookmarks(s).all().filter{it.enabled}
+ private fun allowed(row:WebBookmark)=permitted()&&rows().any{it.target==row.target&&it.title==row.title&&it.model==row.model}
+ private fun model(row:WebBookmark)=row.model.ifBlank{ReplyModel.webDefault(s)}
+ private fun idleDelay():Long=if(s.flag("web_background_economy",true)&&!getSystemService(PowerManager::class.java).isInteractive)12000L else 3000L
+ private fun acquire(){if(!s.flag("web_background_wake",false))return;runCatching{if(wake==null)wake=getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Amen:WebCheck").apply{setReferenceCounted(false)};wake?.acquire(20000L)}}
+ private fun release(){runCatching{wake?.let{if(it.isHeld)it.release()}}}
+ override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
+  if(intent?.action=="STOP"){stopping=true;task?.cancel();stopSelf();return START_NOT_STICKY}
+  if(task?.isActive==true)return START_NOT_STICKY
+  running=true;stopping=false;status="Подключение Web";verified=false;startForeground(81,notification())
+  if(intent==null||!permitted()){publish("Web не выбран или запущен другой транспорт");stopSelf();return START_NOT_STICKY}
+  task=scope.launch{
+   try{runSession()}catch(e:CancellationException){throw e}catch(e:Exception){publish((e.message?:"Web остановлен").take(180));s.log("Фоновый Web: "+status)}
+   finally{release();verified=false;stopSelf()}
+  }
+  return START_NOT_STICKY
+ }
+ private suspend fun runSession(){
+  val selected=rows();check(selected.size in 1..WebReplyPolicy.MAX_ROTATION_CHATS){"Выбери от одного до трёх чатов"}
+  check(selected.all{ReplyModel.ready(applicationContext,model(it))}){"Назначь установленную модель всем выбранным чатам"}
+  adapter=assets.open("amen_web_adapter.js").bufferedReader().use{it.readText().trim()}.replace(Regex("\\}\\)\\(\\)\\s*$"),"})(true)")
+  createClient()
+  val armed=System.currentTimeMillis()
+  val baselines=mutableMapOf<WebReplyPolicy.Target,Long>()
+  val consent=mutableSetOf<WebReplyPolicy.Target>()
+  val voiceConsent=mutableMapOf<WebReplyPolicy.Target,Long>()
+  var row=selected.first()
+  web.loadUrl("https://web.telegram.org/k/"+row.target.route)
+  var current=awaitTarget(row)
+  baselines[row.target]=current.mid
+  var switched=android.os.SystemClock.elapsedRealtime()
+  var lastSend=0L
+  while(currentCoroutineContext().isActive&&permitted()){
+   delay(idleDelay());acquire()
+   try{
+    if(failed||gone)error("Сбой WebView или загрузки Telegram")
+    check(allowed(row)){"Разрешения или модель изменились. Перезапусти службу."}
+    if(!ActivityGate.allowed(s)){publish("Пауза по расписанию");continue}
+    val last=baselines[row.target]?:current.mid
+    val next=read(current,last,armed,true,row.target in consent,s.flag("web_voice_premium",true)&&(voiceConsent[row.target]?:0L)>System.currentTimeMillis())
+    if(next==null||next.target!=row.target||next.title!=row.title){
+     publish("Web не подтверждает чат · ожидание")
+     current=awaitTarget(row);baselines[row.target]=current.mid;continue
+    }
+    publish("Чат проверен · "+row.title,true)
+    if(WebReplyPolicy.eligible(row.target,next.target,next.mid,last,next.stamp,armed,System.currentTimeMillis())){
+     baselines[row.target]=next.mid
+     val cmd=next.command
+     if(cmd=="/amen_revoke"){consent.remove(row.target);voiceConsent.remove(row.target)}
+     val control=cmd in listOf("/amen_ai_chat","/amen_ai_voice","/amen_revoke")
+     if(cmd.isNotBlank()&&(control||System.currentTimeMillis()-lastSend>=3000L)){
+      val replyModel=model(row)
+      val answer=when(cmd){
+       LocalReplyProtocol.HELP->WebReplyPolicy.NOTICE
+       "/amen_ai_chat"->{consent.add(row.target);"Можно писать обычным текстом в текущем сеансе. Отзыв: /amen_revoke."}
+       "/amen_ai_voice"->{if(s.flag("web_voice_premium",true)){voiceConsent[row.target]=System.currentTimeMillis()+120000L;"Отправь одно голосовое в течение двух минут для расшифровки Telegram."}else "Расшифровка отключена."}
+       "/amen_revoke"->"Согласие отозвано."
+       else->{
+        val query=when{
+         cmd=="@voice"->{voiceConsent.remove(row.target);publish("Расшифровка Telegram");transcribe(next,row)}
+         cmd.startsWith("@text:")&&row.target in consent->cmd.removePrefix("@text:")
+         else->WebReplyPolicy.query(cmd)
+        }
+        if(query==null){if(cmd=="@voice")"Расшифровка недоступна. Напиши вопрос текстом." else continue}
+        else{publish("Локальная модель готовит ответ");withContext(Dispatchers.IO){Api.localReply(applicationContext,s,query,modelOverride=replyModel)}}
+       }
+      }
+      currentCoroutineContext().ensureActive()
+      if(!allowed(row)||!ActivityGate.allowed(s)||replyModel!=model(row)||System.currentTimeMillis()-next.stamp>WebReplyPolicy.MAX_RESPONSE_AGE_MS)continue
+      val result=send(next,LocalReplyProtocol.disclose(answer,s.get("personal_ai_name","Иван Амен AI")),row)
+      if(result!="submitted")error(WebReplyPolicy.sendFailure(result))
+      lastSend=System.currentTimeMillis();s.log("Web фон: команда отправки выполнена; доставка не подтверждена")
+      publish("Команда отправки выполнена · "+row.title,true)
+     }
+    }
+    current=next
+    if(selected.size>1&&android.os.SystemClock.elapsedRealtime()-switched>=(if(idleDelay()>3000)15000L else 7000L)){
+     val other=selected[(selected.indexOf(row)+1)%selected.size]
+     check(allowed(other)){"Один из чатов отключён"}
+     val state=call("navigate",current.expected().toString()+","+JSONObject.quote(other.target.route))
+     check(state=="navigation-requested"){"Переключение чата остановлено"}
+     row=other;current=awaitTarget(row)
+     if(!baselines.containsKey(row.target))baselines[row.target]=current.mid
+     switched=android.os.SystemClock.elapsedRealtime()
+    }
+   }finally{release()}
+  }
+ }
+ @android.annotation.SuppressLint("SetJavaScriptEnabled")
+ private fun createClient(){
+  web=WebView(this).apply{
+   settings.javaScriptEnabled=true;settings.domStorageEnabled=true;settings.allowFileAccess=false;settings.allowContentAccess=false;settings.mixedContentMode=WebSettings.MIXED_CONTENT_NEVER_ALLOW;settings.setSupportMultipleWindows(false)
+   CookieManager.getInstance().setAcceptThirdPartyCookies(this,false)
+   webViewClient=object:WebViewClient(){
+    override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest):Boolean{if(!request.isForMainFrame)return false;val u=request.url;return u.scheme!="https"||u.host!="web.telegram.org"||u.port !in listOf(-1,443)||!u.path.orEmpty().startsWith("/k/")}
+    override fun onPageStarted(view:WebView,url:String?,favicon:android.graphics.Bitmap?){loading=true}
+    override fun onPageFinished(view:WebView,url:String?){loading=false;CookieManager.getInstance().flush()}
+    override fun onReceivedError(view:WebView,request:WebResourceRequest,error:WebResourceError){if(request.isForMainFrame){failed=true;loading=false}}
+    override fun onReceivedHttpError(view:WebView,request:WebResourceRequest,errorResponse:WebResourceResponse){if(request.isForMainFrame){failed=true;loading=false}}
+    override fun onRenderProcessGone(view:WebView,detail:RenderProcessGoneDetail):Boolean{gone=true;failed=true;view.destroy();return true}
+   }
+   val width=resources.displayMetrics.widthPixels.coerceIn(480,1080)
+   val height=resources.displayMetrics.heightPixels.coerceIn(800,1920)
+   measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));layout(0,0,width,height)
+  }
+ }
+ private suspend fun evaluate(expr:String):String?=withTimeoutOrNull(4000){
+  suspendCancellableCoroutine{c->
+   if(!permitted()||loading||failed||gone){c.resume(null);return@suspendCancellableCoroutine}
+   web.evaluateJavascript(expr){v->if(c.isActive)c.resume(v)}
+  }
+ }
+ private suspend fun call(method:String,args:String):String?{val raw=evaluate("("+adapter+")."+method+"("+args+")")?:return null;return runCatching{JSONTokener(raw).nextValue() as? String}.getOrNull()}
+ private suspend fun read(bound:Snap?=null,last:Long=0,armed:Long=0,ai:Boolean=false,ordinary:Boolean=false,voice:Boolean=false):Snap?{
+  val raw=evaluate("JSON.stringify(("+adapter+").snapshot("+(bound?.expected()?.toString()?:"null")+","+JSONObject.quote(last.toString())+","+armed+","+ai+","+ordinary+","+voice+"))")?:return null
+  return runCatching{
+   val o=JSONObject(JSONTokener(raw).nextValue() as String);val t=o.getJSONObject("target")
+   val target=WebReplyPolicy.Target(t.getString("peer"),t.getString("topic"),t.getString("route"))
+   if(!target.valid())return null
+   Snap(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"))
+  }.getOrNull()
+ }
+ private suspend fun awaitTarget(row:WebBookmark):Snap{
+  val until=android.os.SystemClock.elapsedRealtime()+45000L
+  while(android.os.SystemClock.elapsedRealtime()<until){
+   currentCoroutineContext().ensureActive()
+   check(allowed(row)&&!failed&&!gone){"Web недоступен"}
+   val found=read();if(found!=null&&WebReplyPolicy.matchesBookmark(row.target,row.title,found.target,found.title)){publish("Чат проверен · "+row.title,true);return found}
+   delay(1500)
+  }
+  error("Web не подтвердил чат в фоне. Проверь вход; скрытый WebView может быть ограничен Android.")
+ }
+ private suspend fun send(next:Snap,text:String,row:WebBookmark):String?{
+  val args=next.expected().toString()+","+JSONObject.quote(text)+",false"
+  val p=call("prepare",args);if(p!="prepared")return p
+  repeat(12){delay(250);currentCoroutineContext().ensureActive();if(!allowed(row)||!ActivityGate.allowed(s))return "draft-only";val result=call("commit",args);if(result!="send-not-ready")return result}
+  return "send-not-ready"
+ }
+ private suspend fun transcribe(next:Snap,row:WebBookmark):String?{
+  repeat(25){i->
+   if(!allowed(row)||!ActivityGate.allowed(s)||!s.flag("web_voice_premium",true))return null
+   val raw=evaluate("JSON.stringify(("+adapter+").voiceRead("+next.expected()+","+(i==0)+"))")?:return null
+   val o=runCatching{JSONObject(JSONTokener(raw).nextValue() as String)}.getOrNull()?:return null
+   when(o.optString("status")){"ready"->return o.optString("text").trim().takeIf{it.isNotBlank()&&it.length<=500};"pending"->delay(1000);else->return null}
+  }
+  return null
+ }
+ override fun onDestroy(){stopping=true;running=false;verified=false;scope.cancel();release();if(::web.isInitialized&&!gone){CookieManager.getInstance().flush();web.destroy()};if(status.startsWith("Чат")||status.startsWith("Команда")||status.startsWith("Локальная")||status.startsWith("Расшифровка"))status="Служба остановлена";stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()}
+ companion object{@Volatile var running=false;private set
+  @Volatile var verified=false;private set
+  @Volatile var status="Служба не запущена";private set}
+}

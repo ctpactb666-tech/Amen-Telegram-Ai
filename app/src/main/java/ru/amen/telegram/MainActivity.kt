@@ -132,7 +132,7 @@ class MainActivity:ComponentActivity(){
  val activeTab=if(botHub)"Инструменты" else if(page=="Модели")"Модели" else LayoutPolicy.tab(page).takeIf{it in tabs}?:"Инструменты"
  val nav: (String)->Unit={requested->
   val required=when(requested){
-   "Telegram Web без API"->ConnectionProfile.WEB
+   "Telegram Web без API","Фоновый Web"->ConnectionProfile.WEB
    "Личный аккаунт","Telegram API","Вход по телефону","Вход через QR-код","Личные чаты Telegram"->ConnectionProfile.TDLIB
    "Бот","Telegram Business","Владелец бота","Согласия пользователей","Ответы бота"->ConnectionProfile.BOT
    else->null
@@ -148,6 +148,7 @@ class MainActivity:ComponentActivity(){
  fun openWebBookmark(row:WebBookmark?){
   if(!showWeb){status="Включи Telegram Web в подключениях.";return}
   if(AssistantService.running){status="Сначала останови службу Bot API или TDLib.";return}
+  if(WebBackgroundService.running){status="Сначала останови фоновую службу Web.";nav("Фоновый Web");return}
   ConnectionProfiles.activate(s,ConnectionProfile.WEB);revision++
   val intent=Intent(this@MainActivity,TelegramWebActivity::class.java)
   if(row!=null){intent.putExtra("web_peer",row.target.peer);intent.putExtra("web_topic",row.target.topic)}
@@ -250,7 +251,9 @@ class MainActivity:ComponentActivity(){
  if(s.get("web_last_error").isNotBlank())Tile("Последняя ошибка",s.get("web_last_error"))
  if(running)Action("Остановить другую службу"){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
  Tile("2. Войти и выбрать чат","Открой официальный Telegram Web, выбери нужную группу или тему. Нажми «Выбрать чат» и «Запустить ИИ».")
- Action("Открыть Telegram Web",!running){openWeb()}
+ Action("Открыть Telegram Web",!running&&!WebBackgroundService.running){openWeb()}
+ Tile("Независимая служба Web",WebBackgroundService.status)
+ LinkTile("Фоновый Web","Запуск, остановка, разрешения и экономия"){nav("Фоновый Web")}
  if(webBookmarks.isNotEmpty()){
   val last=webBookmarks.last()
   LinkTile("Продолжить в последнем чате",last.title+" · проверь аккаунт и чат перед запуском"){openWebBookmark(last)}
@@ -259,10 +262,35 @@ class MainActivity:ComponentActivity(){
  Tile("3. Как получить ответ","/amen_ai — инструкция. В личке после /amen_ai_chat можно писать обычным текстом; /amen_ai_voice разрешает расшифровку одного следующего голосового. /amen_revoke — отключить согласие.")
  Flag("Не выключать экран в Web","Пока окно Telegram Web открыто. Не заменяет фоновую службу.",s,"web_keep_screen",false)
  Flag("Расшифровка Telegram Premium","В личном Web-чате использует кнопку Telegram после согласия собеседника. Без отдельной голосовой модели.",s,"web_voice_premium",true)
- Tile("Работа в фоне","Web отвечает только пока его окно активно. При закрытии ответы прекращаются; чаты, модели и сессия сохраняются. Для фоновой службы нужен API/TDLib или бот.")
+ Tile("Работа в фоне","Отдельная служба Web с уведомлением. Android может ограничить скрытый WebView и сеть в режиме сна.")
  ChatToggle("Скриншоты в Web","Могут показать личные сообщения и коды входа.",s.flag("web_capture_allowed")){s.setFlag("web_capture_configured",true);s.setFlag("web_capture_allowed",it);revision++}
  LinkTile("Помощь по подключению","Инструкция для Web и бота"){nav("Помощь")}
  if(showTd)LinkTile("TDLib с API","Полный каталог и фоновая служба"){nav("Личный аккаунт")}
+ }
+ "Фоновый Web"->ScreenContent {
+ AmenSection("Фоновый Web","Независимая служба · без API ID и Hash")
+ val pm=getSystemService(android.os.PowerManager::class.java)
+ val notifications=Build.VERSION.SDK_INT<33||checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED
+ val unrestricted=pm.isIgnoringBatteryOptimizations(packageName)
+ Tile("Уведомления",if(notifications)"Разрешены" else "Не разрешены")
+ if(!notifications)Action("Разрешить уведомления"){notify.launch(Manifest.permission.POST_NOTIFICATIONS)}
+ Tile("Энергосбережение",if(unrestricted)"Исключено из оптимизации батареи" else "Android может приостанавливать сеть при блокировке")
+ Action("Настройки батареи"){runCatching{startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))}.onFailure{startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))}}
+ Tile("Samsung Galaxy","Выбери «Без ограничений» и исключи Amen из списка спящих приложений. Root и доступность не нужны.")
+ val selected=webBookmarks.filter{it.enabled}
+ Tile("Разрешённые чаты",selected.size.toString()+" · "+selected.take(3).joinToString(" · "){it.title})
+ Tile("Статус",WebBackgroundService.status)
+ Flag("Экономия при выключенном экране","Примерно 12 секунд вместо 3; Android может увеличить задержку.",s,"web_background_economy",true)
+ Flag("Удержание CPU на время проверки","Короткие блокировки сна только при работающей службе.",s,"web_background_wake",false)
+ var confirmWeb by remember{mutableStateOf(false)}
+ if(WebBackgroundService.running)Action("Остановить службу Web"){stopService(Intent(this@MainActivity,WebBackgroundService::class.java));revision++}
+ else Action("Запустить службу Web",notifications&&!running&&selected.size in 1..WebReplyPolicy.MAX_ROTATION_CHATS){confirmWeb=true}
+ if(selected.size>WebReplyPolicy.MAX_ROTATION_CHATS)Tile("Лимит тестового режима","Выбери не более трёх чатов.")
+ if(confirmWeb)AlertDialog(onDismissRequest={confirmWeb=false},title={Text("Запустить независимый Web?")},text={Text("Проверь вход в нужный личный аккаунт и разрешение на автоматизацию. Только выбранные чаты и добровольные запросы. В фоне WebView может не получать события. При ошибке отправка прекращается.")},confirmButton={TextButton(onClick={
+ confirmWeb=false
+ runCatching{ConnectionProfiles.activate(s,ConnectionProfile.WEB);startForegroundService(Intent(this@MainActivity,WebBackgroundService::class.java));revision++}.onFailure{status="Не удалось запустить службу Web"}
+ }){Text("Запустить")}},dismissButton={TextButton(onClick={confirmWeb=false}){Text("Отмена")}})
+ LinkTile("Выбрать чаты","Список разрешений и моделей"){nav("Чаты")}
  }
  "Telegram Business"->ScreenContent {
  AmenSection("Подключение бота","Bot API · отдельный способ подключения")
@@ -451,13 +479,15 @@ class MainActivity:ComponentActivity(){
  val personalLists by PersonalDirectory.state.collectAsState()
  val allowedGroups=if(SenderPolicy.mode(s)==SenderMode.PERSONAL)personalLists.chats.count{it.kind=="group"&&PersonalPermissions.enabled(s,personalLists.owner,"group",it.id)} else remember(revision){runCatching{val token=s.secret("bot");if(token.isBlank())0 else ChatDirectory(s,token).let{d->d.all().count{it.group&&it.topic==0L&&d.enabled(it)}}}.getOrDefault(0)}
  val knowledgeCount=remember(revision){KnowledgeFolders.count(s)+runCatching{LearningStore(s).examples().count{it.enabled}}.getOrDefault(0)}
- AmenHero(running&&!AssistantService.botDiscoveryOnly)
+ AmenHero(running&&!AssistantService.botDiscoveryOnly||webSelected&&WebBackgroundService.verified)
+ if(webSelected)Tile("Фоновый Web",WebBackgroundService.status)
  AmenMetrics(s.repliesToday(),if(webSelected&&showWeb)webBookmarks.size else allowedGroups,knowledgeCount,if(webSelected)"сохранено\nчатов и тем" else "разрешено\nгрупп")
- AmenPower(running,autoReply=s.flag("auto_send")&&ActivityGate.allowed(s)&&!AssistantService.botDiscoveryOnly,animate=motion,onClick={
- if(running){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
+ AmenPower(running||webSelected&&WebBackgroundService.running,autoReply=s.flag("auto_send")&&ActivityGate.allowed(s)&&!AssistantService.botDiscoveryOnly,animate=motion,onClick={
+ if(webSelected&&WebBackgroundService.running){stopService(Intent(this@MainActivity,WebBackgroundService::class.java));revision++}
+ else if(running){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
  else if(profiles.isEmpty()){nav("Подключение Telegram")}
  else if(activeProfile==null){nav("Отправитель")}
- else if(webSelected){openWeb()}
+ else if(webSelected){nav("Telegram Web без API")}
  else if(activeProfile==ConnectionProfile.TDLIB&&!s.flag("personal_transport")){nav("Правила ответов")}
  else if(activeProfile==ConnectionProfile.TDLIB&&PersonalAccount.state.value.phase!="ready"){nav("Личный аккаунт")}
  else if(activeProfile==ConnectionProfile.BOT&&runCatching{s.secret("bot")}.getOrDefault("").isBlank()){nav("Подключение Telegram")}
@@ -1480,6 +1510,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Root PRO","Описание и связь с администратором"){nav("Root PRO")}
  LinkTile("Кабинет лицензий",if(ManualRootLicense.configured())"Вход с закрытым ключом выпуска" else "Требуется публичный ключ сборки"){nav("Лицензии Root PRO")}
  Action("Разрешить уведомления"){if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS) else status="Уведомления управляются в настройках Android"}
+ if(showWeb)LinkTile("Разрешения и фоновая работа Web","Уведомления, батарея, экономия"){nav("Фоновый Web")}
  Flag("Анимации интерфейса","Свечение кольца и мягкие переходы",s,"ui_motion",true)
  Text("Подключение и ИИ",fontWeight=FontWeight.Bold)
  LinkTile("Модели ИИ","OpenAI, Groq, Grok, DeepSeek, Gemini"){nav("Модели")}

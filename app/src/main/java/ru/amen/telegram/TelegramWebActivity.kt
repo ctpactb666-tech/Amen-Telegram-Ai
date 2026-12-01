@@ -79,7 +79,7 @@ class TelegramWebActivity:Activity(){
   super.onCreate(savedInstanceState)
   window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
   s=Store(this)
-  if(ConnectionProfile.WEB !in ConnectionProfiles.selected(s)||AssistantService.running){finish();return}
+  if(ConnectionProfile.WEB !in ConnectionProfiles.selected(s)||AssistantService.running||WebBackgroundService.running){finish();return}
   s.put("web_last_check","loading");bookmarks=WebBookmarks(s);adapter=assets.open("amen_web_adapter.js").bufferedReader().use{it.readText().trim()}
   WindowCompat.setDecorFitsSystemWindows(window,false)
   val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(Color.rgb(8,13,28))}

@@ -1,4 +1,4 @@
-(function(){
+(function(background){
 'use strict';
 const visible=e=>{
  if(!e||!e.isConnected||!e.getClientRects().length||getComputedStyle(e).visibility!=='visible')return false;
@@ -19,7 +19,7 @@ function topicRoute(raw){
  return server>0?String(server):null;
 }
 function resolveDestination(){
- if(location.origin!=='https://web.telegram.org'||!location.pathname.startsWith('/k/')||!document.hasFocus()||document.visibilityState!=='visible')return {reason:'inactive'};
+ if(location.origin!=='https://web.telegram.org'||!location.pathname.startsWith('/k/')||(!background&&(!document.hasFocus()||document.visibilityState!=='visible')))return {reason:'inactive'};
  const inputs=Array.from(document.querySelectorAll('.chat .input-message-input[contenteditable="true"][data-peer-id]')).filter(visible);
  if(!inputs.length)return {reason:'no-composer'};
  const candidates=[];

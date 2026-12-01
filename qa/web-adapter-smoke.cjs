@@ -2,7 +2,7 @@
 function smoke(source, log) {
  const assert=(condition,name)=>{if(!condition)throw new Error("FAIL: "+name);log("PASS: "+name)};
  const now=Date.now(), stamp=Math.floor(now/1000), armedAt=stamp*1000-500;
- function fixture(){
+ function fixture(background=false){
   const state={focus:true,visible:true,modal:false,unsafe:false,disabled:false,clicks:0,bodyReads:0};
   const loc={origin:"https://web.telegram.org",pathname:"/k/",hash:"#-123_5"};
   const el=(data={})=>({isConnected:true,getClientRects:()=>[1],dataset:data,querySelectorAll:()=>[],querySelector:()=>null});
@@ -23,9 +23,10 @@ function smoke(source, log) {
    querySelector:s=>state.unsafe&&s.startsWith(".btn-send")?button:null
   });
   const doc={hasFocus:()=>state.focus,get visibilityState(){return state.visible?"visible":"hidden"},querySelectorAll:s=>s.startsWith(".chat .input")?[input]:s.startsWith(".popup")&&state.modal?[el()]:[],execCommand:(_a,_b,value)=>{input.innerText=value;input.textContent=value;return true}};
-  const api=new Function("document","location","getComputedStyle","return "+source)(doc,loc,()=>({visibility:"visible"}));
+  const api=new Function("document","location","getComputedStyle","return "+(background?source.replace(/\}\)\(\)\s*$/,"})(true)"):source))(doc,loc,()=>({visibility:"visible"}));
   return {api,state,loc,input,head,title,bubble};
  }
+ const bg=fixture(true);bg.state.focus=false;bg.state.visible=false;assert(bg.api.inspect()!==null,"background mode does not require window focus");bg.loc.origin="https://example.com";assert(bg.api.inspect()===null,"background mode checks trusted origin");
  const f=fixture(), expected=f.api.inspect();
  assert(expected.route==="#-123?thread=5","canonical private topic route");
  f.loc.hash="";assert(f.api.inspect().route===expected.route,"private group without URL hash");f.loc.hash="#-123_5";

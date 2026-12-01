@@ -34,7 +34,7 @@ class AssistantService:Service(){
   val n=Notification.Builder(this,"assistant").setSmallIcon(R.drawable.ic_amen).setContentTitle("Amen Telegram AI").setContentText(if(usePersonal)"Личный аккаунт: автоматизация" else if(scanOnly)"Telegram: поиск чатов без ответов" else "Telegram Business: фоновый режим").setOngoing(true).setContentIntent(open).addAction(Notification.Action.Builder(null,"Остановить",stop).build()).build()
  startForeground(10,n)
  val required=if(usePersonal)ConnectionProfile.TDLIB else ConnectionProfile.BOT
- if(s.flag("web_mode_selected")||required !in ConnectionProfiles.selected(s)){ServiceRecovery.clear(s);stopSelf();return START_NOT_STICKY}
+ if(WebBackgroundService.running||s.flag("web_mode_selected")||required !in ConnectionProfiles.selected(s)){ServiceRecovery.clear(s);stopSelf();return START_NOT_STICKY}
  if((usePersonal&&PersonalAccount.state.value.phase!="ready")||(!usePersonal&&SenderPolicy.mode(s)==SenderMode.PERSONAL)){ServiceRecovery.clear(s);stopSelf();return START_NOT_STICKY}
  if(job?.isActive!=true&&intent!=null){ServiceRecovery.rememberStart(s,scanOnly);ServiceRecovery.clearFailure(s)}
  if(intent==null||intent?.action=="ROOT_BOOT"){s.log(if(intent?.action=="ROOT_BOOT")"Root PRO: автозапуск бота; старые события пропускаются" else "Android восстановил службу бота; прежние события пропускаются");botStatus="Восстановление подключения…"}

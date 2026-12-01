@@ -14,6 +14,7 @@ object LayoutPolicy{
   return LayoutPlan(if(width>=840)240 else 192)
  }
  fun parent(page:String):String=when(page){
+  "Фоновый Web"->"Telegram Web без API"
   "Личные чаты Telegram"->"Чаты"
   "Telegram Web без API","Личный аккаунт","Вход по телефону","Вход через QR-код","Telegram API","Отправитель","Telegram Business"->"Подключение Telegram"
   "Папка знаний"->"База знаний"
