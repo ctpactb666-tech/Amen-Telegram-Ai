@@ -16,7 +16,9 @@ object WebReplyPolicy {
  fun requiresManualHttp(code:Int)=code in listOf(401,403,429)
  fun connectDelay(attempt:Int)=when(attempt){0->0L;1->5000L;else->15000L}
  fun freshCheck(running:Boolean,verified:Boolean,last:Long,now:Long)=running&&verified&&last>0L&&now>=last&&now-last<=CHECK_TTL_MS
+ fun canContinueAfterSend(state:String?)=state=="submitted"||state=="unconfirmed-continue"
  fun sendFailure(state:String?)=when(state){
+  "unconfirmed-continue"->"Отправка не подтверждена; чат доступен, поле пустое. Продолжаем наблюдение без повтора."
   "sender-not-personal"->"Telegram выбран другой отправитель или анонимный режим. Выбери свой личный аккаунт в поле ввода."
   "target-changed"->"Чат, топик или последнее сообщение изменились. Ответ не отправлен."
   "draft-exists"->"В поле ввода уже есть черновик. Сохрани или отправь его самостоятельно."

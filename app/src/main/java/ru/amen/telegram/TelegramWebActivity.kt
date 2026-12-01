@@ -449,15 +449,15 @@ class TelegramWebActivity:Activity(){
    val result=call(if(notice)"commitNotice" else "commit",args)
    if(result=="submitted"){
     if(test)return result
-    repeat(20){
-     delay(350);currentCoroutineContext().ensureActive()
+    repeat(30){
+     delay(500);currentCoroutineContext().ensureActive()
      if(!active||rendererGone||pageLoading||pageFailed)return "unconfirmed-send"
      when(call("confirmSent",expected.toString()+","+JSONObject.quote(answer)+","+notice)){
       "observed"->return "submitted"
       "changed"->return "unconfirmed-send"
      }
     }
-    return "unconfirmed-send"
+    return if(active&&!rendererGone&&!pageLoading&&!pageFailed&&ActivityGate.allowed(s)&&call("afterSend",expected.toString())=="ready")"unconfirmed-continue" else "unconfirmed-send"
    }
    if(result!="send-not-ready")return result
   }
@@ -614,9 +614,8 @@ class TelegramWebActivity:Activity(){
       groupDialogue.markAttempt(first.target)
       label.text="Отправляю приглашение · "+first.title
       val noticeState=submit(first.expected(),"",false,notice=true)
-      if(noticeState!="submitted")error(WebReplyPolicy.sendFailure(noticeState))
-      groupDialogue.markSubmitted(first.target)
-      label.text="Приглашение появилось в чате · "+first.title
+      if(!WebReplyPolicy.canContinueAfterSend(noticeState))error(WebReplyPolicy.sendFailure(noticeState))
+      if(noticeState=="submitted"){groupDialogue.markSubmitted(first.target);label.text="Приглашение появилось в чате · "+first.title}else{s.log(WebReplyPolicy.sendFailure(noticeState));label.text="Приглашение без подтверждения · без повтора · "+first.title}
      }
      val next=withTimeoutOrNull(3000){snapshot(first,last,armedAt,useAi,first.target in privateConsent,s.flag("web_voice_premium",true)&&(voiceConsent[first.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(first.target))}?:error("Web-интерфейс изменился или чат закрыт")
      if(next.target!=first.target||next.title!=first.title)error("Выбран другой чат или топик. Запусти снова.")
@@ -661,12 +660,13 @@ class TelegramWebActivity:Activity(){
      if(next.command=="@private-invite"){if(!groupDialogue.invitePending(first.target))continue;groupDialogue.markAttempt(first.target)}
      val out=if(next.command=="@private-invite")answer else LocalReplyProtocol.disclose(answer,s.get("personal_ai_name","Иван Амен AI"))
      val state=submit(next.expected(),out,false)
-     if(state!="submitted")error(WebReplyPolicy.sendFailure(state))
-     if(next.command=="@private-invite")groupDialogue.markSubmitted(first.target)
-     if(first.target in privateConsent)rememberedQuestion?.let{dialogue.record(first.target,it,answer,System.currentTimeMillis())}
+     if(!WebReplyPolicy.canContinueAfterSend(state))error(WebReplyPolicy.sendFailure(state))
      sentAt=System.currentTimeMillis()
-     label.text="Ответ появился в чате · "+first.title+" · ожидаю новое сообщение"
-     s.log("Telegram Web: исходящее сообщение обнаружено в чате")
+     if(state=="submitted"){
+      if(next.command=="@private-invite")groupDialogue.markSubmitted(first.target)
+      if(first.target in privateConsent)rememberedQuestion?.let{dialogue.record(first.target,it,answer,System.currentTimeMillis())}
+      label.text="Ответ появился в чате · "+first.title+" · ожидаю новое сообщение";s.log("Telegram Web: исходящее сообщение обнаружено в чате")
+     }else{s.log(WebReplyPolicy.sendFailure(state));label.text="Ответ без подтверждения · без повтора · ожидаю новые сообщения"}
     }
    }catch(e:CancellationException){throw e}catch(e:Exception){if(epoch==generation){val note=(e.message?:"Web-режим остановлен").take(300);label.text=note;s.put("web_last_error",note)}}
    finally{if(epoch==generation){job=null;refreshModel();updateFavorites()}}

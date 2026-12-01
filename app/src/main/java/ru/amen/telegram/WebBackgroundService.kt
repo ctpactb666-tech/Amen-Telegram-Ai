@@ -133,9 +133,8 @@ class WebBackgroundService:Service(){
     if(row.target.peer.startsWith("-")&&s.flag("web_group_dialog",false)&&groupDialogue.invitePending(row.target)){
      groupDialogue.markAttempt(row.target)
      val result=sendGroupNotice(current,row)
-     if(result!="submitted")error(WebReplyPolicy.sendFailure(result))
-     groupDialogue.markSubmitted(row.target)
-     publish("Приглашение к общению отправлено · "+row.title)
+     if(!WebReplyPolicy.canContinueAfterSend(result))error(WebReplyPolicy.sendFailure(result))
+      if(result=="submitted"){groupDialogue.markSubmitted(row.target);publish("Приглашение к общению отправлено · "+row.title)}else {s.log(WebReplyPolicy.sendFailure(result));publish("Приглашение без подтверждения · без повтора · "+row.title,true)}
      delay(1000)
      current=awaitTarget(row)
      baselines[row.target]=current.mid
@@ -185,11 +184,13 @@ class WebBackgroundService:Service(){
       if(!allowed(row)||!ActivityGate.allowed(s)||replyModel!=model(row)||System.currentTimeMillis()-next.stamp>WebReplyPolicy.MAX_RESPONSE_AGE_MS)continue
       if(cmd=="@private-invite"){if(!groupDialogue.invitePending(row.target))continue;groupDialogue.markAttempt(row.target)}
       val result=send(next,if(cmd=="@private-invite")answer else LocalReplyProtocol.disclose(answer,s.get("personal_ai_name","Иван Амен AI")),row)
-      if(result!="submitted")error(WebReplyPolicy.sendFailure(result))
-      if(cmd=="@private-invite")groupDialogue.markSubmitted(row.target)
-      if(row.target in contextual)rememberedQuestion?.let{dialogue.record(row.target,it,answer,System.currentTimeMillis())}
-      lastSend=System.currentTimeMillis();s.log("Web фон: исходящее сообщение обнаружено в чате")
-      publish("Ответ появился в чате · "+row.title,true)
+      if(!WebReplyPolicy.canContinueAfterSend(result))error(WebReplyPolicy.sendFailure(result))
+       lastSend=System.currentTimeMillis()
+       if(result=="submitted"){
+        if(cmd=="@private-invite")groupDialogue.markSubmitted(row.target)
+        if(row.target in contextual)rememberedQuestion?.let{dialogue.record(row.target,it,answer,System.currentTimeMillis())}
+        s.log("Web фон: исходящее сообщение обнаружено в чате");publish("Ответ появился в чате · "+row.title,true)
+       }else{s.log(WebReplyPolicy.sendFailure(result));publish("Ответ без подтверждения · без повтора · "+row.title,true)}
      }
     }
     current=next
@@ -312,15 +313,15 @@ class WebBackgroundService:Service(){
    if(!allowed(row)||!ActivityGate.allowed(s)||notice&&(!s.flag("web_auto_invite",true)||!s.flag("web_group_dialog",false)))return "draft-only"
    val result=call(if(notice)"commitNotice" else "commit",args)
    if(result=="submitted"){
-    repeat(20){
-     delay(350);currentCoroutineContext().ensureActive()
+    repeat(30){
+      delay(500);currentCoroutineContext().ensureActive()
      if(!allowed(row)||!ActivityGate.allowed(s))return "unconfirmed-send"
      when(call("confirmSent",expected+","+JSONObject.quote(text)+","+notice)){
       "observed"->return "submitted"
       "changed"->return "unconfirmed-send"
      }
     }
-    return "unconfirmed-send"
+    return if(allowed(row)&&ActivityGate.allowed(s)&&call("afterSend",expected)=="ready")"unconfirmed-continue" else "unconfirmed-send"
    }
    if(result!="send-not-ready")return result
   }

@@ -365,7 +365,7 @@ class MainActivity:ComponentActivity(){
  }
  "Рабочий Web"->ScreenContent {
  AmenSection("Рабочий Web","Тот же WebView фоновой службы, а не новый вход")
- AmenWebState(webRunning,webFresh,webServiceStatus,webBookmarks.count{it.enabled},webBookmarks.size)
+ AmenWebState(webRunning,webFresh,webServiceStatus,webBookmarks.count{it.enabled},webBookmarks.size,stableLayout=true)
  val live by WebBackgroundService.preview.collectAsState()
  if(live!=null){
   Text("Здесь можно увидеть, что реально открыл Telegram. Если появился вход, авторизуйся; не меняй чат и не пиши в поле ввода во время автоответов.",color=AmenMuted,fontSize=12.sp)

@@ -97,6 +97,11 @@ function smoke(source, log) {
  const mobile=fixture(false,true),md=mobile.api.inspect();assert(mobile.api.prepareNotice(md)==="prepared","touch invitation prepared");assert(mobile.api.commitNotice(md)==="submitted"&&mobile.state.downs===1&&mobile.state.clicks===0,"touch sends mousedown once without click");
  const confirmed=fixture(),cd={...confirmed.api.inspect(),mid:"11"};assert(confirmed.api.confirmSent(cd,"Ответ")==="pending","incoming message cannot confirm sending");
  confirmed.state.outgoing=true;confirmed.bubble.classList.contains=x=>x==="is-out";confirmed.state.message="Ответ";assert(confirmed.api.confirmSent(cd,"Ответ")==="observed","new matching outgoing message detected");assert(confirmed.api.confirmSent({...cd,mid:"12"},"Ответ")==="pending","old outgoing message does not confirm sending");
+ const check=fixture(), checked=check.api.inspect();
+ assert(check.api.afterSend(checked)==="ready","empty composer allows observation without retry");
+ check.input.innerText="draft";assert(check.api.afterSend(checked)==="blocked","draft prevents continuing");check.input.innerText="";
+ check.head.dataset.threadId="6";assert(check.api.afterSend(checked)==="changed","wrong topic prevents continuing");
+ confirmed.bubble.classList.contains=x=>x==="is-outgoing";assert(confirmed.api.confirmSent(cd,"Ответ")==="observed","alternate outgoing class");
  const command={...expected,mid:"12",command:"/amen_ai"};
  f.state.otherSender=true;assert(f.api.send(command,"Amen AI: reply")==="sender-not-personal"&&f.state.clicks===0,"channel or anonymous sender blocked");f.state.otherSender=false;
  f.input.textContent="my draft";assert(f.api.send(command,"Amen AI: reply")==="draft-exists"&&f.state.clicks===0,"protect existing draft");f.input.textContent="";
