@@ -257,6 +257,7 @@ class MainActivity:ComponentActivity(){
   LinkTile("Сохранённые чаты и топики",webBookmarks.size.toString()+" · настройки сохранены"){nav("Чаты")}
  }
  Tile("3. Как получить ответ","/amen_ai — инструкция. В личке после /amen_ai_chat можно писать обычным текстом; /amen_ai_voice разрешает расшифровку одного следующего голосового. /amen_revoke — отключить согласие.")
+ Flag("Не выключать экран в Web","Пока окно Telegram Web открыто. Не заменяет фоновую службу.",s,"web_keep_screen",false)
  Flag("Расшифровка Telegram Premium","В личном Web-чате использует кнопку Telegram после согласия собеседника. Без отдельной голосовой модели.",s,"web_voice_premium",true)
  Tile("Работа в фоне","Web отвечает только пока его окно активно. При закрытии ответы прекращаются; чаты, модели и сессия сохраняются. Для фоновой службы нужен API/TDLib или бот.")
  ChatToggle("Скриншоты в Web","Могут показать личные сообщения и коды входа.",s.flag("web_capture_allowed")){s.setFlag("web_capture_configured",true);s.setFlag("web_capture_allowed",it);revision++}
@@ -487,25 +488,28 @@ class MainActivity:ComponentActivity(){
  else if(mode=="WEB"){
  if(running){Tile("Работает другая служба","Для Web необходимо остановить Bot API / TDLib.");Action("Остановить службу"){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}}
  Action("+ Выбрать группу или топик",!running){openWeb()}
- Tile("Сохранено",webBookmarks.size.toString()+" чатов и тем. Открой нужную тему и подтверди её перед запуском.")
+ Tile("Разрешённые чаты",webBookmarks.count{it.enabled}.toString()+" из "+webBookmarks.size+" · настройки сохраняются. Web отвечает только в открытом окне.")
  var webSearch by remember{mutableStateOf("")}
  AmenSearch(webSearch){webSearch=it}
+ var webKind by rememberSaveable{mutableIntStateOf(0)}
+ FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("Все","Личные","Группы").forEachIndexed{i,t->AmenFilter(webKind==i,onClick={webKind=i},label={Text(t)})}}
  var reopen by remember{mutableStateOf<WebBookmark?>(null)}
  var removeWeb by remember{mutableStateOf<WebBookmark?>(null)}
- webBookmarks.groupBy{it.target.peer}.forEach{(peer,rows)->
+ webBookmarks.filter{webKind==0||(webKind==1&&!it.target.peer.startsWith("-"))||(webKind==2&&it.target.peer.startsWith("-"))}.groupBy{it.target.peer}.forEach{(peer,rows)->
  val groupName=rows.firstOrNull{it.target.topic.isBlank()}?.title?:if(peer.startsWith("-"))"Группа "+peer else rows.first().title
  if(groupName.contains(webSearch,true)||rows.any{it.title.contains(webSearch,true)}){
  Text(groupName,fontWeight=FontWeight.SemiBold)
  if(rows.size>1)ReplyModelPicker("Модель всех сохранённых тем","",ReplyModel.webDefault(s)){name->runCatching{WebBookmarks(s).updateModel(peer,null,name)}.onSuccess{revision++;status="Модель сохранённых тем изменена"}.onFailure{status="Не удалось сохранить модель"}}
  rows.forEach{row->
- LinkTile(row.title, (if(row.target.topic.isBlank())"Чат" else "Топик "+row.target.topic)+" · "+row.model.ifBlank{ReplyModel.webDefault(s)}.ifBlank{"ИИ не выбран"}){reopen=row}
+ ChatToggle(row.title,if(row.enabled)"Разрешён · запуск в Web" else "Ответы запрещены",row.enabled,group=peer.startsWith("-")){enabled->runCatching{WebBookmarks(s).setEnabled(peer,row.target.topic,enabled)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить разрешение"}}
+ LinkTile("Открыть чат", (if(row.target.topic.isBlank())"Чат" else "Топик "+row.target.topic)+" · "+row.model.ifBlank{ReplyModel.webDefault(s)}.ifBlank{"ИИ не выбран"}){reopen=row}
  ReplyModelPicker("Модель этой темы",row.model,row.model.ifBlank{ReplyModel.webDefault(s)}){name->runCatching{WebBookmarks(s).updateModel(peer,row.target.topic,name)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить модель"}}
  TextButton(onClick={removeWeb=row}){Text("Удалить из Web-списка")}
  }
  }
  }
  if(webBookmarks.isEmpty())Tile("Пока нет выбранных чатов","Открой Telegram Web, зайди в группу и нажми «Выбрать чат».")
- reopen?.let{row->AlertDialog(onDismissRequest={reopen=null},title={Text("Открыть "+row.title+"?")},text={Text("Проверь, что Web использует тот же личный аккаунт. Автоответы сами не запустятся.")},confirmButton={TextButton(onClick={reopen=null;openWebBookmark(row)}){Text("Открыть")}},dismissButton={TextButton(onClick={reopen=null}){Text("Отмена")}})}
+ reopen?.let{row->AlertDialog(onDismissRequest={reopen=null},title={Text("Открыть "+row.title+"?")},text={Text("Проверь, что Web использует тот же личный аккаунт. Разрешения и модель сохранены; нажми запуск в окне Web.")},confirmButton={TextButton(onClick={reopen=null;openWebBookmark(row)}){Text("Открыть")}},dismissButton={TextButton(onClick={reopen=null}){Text("Отмена")}})}
  removeWeb?.let{row->AlertDialog(onDismissRequest={removeWeb=null},title={Text("Удалить закладку?")},text={Text(row.title+" · сама группа в Telegram не изменится.")},confirmButton={TextButton(onClick={runCatching{WebBookmarks(s).remove(row.target.peer,row.target.topic)}.onSuccess{revision++}.onFailure{status="Ошибка удаления"};removeWeb=null}){Text("Удалить")}},dismissButton={TextButton(onClick={removeWeb=null}){Text("Отмена")}})}
  LinkTile("Настройки Web","Общая модель и запуск"){nav("Telegram Web без API")}
  }else{
