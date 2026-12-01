@@ -251,7 +251,11 @@ class MainActivity:ComponentActivity(){
  if(running)Action("Остановить другую службу"){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
  Tile("2. Войти и выбрать чат","Открой официальный Telegram Web, выбери нужную группу или тему. Нажми «Выбрать чат» и «Запустить ИИ».")
  Action("Открыть Telegram Web",!running){openWeb()}
- if(webBookmarks.isNotEmpty())LinkTile("Сохранённые чаты и топики",webBookmarks.size.toString()+" · настройки сохранены"){nav("Чаты")}
+ if(webBookmarks.isNotEmpty()){
+  val last=webBookmarks.last()
+  LinkTile("Продолжить в последнем чате",last.title+" · проверь аккаунт и чат перед запуском"){openWebBookmark(last)}
+  LinkTile("Сохранённые чаты и топики",webBookmarks.size.toString()+" · настройки сохранены"){nav("Чаты")}
+ }
  Tile("3. Как получить ответ","/amen_ai — инструкция для собеседника. /amen_ai_yes вопрос — добровольный запрос локальному ИИ. Обычная переписка не обрабатывается.")
  Tile("Работа в фоне","Web отвечает только пока его окно активно. При закрытии ответы прекращаются; чаты, модели и сессия сохраняются. Для фоновой службы нужен API/TDLib или бот.")
  ChatToggle("Скриншоты в Web","Могут показать личные сообщения и коды входа.",s.flag("web_capture_allowed")){s.setFlag("web_capture_configured",true);s.setFlag("web_capture_allowed",it);revision++}

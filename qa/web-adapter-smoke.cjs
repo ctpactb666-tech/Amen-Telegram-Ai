@@ -9,7 +9,8 @@ function smoke(source, log) {
   const input=Object.assign(el({peerId:"-123"}),{textContent:"",innerText:"",focus:()=>{},closest:()=>chat});
   const head=el({peerId:"-123",threadId:"5"});
   const title=Object.assign(el(),{textContent:"Test chat"});
-  const button=Object.assign(el(),{get disabled(){return state.disabled},getAttribute:()=>null,click:()=>{state.clicks++}});
+  const button=Object.assign(el(),{getAttribute:()=>null,click:()=>{state.clicks++}});
+  Object.defineProperty(button,"disabled",{get:()=>state.disabled});
   const body=Object.assign(el(),{cloneNode:()=>{state.bodyReads++;return {textContent:state.message,querySelectorAll:()=>[]}}});
   state.message="/amen_ai_agree_local test";
   const bubble=Object.assign(el({mid:"12",peerId:"-123",timestamp:String(stamp)}),{classList:{contains:x=>x==="is-in"&&!state.outgoing},matches:()=>!!state.forwarded,querySelectorAll:s=>s===".bubble-content > .message"?[body]:[]});
