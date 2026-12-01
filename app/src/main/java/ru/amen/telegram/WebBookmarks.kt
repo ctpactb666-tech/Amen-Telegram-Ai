@@ -24,7 +24,7 @@ class WebBookmarks(private val s:Store){
   require(rows.size<=LIMIT&&rows.all{it.target.valid()&&it.title.isNotBlank()&&it.title.length<=120&&(it.model.isBlank()||ReplyModel.validName(it.model))})
   val a=JSONArray()
   rows.distinctBy{it.target}.forEach{row->a.put(JSONObject().put("peer",row.target.peer).put("topic",row.target.topic).put("route",row.target.route).put("title",row.title).put("model",row.model))}
-  s.saveSecret(KEY,a.toString())
+  s.saveSecret(KEY,a.toString(),true)
  }
  fun clear(){s.saveSecret(KEY,"")}
 }

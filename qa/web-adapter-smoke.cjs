@@ -52,6 +52,17 @@ function smoke(source, log) {
  f.head.dataset.threadId="6";assert(f.api.send(command,"Amen AI: reply")==="target-changed"&&f.state.clicks===0,"wrong topic never sent");f.head.dataset.threadId="5";
  f.state.unsafe=true;assert(f.api.send(command,"Amen AI: reply")==="unsafe-composer"&&f.state.clicks===0,"edit or forwarding protected");f.state.unsafe=false;
  assert(f.api.send(command,"Amen AI: reply")==="submitted"&&f.state.clicks===1,"one click for verified request");
+ const x=fixture(), xd=x.api.inspect();
+ assert(x.api.prepare(xd,"ignored",true)==="prepared"&&x.state.clicks===0,"manual test inserts fixed text only");
+ assert(x.state.bodyReads===0,"manual test does not read chat message text");
+ assert(x.input.textContent==="Amen AI · Проверка связи: автоответчик подключён.","fixed marked test message");
+ x.head.dataset.threadId="6";assert(x.api.commit(xd,"ignored",true)==="draft-only"&&x.state.clicks===0,"test cannot send to changed topic");
+ const y=fixture(), yd=y.api.inspect();
+ assert(y.api.prepare(yd,"",true)==="prepared","test prepared");
+ y.input.textContent="changed";y.input.innerText="changed";assert(y.api.commit(yd,"",true)==="draft-only","changed test draft not sent");
+ const v=fixture(), vd=v.api.inspect();
+ assert(v.api.prepare(vd,"",true)==="prepared"&&v.api.commit(vd,"",true)==="submitted"&&v.state.clicks===1,"manual test clicks once after recheck");
+ assert(v.state.bodyReads===0,"test sends without reading history");
  const n=fixture(), dest=n.api.inspect();
  assert(n.api.navigate(dest,"https://example.com")==="invalid-route","navigation cannot leave origin");
  n.input.textContent="draft";assert(n.api.navigate(dest,"#-123_6")==="draft-exists","rotation protects draft");n.input.textContent="";

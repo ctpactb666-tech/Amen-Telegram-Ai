@@ -88,23 +88,43 @@ function snapshot(expected,after,armedAt,allowAi){
  Number.isSafeInteger(stamp)&&stamp>=armedAt&&stamp<=now+1000&&now-stamp<=30000;
  return {target:c.target,mid:c.mid,stamp:c.stamp,command:fresh?command(c,allowAi):''};
 }
-function send(expected,answer){
- const c=current();
- if(!c||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title||c.mid!==expected.mid||command(c,true)!==expected.command)return 'target-changed';
+const TEST_TEXT='Amen AI · Проверка связи: автоответчик подключён.';
+function verified(expected,test){
+ const c=test?destination():current();
+ if(!c||!expected||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title)return null;
+ if(!test&&(c.mid!==expected.mid||command(c,true)!==expected.command||!expected.command))return null;
+ return c;
+}
+function composerGuard(c){
  if(!personalSender(c.chat))return 'sender-not-personal';
- if(c.input.textContent.trim()||c.input.querySelector('img,video,svg,[data-document-id]'))return 'draft-exists';
  if(c.chat.querySelector('.btn-send.has-ai-send-style,.btn-send.edit,.btn-send.forward,.btn-send.schedule,.btn-send.is-applying-ai-send-style'))return 'unsafe-composer';
  if(Array.from(document.querySelectorAll('.popup,.modal,.btn-send-stars-badge')).some(visible))return 'confirmation-required';
+ return '';
+}
+const normalize=s=>s.replace(/\r\n/g,'\n').replace(/\u00a0/g,' ').trim();
+function prepare(expected,answer,test=false){
+ const c=verified(expected,test);
+ if(!c)return 'target-changed';
+ if(test)answer=TEST_TEXT;
+ if(typeof answer!=='string'||!answer.trim()||answer.length>4096)return 'invalid-answer';
+ const guard=composerGuard(c);if(guard)return guard;
+ if(c.input.textContent.trim()||c.input.querySelector('img,video,svg,[data-document-id]'))return 'draft-exists';
  c.input.focus();
  if(!document.execCommand('insertText',false,answer))return 'draft-not-inserted';
- const normalize=s=>s.replace(/\r\n/g,'\n').replace(/\u00a0/g,' ').trim();
- const again=current();
- if(!again||!personalSender(again.chat)||again.input!==c.input||again.target.peer!==expected.peer||again.target.topic!==expected.topic||again.target.route!==expected.route||again.target.title!==expected.title||again.mid!==expected.mid||command(again,true)!==expected.command)return 'draft-only';
+ return 'prepared';
+}
+function commit(expected,answer,test=false){
+ const c=verified(expected,test);
+ if(!c)return 'draft-only';
+ if(test)answer=TEST_TEXT;
+ if(composerGuard(c)||c.input.querySelector('img,video,svg,[data-document-id]'))return 'draft-only';
  if(normalize(c.input.innerText||c.input.textContent||'')!==normalize(answer))return 'draft-only';
  const button=one(c.chat,'.btn-send.send:not(.has-ai-send-style)');
- if(!button||button.disabled||button.getAttribute('aria-disabled')==='true'||Array.from(document.querySelectorAll('.popup,.modal,.btn-send-stars-badge')).some(visible))return 'draft-only';
+ if(!button||button.disabled||button.getAttribute('aria-disabled')==='true')return 'draft-only';
  button.click();return 'submitted';
 }
+// Synchronous wrapper for existing smoke tests. Android uses the two stages.
+function send(expected,answer){const state=prepare(expected,answer);return state==='prepared'?commit(expected,answer):state;}
 function navigate(expected,nextRoute){
  const d=destination();
  if(!d||d.target.peer!==expected.peer||d.target.topic!==expected.topic||d.target.route!==expected.route||d.target.title!==expected.title)return 'target-changed';
@@ -115,5 +135,5 @@ function navigate(expected,nextRoute){
  location.hash=nextRoute;
  return 'navigation-requested';
 }
-return {snapshot,send,inspect,navigate,diagnose};
+return {snapshot,send,prepare,commit,inspect,navigate,diagnose};
 })()
