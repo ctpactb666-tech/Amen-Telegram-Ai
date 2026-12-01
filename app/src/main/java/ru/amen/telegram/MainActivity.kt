@@ -311,7 +311,8 @@ class MainActivity:ComponentActivity(){
    2->{
     Tile("Модель ответов",if(modelReady)"Готова: "+WebModelChoice.label(webModel) else "Настрой онлайн-провайдера или скачай локальную модель")
     WebModelPicker(s,"Модель Telegram Web",s.get("web_reply_model"),webModel){s.putDurable("web_reply_model",it);revision++}
-    LinkTile("Настроить онлайн / локальные модели","API-ключ, название модели, загрузка"){nav("Модели")}
+    LinkTile("Онлайн-модели","Groq, OpenRouter, Gemini и другие · пошаговое подключение"){s.put("model_tab","online");nav("Модели")}
+    LinkTile("Локальные модели","Скачать компактную модель на телефон"){s.put("model_tab","local");nav("Модели")}
     ReplyModelPicker("Локальный резерв",s.get("web_local_fallback"),s.get("web_local_fallback")){s.putDurable("web_local_fallback",it);revision++}
     Tile("Онлайн-режим","Только новые сообщения после отдельного согласия на выбранного провайдера. При 402/429 используется выбранный локальный резерв. Без резерва — пауза API.")
    }
@@ -332,7 +333,8 @@ class MainActivity:ComponentActivity(){
    }
    4->{
     Tile("Выбранные чаты",selected.size.toString()+" из "+webBookmarks.size+" · максимум "+WebReplyPolicy.MAX_ROTATION_CHATS+" активных")
-    selected.forEach{row->Tile(row.title,(if(row.target.topic.isBlank())"Чат" else "Топик "+row.target.topic)+" · "+row.model.ifBlank{webModel})}
+    selected.forEach{row->Tile(row.title,(if(row.target.topic.isBlank())"Чат" else "Топик "+row.target.topic)+" · "+WebModelChoice.label(row.model.ifBlank{webModel}))
+     WebModelPicker(s,"Модель: "+row.title,row.model,row.model.ifBlank{webModel}){name->runCatching{WebBookmarks(s).updateModel(row.target.peer,row.target.topic,name)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить модель"}}}
     Action("Добавить чат / топик",!running){openWeb()}
     LinkTile("Управление списком","Включение, отключение и отдельные модели"){nav("Чаты")}
    }
@@ -640,16 +642,39 @@ class MainActivity:ComponentActivity(){
  FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("Все","Личные","Группы").forEachIndexed{i,t->AmenFilter(webKind==i,onClick={webKind=i},label={Text(t)})}}
  var reopen by remember{mutableStateOf<WebBookmark?>(null)}
  var removeWeb by remember{mutableStateOf<WebBookmark?>(null)}
+ var expandedWeb by rememberSaveable{mutableStateOf("")}
  webBookmarks.filter{webKind==0||(webKind==1&&!it.target.peer.startsWith("-"))||(webKind==2&&it.target.peer.startsWith("-"))}.groupBy{it.target.peer}.forEach{(peer,rows)->
  val groupName=rows.firstOrNull{it.target.topic.isBlank()}?.title?:if(peer.startsWith("-"))"Группа "+peer else rows.first().title
  if(groupName.contains(webSearch,true)||rows.any{it.title.contains(webSearch,true)}){
  Text(groupName,fontWeight=FontWeight.SemiBold)
  if(rows.size>1&&!webRunning)WebModelPicker(s,"Модель всех сохранённых тем","",ReplyModel.webDefault(s)){name->runCatching{WebBookmarks(s).updateModel(peer,null,name)}.onSuccess{revision++;status="Модель сохранённых тем изменена"}.onFailure{status="Не удалось сохранить модель"}}
  rows.forEach{row->
- ChatToggle(row.title,if(row.enabled)"Разрешён · "+(if(row.target.topic.isBlank())"чат" else "топик "+row.target.topic) else "Ответы запрещены",row.enabled,group=peer.startsWith("-"),enabled=!webRunning){enabled->runCatching{WebBookmarks(s).setEnabled(peer,row.target.topic,enabled)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить разрешение"}}
- LinkTile(if(webRunning)"Открыть рабочий Web" else "Открыть чат", (if(row.target.topic.isBlank())"Чат" else "Топик "+row.target.topic)+" · "+row.model.ifBlank{ReplyModel.webDefault(s)}.ifBlank{"ИИ не выбран"}){if(webRunning)nav("Рабочий Web") else reopen=row}
- if(!webRunning)WebModelPicker(s,"Модель этой темы",row.model,row.model.ifBlank{ReplyModel.webDefault(s)}){name->runCatching{WebBookmarks(s).updateModel(peer,row.target.topic,name)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить модель"}}
- TextButton(onClick={removeWeb=row},enabled=!webRunning){Text("Удалить из Web-списка")}
+ val rowKey=row.target.peer+":"+row.target.topic
+ val choice=row.model.ifBlank{ReplyModel.webDefault(s)}
+ val ready=WebModelChoice.ready(this@MainActivity,s,choice)
+ Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(18.dp),border=BorderStroke(1.dp,if(row.enabled)AmenBlue.copy(alpha=.45f) else AmenBorder),modifier=Modifier.fillMaxWidth()){
+  Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+   Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+    AmenAvatar(row.title,peer.startsWith("-"))
+    Column(Modifier.weight(1f)){Text(row.title,fontWeight=FontWeight.SemiBold,fontSize=14.sp);Text(if(row.target.topic.isBlank())"Чат" else "Топик "+row.target.topic,color=AmenMuted,fontSize=11.sp)}
+    Switch(row.enabled,{enabled->runCatching{WebBookmarks(s).setEnabled(peer,row.target.topic,enabled)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить"}},enabled=!webRunning)
+   }
+   Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+    Icon(if(WebModelChoice.online(choice)!=null)Icons.Outlined.Cloud else Icons.Outlined.Memory,null,tint=if(ready)AmenGreen else AmenViolet,modifier=Modifier.size(18.dp))
+    Text(WebModelChoice.label(choice).ifBlank{"Модель не выбрана"},fontSize=12.sp,color=if(ready)AmenWhite else AmenMuted,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
+    Text(if(ready)"Готово" else "Настроить",fontSize=11.sp,color=if(ready)AmenGreen else AmenBlue)
+   }
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+    OutlinedButton(onClick={if(webRunning)nav("Рабочий Web") else reopen=row},modifier=Modifier.weight(1f)){Text("Открыть")}
+    OutlinedButton(onClick={expandedWeb=if(expandedWeb==rowKey)"" else rowKey},modifier=Modifier.weight(1f)){Text("Настроить")}
+   }
+   if(expandedWeb==rowKey){
+    if(!webRunning)WebModelPicker(s,"Модель этого чата / топика",row.model,choice){name->runCatching{WebBookmarks(s).updateModel(peer,row.target.topic,name)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить модель"}}
+    else Text("Останови службу перед сменой модели.",color=AmenMuted,fontSize=12.sp)
+    TextButton(onClick={removeWeb=row},enabled=!webRunning){Text("Удалить из Web-списка")}
+   }
+  }
+ }
  }
  }
  }
@@ -1672,8 +1697,11 @@ class MainActivity:ComponentActivity(){
  "Модели"->ScreenContent {
  var p by remember{mutableStateOf(ModelPolicy.provider(s))}
  var mode by remember{mutableStateOf(ModelPolicy.mode(s))}
- var showLocal by rememberSaveable{mutableStateOf(true)}
- var catalogOpen by rememberSaveable{mutableStateOf(false)}
+ var showLocal by rememberSaveable{mutableStateOf(s.get("model_tab","local")!="online")}
+ var onlineProvider by rememberSaveable{mutableStateOf("")}
+ var providerStep by rememberSaveable{mutableIntStateOf(0)}
+ var showOtherProviders by rememberSaveable{mutableStateOf(false)}
+ var catalogOpen by rememberSaveable{mutableStateOf(true)}
  var modelQuery by rememberSaveable{mutableStateOf("")}
  var advanced by rememberSaveable{mutableStateOf(false)}
  var format by rememberSaveable{mutableStateOf("Все")}
@@ -1682,6 +1710,7 @@ class MainActivity:ComponentActivity(){
  var deleteCandidate by remember{mutableStateOf<File?>(null)}
  val installed=remember(revision){ModelFiles.list(this@MainActivity)}
  val currentModel=s.get("model_"+ModelPolicy.provider(s))
+ val webModelLabel=WebModelChoice.label(ReplyModel.webDefault(s)).ifBlank{"Не выбрана"}
  LaunchedEffect(revision){p=ModelPolicy.provider(s);mode=ModelPolicy.mode(s)}
  fun activateLocal(file:File){
   if(file.extension.equals("gguf",true)&&!GgufEngine.available){status="Нужна полная сборка с GGUF";return}
@@ -1699,23 +1728,26 @@ class MainActivity:ComponentActivity(){
  Column(Modifier.weight(1f)){Text("Активная модель",fontSize=12.sp,color=AmenMuted);Text(currentModel.ifBlank{"Не выбрана"},fontWeight=FontWeight.Bold,fontSize=14.sp,maxLines=2,overflow=TextOverflow.Ellipsis);Text(ModelPolicy.provider(s),color=cyan,fontSize=12.sp)}
  }}
  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-  FilterChip(showLocal,{showLocal=true},label={Text("Локальные ИИ")},modifier=Modifier.weight(1f))
-  FilterChip(!showLocal,{showLocal=false},label={Text("Онлайн ИИ")},modifier=Modifier.weight(1f))
+  FilterChip(showLocal,{showLocal=true;s.put("model_tab","local")},label={Text("Локальные ИИ")},leadingIcon={Icon(Icons.Outlined.Memory,null,modifier=Modifier.size(18.dp))},modifier=Modifier.weight(1f))
+  FilterChip(!showLocal,{showLocal=false;s.put("model_tab","online")},label={Text("Онлайн ИИ")},leadingIcon={Icon(Icons.Outlined.Cloud,null,modifier=Modifier.size(18.dp))},modifier=Modifier.weight(1f))
  }
+ if(showWeb)Tile("ИИ для Telegram Web",webModelLabel)
  if(showLocal)ScreenContent {
+  AmenSection("Локальные модели","Без ключа API и интернета после установки")
+  Text("Для быстрых ответов начни с Qwen 1.5B Q4. Размер файла не равен расходу оперативной памяти.",color=AmenMuted,fontSize=12.sp)
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Установленные · "+installed.size,fontSize=14.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));Text(formatMb(ModelFiles.directory(this@MainActivity).usableSpace)+" свободно",fontSize=11.sp,color=AmenMuted)}
   installed.forEach{file->
    val active=ModelPolicy.provider(s)=="Локальная модель"&&s.get("model_Локальная модель")==file.name
    LinkTile(ModelCatalog.entries.firstOrNull{it.file==file.name}?.title?:file.name,formatMb(file.length())+if(active)" · Активна" else " · Нажми для выбора"){if(!busy)activateLocal(file)}
    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-    TextButton(onClick={work{ModelHealth.test(applicationContext,file.name)}},enabled=!busy&&!running&&ReplyModel.ready(applicationContext,file.name)){Text("Проверить локально",fontSize=12.sp)}
-    TextButton(onClick={deleteCandidate=file},enabled=!busy&&!running){Text("Удалить",fontSize=12.sp)}
+    TextButton(onClick={work{ModelHealth.test(applicationContext,file.name)}},enabled=!busy&&!running&&!webRunning&&ReplyModel.ready(applicationContext,file.name)){Text("Проверить локально",fontSize=12.sp)}
+    TextButton(onClick={deleteCandidate=file},enabled=!busy&&!running&&!webRunning){Text("Удалить",fontSize=12.sp)}
    }
   }
-  if(running)Tile("Тестирование моделей","Сначала останови фоновую службу, чтобы не прерывать рабочие ответы.")
+  if(running||webRunning)Tile("Тестирование моделей","Сначала останови фоновую службу, чтобы не прерывать рабочие ответы.")
   if(installed.isEmpty())Tile("Нет скачанных моделей","Открой каталог, скачай совместимую модель и назначь её боту или Web.")
   if(showBot)ReplyModelPicker("Модель обычного бота",s.get("bot_reply_model"),ReplyModel.botDefault(s)){s.putDurable("bot_reply_model",it);revision++}
-  if(showWeb)WebModelPicker(s,"Модель Telegram Web",s.get("web_reply_model"),ReplyModel.webDefault(s)){s.putDurable("web_reply_model",it);revision++}
+  if(showWeb&&!webRunning)WebModelPicker(s,"Модель Telegram Web",s.get("web_reply_model"),ReplyModel.webDefault(s)){s.putDurable("web_reply_model",it);revision++}
   if(installed.isNotEmpty())Action(if(catalogOpen)"Скрыть каталог моделей" else "Открыть каталог моделей"){catalogOpen=!catalogOpen}
   if(catalogOpen||installed.isEmpty()){
   Text("Каталог локальных моделей",fontSize=17.sp,fontWeight=FontWeight.Bold)
@@ -1736,10 +1768,11 @@ class MainActivity:ComponentActivity(){
      }
      Text(entry.notes,fontSize=12.sp,color=AmenMuted,lineHeight=16.sp)
      Text("Открытая загрузка · без ключа",fontSize=11.sp,color=AmenGreen)
+     Text("ОЗУ: запас сверх размера файла необходим. Скорость зависит от телефона.",fontSize=11.sp,color=AmenMuted)
      Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
       TextButton(onClick={runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(entry.page)))}.onFailure{status="Не удалось открыть страницу модели"}},contentPadding=PaddingValues(horizontal=4.dp)){Text("Лицензия",fontSize=12.sp)}
       Spacer(Modifier.weight(1f))
-      Button(enabled=!busy&&compatible&&!active,onClick={if(file!=null)activateLocal(file) else download(entry.download,"",entry.title,false)},contentPadding=PaddingValues(horizontal=12.dp,vertical=6.dp)){
+      Button(enabled=!busy&&compatible&&!active&&!webRunning&&!running,onClick={if(file!=null)activateLocal(file) else download(entry.download,"",entry.title,false)},contentPadding=PaddingValues(horizontal=12.dp,vertical=6.dp)){
        Text(when{loading->"Загрузка…";!compatible->"Нужна Full";active->"Активна";file!=null->"Выбрать";else->"Скачать"},fontSize=12.sp)
       }
      }
@@ -1760,67 +1793,126 @@ class MainActivity:ComponentActivity(){
  Flag("Быстрый режим","Компактный контекст и короткая инструкция",s,"fast_local",true)
  Flag("Держать модель в ОЗУ","Время зависит от профиля, температуры и энергосбережения",s,"keep_model",true)
  LinkTile("Производительность","Скорость, баланс, экономия и замер задержки"){nav("Производительность")}
- Action("Предзагрузить выбранную модель",!busy&&s.get("model_Локальная модель").isNotBlank()){val f=File(filesDir,"models/"+File(s.get("model_Локальная модель")).name);work{LocalEngine.warm(this@MainActivity,f);"Модель загружена; время удержания зависит от профиля"}}
- Action("Освободить оперативную память",!busy){work{LocalEngine.release();"Модель выгружена"}}
+ Action("Предзагрузить выбранную модель",!busy&&!running&&!webRunning&&s.get("model_Локальная модель").isNotBlank()){val f=File(filesDir,"models/"+File(s.get("model_Локальная модель")).name);work{LocalEngine.warm(this@MainActivity,f);"Модель загружена; время удержания зависит от профиля"}}
+ Action("Освободить оперативную память",!busy&&!running&&!webRunning){work{LocalEngine.release();"Модель выгружена"}}
 
   }
  }else ScreenContent {
-  Text("Режим работы",fontSize=14.sp,fontWeight=FontWeight.Bold)
-  FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-   ModelMode.entries.forEach{item->FilterChip(mode==item,{if(!busy){mode=item;s.put("model_mode",item.name);p=ModelPolicy.provider(s)}},label={Text(when(item){ModelMode.MANUAL->"Ручной";ModelMode.LOCAL->"Локальный";ModelMode.FREE->"Бесплатный онлайн"},fontSize=12.sp)},enabled=!busy)}
-  }
-  if(mode==ModelMode.LOCAL)Tile("Только локальные","Чтобы подключить онлайн-ИИ, выбери ручной или бесплатный онлайн-режим.")
-  else {
-   val providers=WebModelChoice.providers
-   FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){providers.forEach{item->FilterChip(p==item,{if(!busy){p=item;s.put("provider",item);revision++}},label={Text(item,fontSize=12.sp)},enabled=!busy)}}
-   if(p=="Локальная модель")Text("Выбери облачного провайдера.",fontSize=12.sp,color=AmenMuted)
-   else key(p){
- if(p=="Свой сервер")Field("HTTPS endpoint (OpenAI-compatible)",s,"endpoint")
- SecretField("API-ключ",s,"key_"+p)
- var items by remember{mutableStateOf(emptyList<String>())}
- var listChecked by remember{mutableStateOf(false)}
- var model by remember{mutableStateOf(s.get("model_"+p))}
- OutlinedTextField(model,{model=it;s.put("model_"+p,it);revision++},label={Text("Название модели вручную")},modifier=Modifier.fillMaxWidth())
- if(model.isNotBlank())key(model){
- Flag("Подтверждён бесплатный тариф","Проверь лимиты, условия и отключи платное превышение у провайдера",s,ModelPolicy.freeKey(p,model))
- var rateIn by remember{mutableStateOf(s.get("rate_in_"+p+"_"+model))}
- var rateOut by remember{mutableStateOf(s.get("rate_out_"+p+"_"+model))}
- Text("Тариф модели (USD за 1 млн токенов). Вводится вручную; пустое поле — цена неизвестна.")
- OutlinedTextField(rateIn,{rateIn=it},label={Text("Входящие токены, USD")},modifier=Modifier.fillMaxWidth(),singleLine=true)
- OutlinedTextField(rateOut,{rateOut=it},label={Text("Исходящие токены, USD")},modifier=Modifier.fillMaxWidth(),singleLine=true)
- fun valid(v:String)=v.isBlank()||v.replace(',','.').toDoubleOrNull()?.let{it.isFinite()&&it>=0}==true
- Action("Сохранить тариф",valid(rateIn)&&valid(rateOut)){
- s.put("rate_in_"+p+"_"+model,rateIn.trim().replace(',','.'));s.put("rate_out_"+p+"_"+model,rateOut.trim().replace(',','.'));status="Тариф сохранён"
- }
- }
- Action("Получить список моделей",!busy){
- val selected=p
- scope.launch{
- workBusy=true;status="";items=emptyList();listChecked=false
- try{items=withContext(Dispatchers.IO){Api.models(selected,s)};listChecked=true;status="Ключ принят. Доступно моделей: "+items.size}
- catch(e:CancellationException){throw e}
- catch(e:IllegalArgumentException){status="Ошибка "+selected+": "+(if(e.message=="Сначала сохрани API-ключ"||e.message=="API-ключ содержит пробелы или переносы")e.message else "Проверь настройки API")}
- catch(e:Exception){status="Ошибка "+selected+": "+Api.errorMessage(e)}
- finally{workBusy=false}
- }
- }
- if(p=="DeepSeek"&&!listChecked){
- Text("Ручной выбор DeepSeek (не проверен по ключу)",fontSize=12.sp,color=AmenMuted)
- FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
- listOf("deepseek-flash","deepseek-v4-pro").forEach{item->FilterChip(model==item,{model=item;s.put("model_"+p,item);revision++},label={Text(item,fontSize=12.sp)},enabled=!busy)}
- }}
- items.forEach{item->LinkTile(item,if(model==item)"Выбрана" else "Выбрать"){model=item;s.put("model_"+p,item);revision++}}
-
+  AmenSection("Онлайн-модели","Вычисления на сервере · экономия ОЗУ")
+  val editable=!busy&&!running&&!webRunning
+  if(!editable)Tile("Настройки защищены","Останови активную службу или загрузку перед изменением API.")
+  if(onlineProvider.isBlank()){
+   Text("С бесплатными квотами",fontSize=16.sp,fontWeight=FontWeight.Bold)
+   ProviderGuides.entries.filter{it.freeOption}.forEach{guide->
+    val name=s.get("model_"+guide.name)
+    val configured=name.isNotBlank()&&WebModelChoice.ready(this@MainActivity,s,WebModelChoice.encode(guide.name,name))
+    ProviderCard(guide,configured,name){onlineProvider=guide.name;providerStep=0}
+   }
+   TextButton(onClick={showOtherProviders=!showOtherProviders}){Text(if(showOtherProviders)"Скрыть дополнительные API" else "Дополнительные API · платные или свой сервер");Icon(if(showOtherProviders)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,null)}
+   if(showOtherProviders)ProviderGuides.entries.filter{!it.freeOption}.forEach{guide->
+    val name=s.get("model_"+guide.name)
+    ProviderCard(guide,name.isNotBlank()&&WebModelChoice.ready(this@MainActivity,s,WebModelChoice.encode(guide.name,name)),name){onlineProvider=guide.name;providerStep=0}
+   }
+   Tile("Важно","Бесплатные квоты ограничены. Не включай платное превышение. Groq и Grok — разные провайдеры.")
+  }else key(onlineProvider){
+   val guide=ProviderGuides.find(onlineProvider)
+   if(guide!=null){
+    var keySaved by remember{mutableStateOf(runCatching{s.secret("key_"+guide.name).isNotBlank()}.getOrDefault(false))}
+    var items by remember{mutableStateOf(emptyList<String>())}
+    var modelQueryOnline by remember{mutableStateOf("")}
+    var model by remember{mutableStateOf(s.get("model_"+guide.name))}
+    var testResult by remember{mutableStateOf("")}
+    var freeConfirmed by remember(model){mutableStateOf(ModelPolicy.freeConfirmed(s,guide.name,model))}
+    var freeOnly by rememberSaveable{mutableStateOf(guide.freeOption)}
+    fun openSite(url:String){if(url.isNotBlank())runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}.onFailure{status="Не удалось открыть сайт"}}
+    val stages=listOf("Сайт и ключ","Выбор модели","Проверка и назначение")
+    TextButton(onClick={onlineProvider="";providerStep=0}){Icon(Icons.Outlined.ChevronLeft,null);Text("Все провайдеры")}
+    AmenSection(guide.name,guide.summary)
+    Text("ШАГ "+(providerStep+1)+" ИЗ 3 · "+stages[providerStep],color=AmenBlue,fontWeight=FontWeight.Bold,fontSize=12.sp)
+    LinearProgressIndicator(progress={(providerStep+1)/3f},modifier=Modifier.fillMaxWidth(),color=AmenBlue,trackColor=AmenBorder)
+    when(providerStep){
+     0->{
+      Tile("1. Создай ключ",if(guide.keys.isBlank())"Получить HTTPS-адрес и ключ у владельца сервера." else "Открой личный кабинет, войди, создай API-ключ и скопируй его. Никому не отправляй ключ.")
+      if(guide.keys.isNotBlank())Action("Открыть сайт · API-ключ"){openSite(guide.keys)}
+      if(guide.docs.isNotBlank())LinkTile("Официальная инструкция","Как подключить API"){openSite(guide.docs)}
+      if(guide.pricing.isNotBlank())LinkTile("Тарифы и лимиты","Проверить, доступен ли бесплатный API"){openSite(guide.pricing)}
+      if(guide.name=="Свой сервер"){
+       if(editable)Field("HTTPS endpoint (OpenAI-compatible)",s,"endpoint") else Tile("Адрес",Api.endpoint(guide.name,s))
+      }else Tile("Адрес API",Api.endpoint(guide.name,s)+" · подставляется автоматически")
+      if(editable)SecretField("API-ключ",s,"key_"+guide.name){keySaved=runCatching{s.secret("key_"+guide.name).isNotBlank()}.getOrDefault(false);testResult="";revision++}
+      AmenPermissionRow("API-ключ",keySaved,if(keySaved)"Сохранён защищённо, ещё не проверен" else "Вставь ключ и нажми «Сохранить ключ»")
+     }
+     1->{
+      Tile("2. Выбери модель","Получи список моделей из API или введи точный идентификатор. Наличие в списке не означает бесплатность.")
+      if(guide.suggestion.isNotBlank())LinkTile("Рекомендуемый вариант",guide.suggestion){if(editable){model=guide.suggestion;s.put("model_"+guide.name,model);testResult="";revision++}}
+      OutlinedTextField(model,{model=it.trim();if(editable){s.put("model_"+guide.name,model);testResult="";revision++}},label={Text("Идентификатор модели")},enabled=editable,modifier=Modifier.fillMaxWidth())
+      Action("Получить список моделей",editable&&keySaved){
+       work{
+        val found=Api.models(guide.name,s)
+        withContext(Dispatchers.Main){items=found}
+        "API вернул моделей: "+found.size
+       }
+      }
+      if(items.isNotEmpty()){
+       AmenSearch(modelQueryOnline){modelQueryOnline=it}
+       if(guide.name=="OpenRouter")TextButton(onClick={modelQueryOnline=":free"}){Text("Показать :free")}
+       val filtered=items.filter{it.contains(modelQueryOnline,true)}
+       filtered.take(60).forEach{item->LinkTile(item,if(model==item)"Выбрана" else "Выбрать"){if(editable){model=item;s.put("model_"+guide.name,item);testResult="";revision++}}}
+       if(filtered.size>60)Text("Показано 60 из "+filtered.size+". Уточни поиск.",color=AmenMuted,fontSize=12.sp)
+      }
+      ChatToggle("Только бесплатный режим","Платное превышение должно быть отключено у провайдера",freeOnly,enabled=editable){freeOnly=it;testResult=""}
+      if(freeOnly&&model.isNotBlank())ChatToggle("Подтверждаю бесплатную квоту модели","Проверь тариф в личном кабинете; приложение не знает фактический баланс",freeConfirmed,enabled=editable){freeConfirmed=it;s.setFlag(ModelPolicy.freeKey(guide.name,model),it);revision++}
+     }
+     2->{
+      val value=WebModelChoice.encode(guide.name,model)
+      val syntax=WebModelChoice.online(value)!=null
+      val allowed=syntax&&keySaved&&(!freeOnly||freeConfirmed)
+      val usable=allowed&&editable
+      Tile("3. Проверка",guide.name+" · "+model.ifBlank{"Модель не выбрана"})
+      Text("Тест отправляет только служебный вопрос, не сообщения Telegram. При платном тарифе тест может стоить денег.",fontSize=12.sp,color=AmenMuted)
+      Action("Проверить ответ API",usable){
+       work{
+        val o=checkNotNull(WebModelChoice.online(value))
+        val endpoint=checkNotNull(WebModelChoice.endpoint(s,o))
+        val started=android.os.SystemClock.elapsedRealtime()
+        val answer=Api.testCloudModel(s,o,endpoint)
+        val result=formatNumber((android.os.SystemClock.elapsedRealtime()-started)/1000.0)+" с · "+answer.take(200)
+        withContext(Dispatchers.Main){testResult=result}
+        result
+       }
+      }
+      if(testResult.isNotBlank())Tile("Последний тест",testResult)
+      if(showWeb)Action("Назначить для Telegram Web",usable){
+       s.put("model_mode",if(freeOnly)"FREE" else "MANUAL")
+       s.put("provider",guide.name)
+       s.putDurable("web_reply_model",value);revision++
+       status="Модель Telegram Web сохранена: "+guide.name
+      }
+      Action("Назначить для общего ИИ",usable){
+       s.put("model_mode",if(freeOnly)"FREE" else "MANUAL")
+       s.put("provider",guide.name);p=guide.name;revision++;status="Общая модель сохранена"
+      }
+      if(showWeb)LinkTile("Вернуться в мастер Web","Назначение чатов и запуск"){webStep(2);nav("Telegram Web без API")}
+      if(freeOnly&&!freeConfirmed)Text("Подтверди бесплатную квоту на шаге 2.",color=AmenMuted)
+     }
+    }
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+     if(providerStep>0)OutlinedButton(onClick={providerStep--},modifier=Modifier.weight(1f)){Text("Назад")}
+     if(providerStep<2)Button(onClick={providerStep++},enabled=if(providerStep==0)keySaved else model.isNotBlank()&&(!freeOnly||freeConfirmed),modifier=Modifier.weight(1f)){Text("Далее")}
+    }
    }
   }
  }
+
  deleteCandidate?.let{file->AlertDialog(onDismissRequest={deleteCandidate=null},title={Text("Удалить модель?")},text={Text(file.name)},confirmButton={TextButton(onClick={deleteCandidate=null;work{val removed=LocalEngine.delete(file);if(removed){listOf("model_Локальная модель","bot_reply_model","web_reply_model").forEach{key->if(s.get(key)==file.name)s.putDurable(key,"")}};if(removed)"Модель удалена" else "Не удалось удалить модель"}}){Text("Удалить")}},dismissButton={TextButton(onClick={deleteCandidate=null}){Text("Отмена")}})}
+ if(showLocal){
  var prompt by remember{mutableStateOf("")}
  OutlinedTextField(prompt,{prompt=it},label={Text("Тестовый запрос (свой текст)")},modifier=Modifier.fillMaxWidth(),minLines=3)
  Text(if(showLocal)"Тест выполняется только на устройстве. Запрос не отправляется в Telegram или облачный API." else "Запрос передаётся выбранному провайдеру, если активен онлайн-ИИ.")
- Action(if(showLocal)"Проверить локальную модель" else "Проверить выбранного провайдера",!busy&&prompt.isNotBlank()&&(!showLocal||!running&&ReplyModel.ready(applicationContext,s.get("model_Локальная модель")))){
+ Action(if(showLocal)"Проверить локальную модель" else "Проверить выбранного провайдера",!busy&&!running&&!webRunning&&prompt.isNotBlank()&&ReplyModel.ready(applicationContext,s.get("model_Локальная модель"))){
  val query=prompt;val local=showLocal;val name=s.get("model_Локальная модель")
- work{if(local){check(ReplyModel.ready(applicationContext,name)){"Выбери установленную локальную модель"};LocalEngine.generate(applicationContext,File(filesDir,"models/"+name),query,false)}else Api.draft(this@MainActivity,s,query)}
+ work{check(ReplyModel.ready(applicationContext,name)){"Выбери установленную локальную модель"};LocalEngine.generate(applicationContext,File(filesDir,"models/"+name),query,false)}
+ }
  }
  }
  }
@@ -1899,17 +1991,30 @@ class MainActivity:ComponentActivity(){
  Icon(Icons.Outlined.ChevronRight,contentDescription=null,tint=cyan)
  }}
  }
+ @Composable private fun ProviderCard(guide:ProviderGuide,configured:Boolean,model:String,onClick:()->Unit){
+  Surface(onClick=onClick,color=AmenPanel,shape=RoundedCornerShape(18.dp),border=BorderStroke(1.dp,if(configured)AmenGreen.copy(alpha=.55f) else AmenBorder),modifier=Modifier.fillMaxWidth()){
+   Row(Modifier.padding(13.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+    Box(Modifier.size(45.dp).background(Brush.linearGradient(listOf(AmenBlue.copy(alpha=.22f),AmenViolet.copy(alpha=.25f))),RoundedCornerShape(14.dp)),contentAlignment=Alignment.Center){Icon(Icons.Outlined.Cloud,null,tint=AmenBlue,modifier=Modifier.size(25.dp))}
+    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
+     Text(guide.name,fontSize=16.sp,fontWeight=FontWeight.Bold)
+     Text(guide.summary,color=AmenMuted,fontSize=12.sp,lineHeight=16.sp)
+     Text(if(configured)"Настроено · "+model else if(guide.freeOption)"Бесплатная квота · настройка" else "Дополнительный API",color=if(configured)AmenGreen else AmenBlue,fontSize=11.sp)
+    }
+    Icon(Icons.Outlined.ChevronRight,null,tint=AmenBlue)
+   }
+  }
+ }
  @Composable private fun WebModelPicker(s:Store,title:String,explicit:String,effective:String,onSelect:(String)->Unit){
   var open by remember{mutableStateOf(false)}
   LinkTile(title,(if(explicit.isBlank())"По умолчанию: " else "Выбрана: ")+WebModelChoice.label(effective).ifBlank{"Не выбрана"}){open=true}
   if(open)AlertDialog(onDismissRequest={open=false},title={Text(title)},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState())){
    TextButton(onClick={onSelect("");open=false}){Text("По умолчанию")}
-   Text("Онлайн",color=AmenBlue,fontWeight=FontWeight.Bold)
+   Text("ОНЛАЙН · сервер",color=AmenBlue,fontWeight=FontWeight.Bold)
    val online=WebModelChoice.configured(s)
-   online.forEach{v->TextButton(onClick={onSelect(v);open=false},enabled=WebModelChoice.ready(this@MainActivity,s,v)){Text(WebModelChoice.label(v))}}
+   online.forEach{v->val ready=WebModelChoice.ready(this@MainActivity,s,v);Row(verticalAlignment=Alignment.CenterVertically){RadioButton(effective==v,{onSelect(v);open=false},enabled=ready);Column(Modifier.weight(1f)){Text(WebModelChoice.label(v),fontSize=13.sp);Text(if(ready)"Готово" else "Нужна настройка API",fontSize=11.sp,color=AmenMuted)}}}
    if(online.isEmpty())Text("Сначала настрой API-ключ и модель в разделе «Модели».")
-   Text("Локальные",color=AmenViolet,fontWeight=FontWeight.Bold)
-   ReplyModel.installed(this@MainActivity).forEach{v->TextButton(onClick={onSelect(v.name);open=false}){Text(v.name)}}
+   Text("ЛОКАЛЬНЫЕ · телефон",color=AmenViolet,fontWeight=FontWeight.Bold)
+   ReplyModel.installed(this@MainActivity).forEach{v->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(effective==v.name,{onSelect(v.name);open=false});Column(Modifier.weight(1f)){Text(ModelCatalog.entries.firstOrNull{it.file==v.name}?.title?:v.name,fontSize=13.sp);Text(formatMb(v.length()),fontSize=11.sp,color=AmenMuted)}}}
   }},confirmButton={TextButton(onClick={open=false}){Text("Закрыть")}})
  }
  @Composable private fun ReplyModelPicker(title:String,explicit:String,effective:String,onSelect:(String)->Unit){

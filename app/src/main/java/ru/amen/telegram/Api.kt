@@ -85,6 +85,12 @@ object Api {
  return "Amen AI: "+(clean?.take(900)?:"Давай обсудим вопрос спокойно и по существу. Если требуется точный ответ, лучше дождаться владельца.")
  }finally{if(s.flag("usage_metrics",true))runCatching{MetricsDb.get(context).record(p,m,success,SystemClock.elapsedRealtime()-started)}}
  }
+ internal fun testCloudModel(s:Store,o:WebModelChoice.Online,endpoint:String):String{
+  require(WebModelChoice.endpoint(s,o)==endpoint){"Проверь HTTPS endpoint"}
+  val messages=JSONArray().put(JSONObject().put("role","user").put("content","Назови столицу Франции одним словом."))
+  val result=request(endpoint+"/chat/completions",JSONObject().put("model",o.model).put("messages",messages).put("max_tokens",64),providerKey(o.provider,s),30000)
+  return result.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim().also{check(it.isNotBlank()){"Пустой ответ API"}}
+ }
  internal fun webCloudReply(context:Context,s:Store,o:WebModelChoice.Online,endpoint:String,prompt:String):String{
   require(WebModelChoice.endpoint(s,o)==endpoint&&WebModelChoice.ready(context,s,WebModelChoice.encode(o.provider,o.model))){"Облачная модель недоступна или изменена"}
   TonePolicy.fastReply(prompt,s.flag("firm_boundaries",true))?.let{return "Amen AI: "+it}
