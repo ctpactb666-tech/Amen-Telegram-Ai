@@ -120,6 +120,17 @@ class WebBackgroundService:Service(){
     if(NetworkRecovery.snapshot(applicationContext).offline)throw RetryConnection("Нет сети Android")
     check(allowed(row)){"Разрешения или модель изменились. Перезапусти службу."}
     if(!ActivityGate.allowed(s)){publish("Пауза по расписанию");consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();continue}
+    if(row.target.peer.startsWith("-")&&s.flag("web_group_dialog",false)&&groupDialogue.invitePending(row.target)){
+     groupDialogue.markAttempt(row.target)
+     val result=sendGroupNotice(current,row)
+     if(result!="submitted")error(WebReplyPolicy.sendFailure(result))
+     groupDialogue.markSubmitted(row.target)
+     publish("Приглашение к общению отправлено · "+row.title)
+     delay(1000)
+     current=awaitTarget(row)
+     baselines[row.target]=current.mid
+     continue
+    }
     val last=baselines[row.target]?:current.mid
     val next=read(current,last,armed,true,row.target in consent,s.flag("web_voice_premium",true)&&(voiceConsent[row.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(row.target))
     if(next==null||next.target!=row.target||next.title!=row.title){
@@ -137,6 +148,7 @@ class WebBackgroundService:Service(){
       val replyModel=model(row)
       var rememberedQuestion:String?=null
       val answer=if(groupDialogue.isControl(cmd))groupDialogue.control(row.target,cmd)?:continue else when(cmd){
+       "@private-invite"->"🤖 Иван Амен AI · Автоответчик. Привет! Я автоматический помощник. Если разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения и отвечать без записи переписки в Amen, напиши «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ»."
        LocalReplyProtocol.HELP->WebReplyPolicy.NOTICE
        "/amen_ai_chat"->{consent.add(row.target);contextual.remove(row.target);dialogue.forget(row.target);"Можно писать обычным текстом без памяти. Для короткой памяти беседы: /amen_ai — условия. Отзыв: /amen_revoke."}
         "/amen_ai_dialog"->{consent.add(row.target);contextual.add(row.target);dialogue.forget(row.target);"Диалог с памятью в ОЗУ до 5 минут включён. Отзыв: /amen_revoke."}
@@ -160,8 +172,10 @@ class WebBackgroundService:Service(){
       currentCoroutineContext().ensureActive()
       if(cmd.startsWith("@group:")&&groupDialogue.query(row.target,cmd)==null)continue
       if(!allowed(row)||!ActivityGate.allowed(s)||replyModel!=model(row)||System.currentTimeMillis()-next.stamp>WebReplyPolicy.MAX_RESPONSE_AGE_MS)continue
-      val result=send(next,LocalReplyProtocol.disclose(answer,s.get("personal_ai_name","Иван Амен AI")),row)
+      if(cmd=="@private-invite"){if(!groupDialogue.invitePending(row.target))continue;groupDialogue.markAttempt(row.target)}
+      val result=send(next,if(cmd=="@private-invite")answer else LocalReplyProtocol.disclose(answer,s.get("personal_ai_name","Иван Амен AI")),row)
       if(result!="submitted")error(WebReplyPolicy.sendFailure(result))
+      if(cmd=="@private-invite")groupDialogue.markSubmitted(row.target)
       if(row.target in contextual)rememberedQuestion?.let{dialogue.record(row.target,it,answer,System.currentTimeMillis())}
       lastSend=System.currentTimeMillis();s.log("Web фон: команда отправки выполнена; доставка не подтверждена")
       publish("Команда отправки выполнена · "+row.title,true)
@@ -274,6 +288,12 @@ class WebBackgroundService:Service(){
    delay(1500)
   }
   throw RetryConnection(detail)
+ }
+ private suspend fun sendGroupNotice(next:Snap,row:WebBookmark):String?{
+  val args=next.expected().toString()
+  val p=call("prepareNotice",args);if(p!="prepared")return p
+  repeat(12){delay(250);currentCoroutineContext().ensureActive();if(!allowed(row)||!ActivityGate.allowed(s)||!s.flag("web_auto_invite",true)||!s.flag("web_group_dialog",false))return "draft-only";val result=call("commitNotice",args);if(result!="send-not-ready")return result}
+  return "send-not-ready"
  }
  private suspend fun send(next:Snap,text:String,row:WebBookmark):String?{
   val args=next.expected().toString()+","+JSONObject.quote(text)+",false"

@@ -6,8 +6,13 @@ import org.json.JSONObject
 internal class WebGroupDialogue(private val s:Store){
  private val members=mutableMapOf<WebReplyPolicy.Target,MutableSet<String>>()
  fun clear(){members.clear()}
+ private fun noticeKey(t:WebReplyPolicy.Target)="web_notice_v1_"+t.peer+"_"+t.topic
+ fun invitePending(t:WebReplyPolicy.Target)=t.valid()&&s.get(noticeKey(t)).isBlank()&&s.flag("web_auto_invite",true)
+ fun markAttempt(t:WebReplyPolicy.Target){s.putDurable(noticeKey(t),"attempted")}
+ fun markSubmitted(t:WebReplyPolicy.Target){s.putDurable(noticeKey(t),"submitted")}
  fun settings(t:WebReplyPolicy.Target?):String{
-  if(t==null||!t.peer.startsWith("-"))return "null"
+  if(t==null)return "null"
+  if(!t.peer.startsWith("-"))return JSONObject().put("privateInvite",invitePending(t)).toString()
   return JSONObject().put("enabled",s.flag("web_group_dialog",false))
    .put("members",JSONArray((members[t]?:emptySet<String>()).toList()))
    .put("name",s.get("web_address_name","Иван Амен"))

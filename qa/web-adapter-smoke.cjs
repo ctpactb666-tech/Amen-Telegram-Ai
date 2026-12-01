@@ -75,6 +75,13 @@ function smoke(source, log) {
  gr.state.groupName=false;assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="","unknown sender blocked");
  gr.state.groupName=true;gr.state.message="Отключить ответы ИИ";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="@leave:777","natural revocation");
  pv.state.voice=false;pv.state.message="Согласен на локальные ответы ИИ";assert(pv.api.snapshot(pd,"11",armedAt,true).command==="/amen_ai_chat","natural private opt-in");
+ const inv=fixture(), id=inv.api.inspect();
+ assert(inv.api.prepareNotice(id)==="prepared"&&inv.state.clicks===0,"group invitation prepared");
+ inv.head.dataset.threadId="6";assert(inv.api.commitNotice(id)==="draft-only"&&inv.state.clicks===0,"invite never sent to wrong topic");inv.head.dataset.threadId="5";
+ assert(inv.api.commitNotice(id)==="submitted"&&inv.state.clicks===1,"group invitation sent once");
+ const pi=fixture();pi.head.dataset.peerId="123";pi.input.dataset.peerId="123";pi.bubble.dataset.peerId="123";pi.head.dataset.threadId="";const pid=pi.api.inspect();pi.state.message="Привет";
+ assert(pi.api.snapshot(pid,"11",armedAt,true,false,false,{privateInvite:true}).command==="@private-invite"&&pi.state.bodyReads===0,"private invite without reading message");
+ pi.state.message="Да";assert(pi.api.snapshot(pid,"11",armedAt,true).command==="","unbound yes does not grant consent");
  const command={...expected,mid:"12",command:"/amen_ai"};
  f.state.otherSender=true;assert(f.api.send(command,"Amen AI: reply")==="sender-not-personal"&&f.state.clicks===0,"channel or anonymous sender blocked");f.state.otherSender=false;
  f.input.textContent="my draft";assert(f.api.send(command,"Amen AI: reply")==="draft-exists"&&f.state.clicks===0,"protect existing draft");f.input.textContent="";

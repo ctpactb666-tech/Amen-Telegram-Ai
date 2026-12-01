@@ -120,8 +120,8 @@ function groupAddress(c,text,rules){
  const name=(rules.name||'').trim().toLowerCase();
  const username=(rules.username||'').trim().replace(/^@/,'').toLowerCase();
  const lower=text.toLowerCase();
- const word=(s)=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\function command(c,allowAi,ordinary=false,allowVoice=false){');
- if(rules.mention&&username&&new RegExp('(^|[^a-z0-9_])@'+word(username)+'(?![a-z0-9_])','i').test(text))return true;
+ const word=(s)=>s.replace(/[^a-z0-9_]/gi,'');
+ if(rules.mention&&/^[a-z0-9_]{5,32}$/i.test(username)&&new RegExp('(^|[^a-z0-9_])@'+word(username)+'(?![a-z0-9_])','i').test(text))return true;
  if(rules.nameEnabled&&name&&(lower===name||lower.startsWith(name+',')||lower.startsWith(name+' ')||lower.startsWith(name+':')))return true;
  if(rules.reply&&positive(c.bubble.dataset.replyToMid)&&c.bubble.dataset.replyToPeerId===c.target.peer){
   const originals=Array.from(c.chat.querySelectorAll('.bubble[role="article"][data-mid][data-peer-id][data-timestamp]')).filter(b=>b.dataset.mid===c.bubble.dataset.replyToMid&&b.dataset.peerId===c.target.peer);
@@ -130,6 +130,20 @@ function groupAddress(c,text,rules){
  if(rules.greeting&&/^(привет|здравствуйте|доброе утро|добрый день|добрый вечер|всем привет|привет всем)([!,.\s]|$)/iu.test(text))return true;
  return !!rules.conversation||!!rules.question&&(/\?$/.test(text)||/^(ребята[,! ]+)?(подскажите|как|почему|что делать|помогите)([\s,!:]|$)/iu.test(text));
 }
+const GROUP_NOTICE="🤖 Иван Амен AI · Автоответчик. Разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения в этом топике и отвечать здесь? Ответь на это сообщение «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ». Не отправляй чужие данные и секреты.",PRIVATE_NOTICE="🤖 Иван Амен AI · Автоответчик. Привет! Я автоматический помощник. Если разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения и отвечать без записи переписки в Amen, напиши «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ».";
+function exactNotice(c,kind){
+ const bubbles=Array.from(c.chat.querySelectorAll('.bubble[role="article"][data-mid][data-peer-id][data-timestamp]')).filter(b=>visible(b)&&b.dataset.peerId===c.target.peer&&positive(b.dataset.mid));
+ const out=bubbles.filter(b=>b.classList.contains('is-out')&&!b.matches('.forwarded,.service,.is-error')&&!b.querySelector('.bubble-name-forwarded'));
+ const notice=kind==='group'?GROUP_NOTICE:PRIVATE_NOTICE;
+ const read=b=>{const body=one(b,'.bubble-content > .message');if(!body)return '';const copy=body.cloneNode(true);copy.querySelectorAll('.time,.clearfix,reactions-element,.message-time,.spoiler-overlay,.reply,.quote-text').forEach(e=>e.remove());return (copy.textContent||'').trim();};
+ if(kind==='group'){
+  const original=out.filter(b=>b.dataset.mid===c.bubble?.dataset.replyToMid&&c.bubble.dataset.replyToPeerId===c.target.peer);
+  return original.length===1&&read(original[0])===notice;
+ }
+ out.sort((a,b)=>a.dataset.mid.length-b.dataset.mid.length||a.dataset.mid.localeCompare(b.dataset.mid));
+ const previous=out.filter(b=>b.dataset.mid.length<c.mid.length||(b.dataset.mid.length===c.mid.length&&b.dataset.mid<c.mid)).pop();
+ return !!previous&&read(previous)===notice;
+}
 function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
  const b=c.bubble;
  const privateChat=positive(c.target.peer)&&!c.target.topic;
@@ -137,6 +151,7 @@ function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
  if(!b||!b.classList.contains('is-in')||b.matches('.forwarded,.service,.is-out,.is-outgoing,.is-error')||
  b.querySelector('.bubble-name-forwarded,.attachment,.media-container,.poll,.document,.webpage'))return '';
  if(!((ordinary&&privateChat)||(!privateChat&&group))&&(b.matches('.is-reply')||b.querySelector('.reply')))return '';
+ if(allowAi&&privateChat&&!ordinary&&group?.privateInvite)return '@private-invite';
  const body=one(b,'.bubble-content > .message');
  if(!body)return '';
  const copy=body.cloneNode(true);
@@ -145,11 +160,13 @@ function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
  const natural=text.toLowerCase().replace(/[.!]+$/,'').trim();
  if(allowAi&&privateChat&&['согласен на локальные ответы ии','согласна на локальные ответы ии','согласен на ответы ии','согласна на ответы ии'].includes(natural))return '/amen_ai_chat';
  if(allowAi&&privateChat&&natural==='отключить ответы ии')return '/amen_revoke';
+ if(allowAi&&privateChat&&natural==='да'&&exactNotice(c,'private'))return '/amen_ai_chat';
  if(allowAi&&!privateChat&&group){
   const sender=groupSender(c);
   if(sender){
    if(['согласен на локальные ответы ии','согласна на локальные ответы ии','согласен на ответы ии','согласна на ответы ии'].includes(natural))return '@join:'+sender;
    if(natural==='отключить ответы ии')return '@leave:'+sender;
+   if(natural==='да'&&exactNotice(c,'group'))return '@join:'+sender;
    if(group.enabled&&Array.isArray(group.members)&&group.members.includes(sender)&&text&&!text.startsWith('/')&&text.length<=500&&(group.verify||groupAddress(c,text,group)))return '@group:'+sender+':'+text;
   }
  }
@@ -175,7 +192,7 @@ function verified(expected,test){
  if(!test){
   if(c.mid!==expected.mid||!expected.command)return null;
   const groupMatch=expected.command.match(/^@(?:group|join|leave):([1-9][0-9]{0,18})(?::|$)/);
-  const group=groupMatch?{enabled:true,members:[groupMatch[1]],verify:true}:null;
+  const group=groupMatch?{enabled:true,members:[groupMatch[1]],verify:true}:expected.command==='@private-invite'?{privateInvite:true}:null;
   if(command(c,true,expected.command.startsWith('@text:'),expected.command==='@voice',group)!==expected.command)return null;
  }
  return c;
@@ -187,6 +204,22 @@ function composerGuard(c){
  return '';
 }
 const normalize=s=>s.replace(/\r\n/g,'\n').replace(/\u00a0/g,' ').trim();
+function prepareNotice(expected){
+ const c=destination();
+ if(!c||!expected||!expected.peer.startsWith('-')||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title)return 'target-changed';
+ const guard=composerGuard(c);if(guard)return guard;
+ if(c.input.textContent.trim()||c.input.querySelector('img,video,svg,[data-document-id]'))return 'draft-exists';
+ c.input.focus();
+ return document.execCommand('insertText',false,GROUP_NOTICE)?'prepared':'draft-not-inserted';
+}
+function commitNotice(expected){
+ const c=destination();
+ if(!c||!expected||!expected.peer.startsWith('-')||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title)return 'draft-only';
+ if(composerGuard(c)||c.input.querySelector('img,video,svg,[data-document-id]')||normalize(c.input.innerText||c.input.textContent||'')!==GROUP_NOTICE)return 'draft-only';
+ const button=one(c.chat,'.btn-send.send:not(.has-ai-send-style)');
+ if(!button||button.disabled||button.getAttribute('aria-disabled')==='true')return 'send-not-ready';
+ button.click();return 'submitted';
+}
 function prepare(expected,answer,test=false){
  const c=verified(expected,test);
  if(!c)return 'target-changed';
@@ -220,5 +253,5 @@ function navigate(expected,nextRoute){
  location.hash=nextRoute;
  return 'navigation-requested';
 }
-return {snapshot,send,prepare,commit,inspect,navigate,diagnose,voiceRead,openSavedRoute};
+return {snapshot,send,prepare,commit,inspect,navigate,diagnose,voiceRead,openSavedRoute,prepareNotice,commitNotice};
 })()
