@@ -15,7 +15,8 @@ function smoke(source, log) {
   state.message="/amen_ai_agree_local test";
   const vb=Object.assign(el(),{closest:()=>null,getAttribute:()=>null,click:()=>{state.voiceClicks=(state.voiceClicks||0)+1}});
   const tr=Object.assign(el(),{closest:()=>null,getAttribute:k=>k==="aria-busy"&&state.transcriptPending?"true":"false",classList:{contains:k=>k==="is-error"&&state.transcriptError}});Object.defineProperty(tr,"textContent",{get:()=>state.transcript||""});
-  const bubble=Object.assign(el({mid:"12",peerId:"-123",timestamp:String(stamp)}),{classList:{contains:x=>x==="is-in"&&!state.outgoing},matches:()=>!!state.forwarded,querySelectorAll:s=>s===".bubble-content > .message"?[body]:s===".audio-to-text-button"&&state.voice?[vb]:s===".audio-transcribed-text"&&state.transcript?[tr]:[]});
+  const groupName=el({peerId:"777"});
+  const bubble=Object.assign(el({mid:"12",peerId:"-123",timestamp:String(stamp)}),{classList:{contains:x=>x==="is-in"&&!state.outgoing},matches:()=>!!state.forwarded,querySelectorAll:s=>s===".name[data-peer-id]"&&state.groupName?[groupName]:s===".bubble-content > .message"?[body]:s===".audio-to-text-button"&&state.voice?[vb]:s===".audio-transcribed-text"&&state.transcript?[tr]:[]});
   const senderAvatar=el({peerId:"-456"});
   const sender=Object.assign(el(),{querySelectorAll:()=>[senderAvatar]});
   const chat=Object.assign(el(),{
@@ -60,6 +61,17 @@ function smoke(source, log) {
  pv.state.transcript="Hello";pv.state.transcriptPending=true;assert(pv.api.voiceRead(ve,false).status==="pending","partial transcript not processed");
  pv.state.transcriptPending=false;assert(pv.api.voiceRead(ve,false).text==="Hello","final transcript");
  assert(pv.api.voiceRead({...ve,mid:"99"},true).status==="changed","wrong voice ID blocked");
+ const gr=fixture(),gd=gr.api.inspect();gr.state.groupName=true;
+ const rules={enabled:true,members:["777"],name:"Иван Амен",nameEnabled:true,username:"amen",mention:true,question:true,greeting:true};
+ gr.state.message="Согласен на локальные ответы ИИ";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="@join:777","natural group opt-in");
+ gr.state.message="Доброе утро!";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="@group:777:Доброе утро!","consenting group greeting");
+ assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,{...rules,members:[]}).command==="","no group consent no answer");
+ gr.state.message="Иван Амен, помоги";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command.startsWith("@group:777:"),"address by name");
+ gr.state.message="@amen что делать?";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command.startsWith("@group:777:"),"mention");
+ gr.state.message="Как перезагрузить телефон?";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command.startsWith("@group:777:"),"group question");
+ gr.state.groupName=false;assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="","unknown sender blocked");
+ gr.state.groupName=true;gr.state.message="Отключить ответы ИИ";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="@leave:777","natural revocation");
+ pv.state.voice=false;pv.state.message="Согласен на локальные ответы ИИ";assert(pv.api.snapshot(pd,"11",armedAt,true).command==="/amen_ai_chat","natural private opt-in");
  const command={...expected,mid:"12",command:"/amen_ai"};
  f.state.otherSender=true;assert(f.api.send(command,"Amen AI: reply")==="sender-not-personal"&&f.state.clicks===0,"channel or anonymous sender blocked");f.state.otherSender=false;
  f.input.textContent="my draft";assert(f.api.send(command,"Amen AI: reply")==="draft-exists"&&f.state.clicks===0,"protect existing draft");f.input.textContent="";

@@ -91,38 +91,73 @@ function voiceRead(expected,request=false){
  if(row.button.disabled||row.button.getAttribute('aria-disabled')==='true')return {status:'unavailable'};
  row.button.click();return {status:'pending'};
 }
-function command(c,allowAi,ordinary=false,allowVoice=false){
+function groupSender(c){
+ const b=c.bubble;if(!b||b.querySelector('.is-via,.bubble-name-forwarded'))return '';
+ const ids=Array.from(b.querySelectorAll('.name[data-peer-id]')).map(e=>e.dataset.peerId);
+ return ids.length===1&&positive(ids[0])?ids[0]:'';
+}
+function groupAddress(c,text,rules){
+ const name=(rules.name||'').trim().toLowerCase();
+ const username=(rules.username||'').trim().replace(/^@/,'').toLowerCase();
+ const lower=text.toLowerCase();
+ const word=(s)=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\function command(c,allowAi,ordinary=false,allowVoice=false){');
+ if(rules.mention&&username&&new RegExp('(^|[^a-z0-9_])@'+word(username)+'(?![a-z0-9_])','i').test(text))return true;
+ if(rules.nameEnabled&&name&&(lower===name||lower.startsWith(name+',')||lower.startsWith(name+' ')||lower.startsWith(name+':')))return true;
+ if(rules.reply&&positive(c.bubble.dataset.replyToMid)&&c.bubble.dataset.replyToPeerId===c.target.peer){
+  const originals=Array.from(c.chat.querySelectorAll('.bubble[role="article"][data-mid][data-peer-id][data-timestamp]')).filter(b=>b.dataset.mid===c.bubble.dataset.replyToMid&&b.dataset.peerId===c.target.peer);
+  if(originals.length===1&&originals[0].classList.contains('is-out'))return true;
+ }
+ if(rules.greeting&&/^(привет|здравствуйте|доброе утро|добрый день|добрый вечер|всем привет|привет всем)([!,.\s]|$)/iu.test(text))return true;
+ return !!rules.question&&(/\?$/.test(text)||/^(ребята[,! ]+)?(подскажите|как|почему|что делать|помогите)\b/iu.test(text));
+}
+function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
  const b=c.bubble;
  const privateChat=positive(c.target.peer)&&!c.target.topic;
  if(allowAi&&allowVoice&&privateChat&&voiceRow(c))return '@voice';
  if(!b||!b.classList.contains('is-in')||b.matches('.forwarded,.service,.is-out,.is-outgoing,.is-error')||
  b.querySelector('.bubble-name-forwarded,.attachment,.media-container,.poll,.document,.webpage'))return '';
- if((!ordinary||!privateChat)&&(b.matches('.is-reply')||b.querySelector('.reply')))return '';
+ if(!((ordinary&&privateChat)||(!privateChat&&group))&&(b.matches('.is-reply')||b.querySelector('.reply')))return '';
  const body=one(b,'.bubble-content > .message');
  if(!body)return '';
  const copy=body.cloneNode(true);
  copy.querySelectorAll('.time,.clearfix,reactions-element,.message-time,.spoiler-overlay,.reply,.quote-text').forEach(e=>e.remove());
  const text=(copy.textContent||'').trim();
+ const natural=text.toLowerCase().replace(/[.!]+$/,'').trim();
+ if(allowAi&&privateChat&&natural==='согласен на локальные ответы ии')return '/amen_ai_chat';
+ if(allowAi&&privateChat&&natural==='отключить ответы ии')return '/amen_revoke';
+ if(allowAi&&!privateChat&&group){
+  const sender=groupSender(c);
+  if(sender){
+   if(natural==='согласен на локальные ответы ии')return '@join:'+sender;
+   if(natural==='отключить ответы ии')return '@leave:'+sender;
+   if(group.enabled&&Array.isArray(group.members)&&group.members.includes(sender)&&text&&!text.startsWith('/')&&text.length<=500&&(group.verify||groupAddress(c,text,group)))return '@group:'+sender+':'+text;
+  }
+ }
  if(text==='/amen_ai')return text;
  if(allowAi&&privateChat&&['/amen_ai_chat','/amen_ai_dialog','/amen_ai_voice','/amen_revoke'].includes(text))return text;
  if(allowAi&&((text.startsWith('/amen_ai_agree_local ')&&text.length<=521)||(text.startsWith('/amen_ai_yes ')&&text.length<=514)))return text;
  if(allowAi&&ordinary&&privateChat&&text&&!text.startsWith('/')&&text.length<=500)return '@text:'+text;
  return '';
 }
-function snapshot(expected,after,armedAt,allowAi,ordinary=false,allowVoice=false){
+function snapshot(expected,after,armedAt,allowAi,ordinary=false,allowVoice=false,group=null){
  const c=current();
  if(!c)return null;
  const now=Date.now(),stamp=Number(c.stamp)*1000;
  const fresh=expected&&c.target.peer===expected.peer&&c.target.topic===expected.topic&&c.target.route===expected.route&&c.target.title===expected.title&&
  positive(c.mid)&&(/^\d+$/.test(after))&&(c.mid.length>after.length||(c.mid.length===after.length&&c.mid>after))&&
  Number.isSafeInteger(stamp)&&stamp>=armedAt&&stamp<=now+1000&&now-stamp<=30000;
- return {target:c.target,mid:c.mid,stamp:c.stamp,command:fresh?command(c,allowAi,ordinary,allowVoice):''};
+ return {target:c.target,mid:c.mid,stamp:c.stamp,command:fresh?command(c,allowAi,ordinary,allowVoice,group):''};
 }
 const TEST_TEXT='Amen AI · Проверка связи: автоответчик подключён.';
 function verified(expected,test){
  const c=test?destination():current();
  if(!c||!expected||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title)return null;
- if(!test&&(c.mid!==expected.mid||!expected.command||command(c,true,expected.command.startsWith('@text:'),expected.command==='@voice')!==expected.command))return null;
+ if(!test){
+  if(c.mid!==expected.mid||!expected.command)return null;
+  const groupMatch=expected.command.match(/^@(?:group|join|leave):([1-9][0-9]{0,18})(?::|$)/);
+  const group=groupMatch?{enabled:true,members:[groupMatch[1]],verify:true}:null;
+  if(command(c,true,expected.command.startsWith('@text:'),expected.command==='@voice',group)!==expected.command)return null;
+ }
  return c;
 }
 function composerGuard(c){

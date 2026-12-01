@@ -100,6 +100,7 @@ class WebBackgroundService:Service(){
   val armed=System.currentTimeMillis()
   val baselines=mutableMapOf<WebReplyPolicy.Target,Long>()
   val consent=mutableSetOf<WebReplyPolicy.Target>()
+  val groupDialogue=WebGroupDialogue(s)
   val dialogue=WebDialogueMemory()
   val contextual=mutableSetOf<WebReplyPolicy.Target>()
   val voiceConsent=mutableMapOf<WebReplyPolicy.Target,Long>()
@@ -115,11 +116,11 @@ class WebBackgroundService:Service(){
     if(failed||gone)connectionFailure(lastLoadError.ifBlank{"Сбой WebView или загрузки Telegram"})
     if(NetworkRecovery.snapshot(applicationContext).offline)throw RetryConnection("Нет сети Android")
     check(allowed(row)){"Разрешения или модель изменились. Перезапусти службу."}
-    if(!ActivityGate.allowed(s)){publish("Пауза по расписанию");consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();continue}
+    if(!ActivityGate.allowed(s)){publish("Пауза по расписанию");consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();continue}
     val last=baselines[row.target]?:current.mid
-    val next=read(current,last,armed,true,row.target in consent,s.flag("web_voice_premium",true)&&(voiceConsent[row.target]?:0L)>System.currentTimeMillis())
+    val next=read(current,last,armed,true,row.target in consent,s.flag("web_voice_premium",true)&&(voiceConsent[row.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(row.target))
     if(next==null||next.target!=row.target||next.title!=row.title){
-     consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear()
+     consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear()
      publish("Web не подтверждает чат · ожидание")
      current=awaitTarget(row);baselines[row.target]=current.mid;continue
     }
@@ -128,11 +129,11 @@ class WebBackgroundService:Service(){
      baselines[row.target]=next.mid
      val cmd=next.command
      if(cmd=="/amen_revoke"){consent.remove(row.target);voiceConsent.remove(row.target);dialogue.forget(row.target);contextual.remove(row.target)}
-     val control=cmd in listOf("/amen_ai_chat","/amen_ai_dialog","/amen_ai_voice","/amen_revoke")
+     val control=groupDialogue.isControl(cmd)||cmd in listOf("/amen_ai_chat","/amen_ai_dialog","/amen_ai_voice","/amen_revoke")
      if(cmd.isNotBlank()&&(control||System.currentTimeMillis()-lastSend>=3000L)){
       val replyModel=model(row)
       var rememberedQuestion:String?=null
-      val answer=when(cmd){
+      val answer=if(groupDialogue.isControl(cmd))groupDialogue.control(row.target,cmd)?:continue else when(cmd){
        LocalReplyProtocol.HELP->WebReplyPolicy.NOTICE
        "/amen_ai_chat"->{consent.add(row.target);contextual.remove(row.target);dialogue.forget(row.target);"Можно писать обычным текстом без памяти. Для короткой памяти беседы: /amen_ai — условия. Отзыв: /amen_revoke."}
         "/amen_ai_dialog"->{consent.add(row.target);contextual.add(row.target);dialogue.forget(row.target);"Диалог с памятью в ОЗУ до 5 минут включён. Отзыв: /amen_revoke."}
@@ -142,7 +143,7 @@ class WebBackgroundService:Service(){
         val query=when{
          cmd=="@voice"->{voiceConsent.remove(row.target);publish("Расшифровка Telegram");transcribe(next,row)}
          cmd.startsWith("@text:")&&row.target in consent->cmd.removePrefix("@text:")
-         else->WebReplyPolicy.query(cmd)
+         else->groupDialogue.query(row.target,cmd)?:WebReplyPolicy.query(cmd)
         }
         if(query==null){if(cmd=="@voice")"Расшифровка недоступна. Напиши вопрос текстом." else continue}
         else{
@@ -154,6 +155,7 @@ class WebBackgroundService:Service(){
        }
       }
       currentCoroutineContext().ensureActive()
+      if(cmd.startsWith("@group:")&&groupDialogue.query(row.target,cmd)==null)continue
       if(!allowed(row)||!ActivityGate.allowed(s)||replyModel!=model(row)||System.currentTimeMillis()-next.stamp>WebReplyPolicy.MAX_RESPONSE_AGE_MS)continue
       val result=send(next,LocalReplyProtocol.disclose(answer,s.get("personal_ai_name","Иван Амен AI")),row)
       if(result!="submitted")error(WebReplyPolicy.sendFailure(result))
@@ -201,8 +203,8 @@ class WebBackgroundService:Service(){
   }
  }
  private suspend fun call(method:String,args:String):String?{val raw=evaluate("("+adapter+")."+method+"("+args+")")?:return null;return runCatching{JSONTokener(raw).nextValue() as? String}.getOrNull()}
- private suspend fun read(bound:Snap?=null,last:Long=0,armed:Long=0,ai:Boolean=false,ordinary:Boolean=false,voice:Boolean=false):Snap?{
-  val raw=evaluate("JSON.stringify(("+adapter+").snapshot("+(bound?.expected()?.toString()?:"null")+","+JSONObject.quote(last.toString())+","+armed+","+ai+","+ordinary+","+voice+"))")?:return null
+ private suspend fun read(bound:Snap?=null,last:Long=0,armed:Long=0,ai:Boolean=false,ordinary:Boolean=false,voice:Boolean=false,group:String="null"):Snap?{
+  val raw=evaluate("JSON.stringify(("+adapter+").snapshot("+(bound?.expected()?.toString()?:"null")+","+JSONObject.quote(last.toString())+","+armed+","+ai+","+ordinary+","+voice+","+group+"))")?:return null
   return runCatching{
    val o=JSONObject(JSONTokener(raw).nextValue() as String);val t=o.getJSONObject("target")
    val target=WebReplyPolicy.Target(t.getString("peer"),t.getString("topic"),t.getString("route"))
