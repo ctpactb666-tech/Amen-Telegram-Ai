@@ -147,7 +147,7 @@ class TelegramWebActivity:Activity(){
   connectionLabel.textSize=14f;label.textSize=13f;modelLabel.textSize=14f
   connectionLabel.setPadding(dp(12),dp(4),dp(12),dp(3));label.setPadding(dp(12),dp(2),dp(12),dp(5))
   details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(12));setBackgroundColor(Color.rgb(8,13,28))}
-  val guide=TextView(this).apply{setTextColor(Color.WHITE);text="Отправитель: личный аккаунт. Тест отправки не требует модели. Автоответы: /amen_ai — справка, /amen_ai_yes вопрос — ответ ИИ. Обычные сообщения не запускают ИИ.";setPadding(dp(4),dp(8),dp(4),dp(8))}
+  val guide=TextView(this).apply{setTextColor(Color.WHITE);text="Отправитель: личный аккаунт. Тест отправки не требует модели. Автоответы: /amen_ai — справка, /amen_ai_yes вопрос — ответ ИИ. В личке /amen_ai_chat разрешает обычный диалог, /amen_ai_voice — одно голосовое.";setPadding(dp(4),dp(8),dp(4),dp(8))}
   details.addView(guide);details.addView(modelLabel);details.addView(modelButton);details.addView(ai);listOf(chatSettings,savedButton,rotate,capture,retry).forEach{button->details.addView(button,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(6)})}
   settingsButton.setOnClickListener{showSettings()}
   box.addView(row(back,settingsButton));box.addView(connectionLabel);box.addView(label)
@@ -463,9 +463,9 @@ class TelegramWebActivity:Activity(){
   if(!WebReplyPolicy.canInspect(active,pageLoading,pageFailed,hasWindowFocus())||rendererGone){continuation.resume("");return@suspendCancellableCoroutine}
   web.evaluateJavascript(expression){raw->if(continuation.isActive)continuation.resume(raw.orEmpty())}
  }
- private suspend fun snapshot(bound:Snapshot?=null,after:Long=0L,armedAt:Long=0L,allowAi:Boolean=false):Snapshot?{
+ private suspend fun snapshot(bound:Snapshot?=null,after:Long=0L,armedAt:Long=0L,allowAi:Boolean=false,ordinary:Boolean=false,voice:Boolean=false):Snapshot?{
   val expected=bound?.expected()?.toString()?:"null"
-  val result=eval("JSON.stringify(("+adapter+").snapshot("+expected+","+JSONObject.quote(after.toString())+","+armedAt+","+allowAi+"))")
+  val result=eval("JSON.stringify(("+adapter+").snapshot("+expected+","+JSONObject.quote(after.toString())+","+armedAt+","+allowAi+","+ordinary+","+voice+"))")
   return runCatching{
    val value=JSONTokener(result).nextValue() as? String?:return null
    val o=JSONObject(value);val t=o.getJSONObject("target")
@@ -473,6 +473,20 @@ class TelegramWebActivity:Activity(){
    if(!target.valid())return null
    Snapshot(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"))
   }.getOrNull()
+ }
+ private suspend fun transcribeVoice(next:Snapshot):String?{
+  repeat(25){i->
+   currentCoroutineContext().ensureActive()
+   if(!active||job?.isActive!=true||!s.flag("web_voice_premium",true)||!ActivityGate.allowed(s)||AssistantService.running||ConnectionProfile.WEB !in ConnectionProfiles.selected(s))return null
+   val raw=withTimeoutOrNull(2500){eval("JSON.stringify(("+adapter+").voiceRead("+next.expected()+","+(i==0)+"))")}?:return null
+   val o=runCatching{JSONObject(JSONTokener(raw).nextValue() as String)}.getOrNull()?:return null
+   when(o.optString("status")){
+    "ready"->return o.optString("text").trim().takeIf{it.isNotBlank()&&it.length<=500}
+    "pending"->delay(1000)
+    else->return null
+   }
+  }
+  return null
  }
  private fun chooseRotation(){
   if(!active||job!=null||inspectJob?.isActive==true||pageLoading||pageFailed||rendererGone)return
@@ -503,7 +517,7 @@ class TelegramWebActivity:Activity(){
   if(!active||job!=null||visibleTarget==null)return
   if(!localReady()){label.text="Выбери установленную локальную модель в настройках";return}
   AlertDialog.Builder(this,R.style.AmenWebDialog).setTitle("Запустить локальный ИИ?")
-   .setMessage("Ответы отправляются от твоего аккаунта с отметкой Amen AI. Собеседник может отправить /amen_ai для инструкции, затем /amen_ai_yes вопрос для согласия на обработку. Автоответы работают только в открытом окне. Подтверди, что у тебя есть необходимое разрешение Telegram.")
+   .setMessage("Ответы отправляются от твоего аккаунта с отметкой Amen AI. Собеседник отправляет /amen_ai для инструкции. В личке после /amen_ai_chat — обычные сообщения; /amen_ai_voice разрешает обработку одного следующего голосового через Telegram Premium. Автоответы работают только в открытом окне. Подтверди, что у тебя есть необходимое разрешение Telegram.")
    .setNegativeButton("Отмена",null).setPositiveButton("Запустить"){_,_->if(active&&job==null){ai.isChecked=true;start()}}.show()
  }
  private fun start(rotation:List<Destination> = emptyList()){
@@ -529,6 +543,8 @@ class TelegramWebActivity:Activity(){
     val armedAt=System.currentTimeMillis()
     var last=first.mid;var sentAt=0L
     val baselines=mutableMapOf(first.target to first.mid)
+    val privateConsent=mutableSetOf<WebReplyPolicy.Target>()
+    val voiceConsent=mutableMapOf<WebReplyPolicy.Target,Long>()
     var switchedAt=android.os.SystemClock.elapsedRealtime()
     label.text="Работает: "+first.title+" · "+if(useAi)"ожидаю запрос /amen_ai_yes вопрос" else "только /amen_ai (ИИ выключен)"
     while(isActive&&active&&epoch==generation){
@@ -547,27 +563,43 @@ class TelegramWebActivity:Activity(){
       connectionLabel.text="Telegram Web · "+first.title
       label.text="Чат "+(rotation.indexOfFirst{it.target==first.target}+1)+"/"+rotation.size+" · "+first.title
      }
-     val next=withTimeoutOrNull(3000){snapshot(first,last,armedAt,useAi)}?:error("Web-интерфейс изменился или чат закрыт")
+     val next=withTimeoutOrNull(3000){snapshot(first,last,armedAt,useAi,first.target in privateConsent,s.flag("web_voice_premium",true)&&(voiceConsent[first.target]?:0L)>System.currentTimeMillis())}?:error("Web-интерфейс изменился или чат закрыт")
      if(next.target!=first.target||next.title!=first.title)error("Выбран другой чат или топик. Запусти снова.")
      val now=System.currentTimeMillis()
      if(!WebReplyPolicy.eligible(first.target,next.target,next.mid,last,next.stamp,armedAt,now))continue
      last=next.mid;baselines[first.target]=last
-     if(next.command.isBlank()||now-sentAt<15000L||!ActivityGate.allowed(s))continue
+     if(next.command=="/amen_revoke"){privateConsent.remove(first.target);voiceConsent.remove(first.target)}
+     val control=next.command in listOf("/amen_ai_chat","/amen_ai_voice","/amen_revoke")
+     if(next.command.isBlank()||!ActivityGate.allowed(s)||(!control&&next.command!="@voice"&&now-sentAt<3000L))continue
      val replyModel=modelFor(first.target)
-     val answer=if(next.command==LocalReplyProtocol.HELP){if(useAi)WebReplyPolicy.NOTICE else "Это автоматический помощник Amen AI. Сейчас включены только служебные ответы, локальный ИИ отключён."} else {
-      val query=WebReplyPolicy.query(next.command)?:continue
-      if(!useAi||!localReady(first.target))continue
-      label.text="Локальный ИИ готовит ответ · "+first.title
-      withContext(Dispatchers.IO){Api.localReply(applicationContext,s,query,modelOverride=replyModel)}
+     val answer=when(next.command){
+      LocalReplyProtocol.HELP->if(useAi)WebReplyPolicy.NOTICE else "Это автоматический помощник Amen AI. Сейчас включены только служебные ответы, локальный ИИ отключён."
+      "/amen_ai_chat"->{privateConsent.add(first.target);"Теперь можно писать обычным текстом. Согласие действует только в текущем открытом сеансе. Для отзыва: /amen_revoke."}
+      "/amen_ai_voice"->{if(s.flag("web_voice_premium",true)){voiceConsent[first.target]=now+120000L;"Отправь одно голосовое в течение двух минут. Telegram расшифрует его, а локальный ИИ подготовит ответ."}else "Распознавание голосовых выключено владельцем."}
+      "/amen_revoke"->"Согласие отозвано. Обычные сообщения и голосовые больше не обрабатываются."
+      else->{
+       if(!useAi||!localReady(first.target))continue
+       val query=if(next.command=="@voice"){
+        voiceConsent.remove(first.target)
+        label.text="Telegram расшифровывает голосовое · "+first.title
+        transcribeVoice(next)
+       }else if(next.command.startsWith("@text:")&&first.target in privateConsent)next.command.removePrefix("@text:") else WebReplyPolicy.query(next.command)
+       if(query==null){
+        if(next.command=="@voice")"Не удалось получить готовую расшифровку Telegram. Напиши вопрос текстом или дождись владельца." else continue
+       }else{
+        label.text="Локальный ИИ готовит ответ · "+first.title
+        withContext(Dispatchers.IO){Api.localReply(applicationContext,s,query,modelOverride=replyModel)}
+       }
+      }
      }
      ensureActive()
      if(!active||epoch!=generation||!ActivityGate.allowed(s)||AssistantService.running||System.currentTimeMillis()-next.stamp>WebReplyPolicy.MAX_RESPONSE_AGE_MS){label.text="Запрос устарел или режим остановлен · "+first.title;continue}
      if(next.command!=LocalReplyProtocol.HELP&&(!useAi||!localReady(first.target)||modelFor(first.target)!=replyModel))continue
-     val out=LocalReplyProtocol.disclose(answer)
+     val out=LocalReplyProtocol.disclose(answer,s.get("personal_ai_name","Иван Амен AI"))
      val state=submit(next.expected(),out,false)
      if(state!="submitted")error(WebReplyPolicy.sendFailure(state))
      sentAt=System.currentTimeMillis()
-     label.text="Отправка инициирована · "+first.title+" · ожидаю новые команды"
+     label.text="Отправка инициирована · "+first.title+" · ожидаю новое сообщение"
      s.log("Telegram Web: нажата отправка в выбранном чате; доставка не подтверждена")
     }
    }catch(e:CancellationException){throw e}catch(e:Exception){if(epoch==generation){val note=(e.message?:"Web-режим остановлен").take(300);label.text=note;s.put("web_last_error",note)}}

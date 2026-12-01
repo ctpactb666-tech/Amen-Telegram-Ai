@@ -66,33 +66,63 @@ function current(){
  const bubble=bubbles[bubbles.length-1];
  return {input,chat,target,bubble,mid:bubble.dataset.mid,stamp:bubble.dataset.timestamp};
 }
-function command(c,allowAi){
+function voiceRow(c){
  const b=c.bubble;
- if(!b||!b.classList.contains('is-in')||b.matches('.forwarded,.is-reply,.service,.is-out,.is-outgoing,.is-error')||
- b.querySelector('.reply,.bubble-name-forwarded,.attachment,.media-container,.poll,.document,.webpage'))return '';
+ if(!b||!positive(c.target.peer)||c.target.topic||!b.classList.contains('is-in')||b.matches('.forwarded,.service,.is-out,.is-outgoing,.is-error')||b.querySelector('.bubble-name-forwarded'))return null;
+ const button=one(b,'.audio-to-text-button');
+ if(!button||button.closest('.reply,.quote-text,.reply-quote'))return null;
+ return {button,b};
+}
+function voiceRead(expected,request=false){
+ const c=current();
+ if(!c||!expected||expected.command!=='@voice'||c.mid!==expected.mid||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title)return {status:'changed'};
+ const row=voiceRow(c);if(!row)return {status:'unavailable'};
+ if(Array.from(document.querySelectorAll('.popup,.modal')).some(visible))return {status:'blocked'};
+ const nodes=Array.from(row.b.querySelectorAll('.audio-transcribed-text')).filter(e=>!e.closest('.reply,.quote-text,.reply-quote'));
+ if(nodes.length>1)return {status:'unavailable'};
+ const t=nodes[0];
+ if(t&&t.classList.contains('is-error'))return {status:'error'};
+ if(t&&t.getAttribute('aria-busy')==='true')return {status:'pending'};
+ if(t&&visible(t)&&!t.classList.contains('hide')){
+  const text=(t.textContent||'').trim();
+  return text?{status:'ready',text:text.slice(0,500)}:{status:'error'};
+ }
+ if(!request||row.button.getAttribute('aria-busy')==='true')return {status:'pending'};
+ if(row.button.disabled||row.button.getAttribute('aria-disabled')==='true')return {status:'unavailable'};
+ row.button.click();return {status:'pending'};
+}
+function command(c,allowAi,ordinary=false,allowVoice=false){
+ const b=c.bubble;
+ const privateChat=positive(c.target.peer)&&!c.target.topic;
+ if(allowAi&&allowVoice&&privateChat&&voiceRow(c))return '@voice';
+ if(!b||!b.classList.contains('is-in')||b.matches('.forwarded,.service,.is-out,.is-outgoing,.is-error')||
+ b.querySelector('.bubble-name-forwarded,.attachment,.media-container,.poll,.document,.webpage'))return '';
+ if((!ordinary||!privateChat)&&(b.matches('.is-reply')||b.querySelector('.reply')))return '';
  const body=one(b,'.bubble-content > .message');
  if(!body)return '';
  const copy=body.cloneNode(true);
- copy.querySelectorAll('.time,.clearfix,reactions-element,.message-time,.spoiler-overlay').forEach(e=>e.remove());
+ copy.querySelectorAll('.time,.clearfix,reactions-element,.message-time,.spoiler-overlay,.reply,.quote-text').forEach(e=>e.remove());
  const text=(copy.textContent||'').trim();
  if(text==='/amen_ai')return text;
+ if(allowAi&&privateChat&&['/amen_ai_chat','/amen_ai_voice','/amen_revoke'].includes(text))return text;
  if(allowAi&&((text.startsWith('/amen_ai_agree_local ')&&text.length<=521)||(text.startsWith('/amen_ai_yes ')&&text.length<=514)))return text;
+ if(allowAi&&ordinary&&privateChat&&text&&!text.startsWith('/')&&text.length<=500)return '@text:'+text;
  return '';
 }
-function snapshot(expected,after,armedAt,allowAi){
+function snapshot(expected,after,armedAt,allowAi,ordinary=false,allowVoice=false){
  const c=current();
  if(!c)return null;
  const now=Date.now(),stamp=Number(c.stamp)*1000;
  const fresh=expected&&c.target.peer===expected.peer&&c.target.topic===expected.topic&&c.target.route===expected.route&&c.target.title===expected.title&&
  positive(c.mid)&&(/^\d+$/.test(after))&&(c.mid.length>after.length||(c.mid.length===after.length&&c.mid>after))&&
  Number.isSafeInteger(stamp)&&stamp>=armedAt&&stamp<=now+1000&&now-stamp<=30000;
- return {target:c.target,mid:c.mid,stamp:c.stamp,command:fresh?command(c,allowAi):''};
+ return {target:c.target,mid:c.mid,stamp:c.stamp,command:fresh?command(c,allowAi,ordinary,allowVoice):''};
 }
 const TEST_TEXT='Amen AI · Проверка связи: автоответчик подключён.';
 function verified(expected,test){
  const c=test?destination():current();
  if(!c||!expected||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title)return null;
- if(!test&&(c.mid!==expected.mid||command(c,true)!==expected.command||!expected.command))return null;
+ if(!test&&(c.mid!==expected.mid||!expected.command||command(c,true,expected.command.startsWith('@text:'),expected.command==='@voice')!==expected.command))return null;
  return c;
 }
 function composerGuard(c){
@@ -135,5 +165,5 @@ function navigate(expected,nextRoute){
  location.hash=nextRoute;
  return 'navigation-requested';
 }
-return {snapshot,send,prepare,commit,inspect,navigate,diagnose};
+return {snapshot,send,prepare,commit,inspect,navigate,diagnose,voiceRead};
 })()
