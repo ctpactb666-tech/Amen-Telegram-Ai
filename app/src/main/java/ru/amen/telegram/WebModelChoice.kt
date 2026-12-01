@@ -1,0 +1,74 @@
+package ru.amen.telegram
+import android.content.Context
+import android.os.SystemClock
+import java.net.URI
+
+internal object WebModelChoice {
+ val providers=listOf("Groq","OpenRouter","Gemini","OpenAI","Mistral AI","Grok / xAI","DeepSeek","Свой сервер")
+ data class Online(val provider:String,val model:String)
+ fun encode(provider:String,model:String)="online:"+provider+"|"+model
+ fun online(value:String):Online? {
+  if(!value.startsWith("online:"))return null
+  val parts=value.removePrefix("online:").split('|',limit=2)
+  if(parts.size!=2||parts[0] !in providers||parts[1].isBlank()||parts[1].length>180||parts[1].any{it.isISOControl()||it=='|'})return null
+  return Online(parts[0],parts[1])
+ }
+ fun valid(value:String)=ReplyModel.validName(value)||online(value)!=null
+ fun label(value:String)=online(value)?.let{it.provider+" · "+it.model}?:value
+ fun endpoint(s:Store,o:Online):String?=runCatching {
+  val u=URI(Api.endpoint(o.provider,s))
+  require(u.scheme=="https"&&!u.host.isNullOrBlank()&&u.userInfo==null&&u.query==null&&u.fragment==null)
+  u.toString().trimEnd('/')
+ }.getOrNull()
+ fun ready(context:Context,s:Store,value:String):Boolean {
+  val o=online(value)?:return ReplyModel.ready(context,value)
+  return endpoint(s,o)!=null&&runCatching{s.secret("key_"+o.provider).trim().let{it.isNotBlank()&&it.none{c->c.isWhitespace()||c.isISOControl()}}}.getOrDefault(false)&&ModelPolicy.allowed(ModelPolicy.mode(s),o.provider,ModelPolicy.freeConfirmed(s,o.provider,o.model))
+ }
+ fun configured(s:Store)=providers.mapNotNull{p->s.get("model_"+p).trim().takeIf{it.isNotBlank()}?.let{encode(p,it)}?.takeIf{online(it)!=null}}
+ fun options(context:Context,s:Store)=configured(s)+ReplyModel.installed(context).map{it.name}
+ fun fallback(context:Context,s:Store):String=s.get("web_local_fallback").takeIf{ReplyModel.ready(context,it)}.orEmpty()
+}
+internal class WebOnlineSession {
+ private val grants=mutableSetOf<String>()
+ private val notices=mutableSetOf<String>()
+ private val blocked=mutableMapOf<String,Long>()
+ fun clear(){grants.clear();notices.clear()}
+ fun forget(t:WebReplyPolicy.Target){val prefix=t.peer+"|"+t.topic+"|";grants.removeAll{it.startsWith(prefix)};notices.removeAll{it.startsWith(prefix)}}
+ fun forget(t:WebReplyPolicy.Target,sender:String){val prefix=t.peer+"|"+t.topic+"|"+sender+"|";grants.removeAll{it.startsWith(prefix)};notices.removeAll{it.startsWith(prefix)}}
+ fun sender(command:String):String?=when {
+  command.startsWith("@text:")->"private"
+  command.startsWith("@group:")->command.substringAfter(':').substringBefore(':').takeIf{it.matches(Regex("[1-9][0-9]{0,18}"))}
+  else->null
+ }
+ fun phrase(provider:String,endpoint:String)="Разрешаю передавать мои новые сообщения в "+provider+" ("+endpoint+")"
+ private fun key(t:WebReplyPolicy.Target,sender:String,config:String)=t.peer+"|"+t.topic+"|"+sender+"|"+config
+ fun allowed(t:WebReplyPolicy.Target,sender:String,config:String)=key(t,sender,config) in grants
+ fun grant(t:WebReplyPolicy.Target,sender:String,config:String){forget(t,sender);grants.add(key(t,sender,config))}
+ fun noticeOnce(t:WebReplyPolicy.Target,sender:String,config:String)=notices.add(key(t,sender,config))
+ fun fallbackStatus(status:Int)=status==402||status==429
+ fun answer(context:Context,s:Store,target:WebReplyPolicy.Target,command:String,query:String,model:String,conversation:String):String?{
+  val o=WebModelChoice.online(model)?:return Api.localReply(context,s,query,conversation,model)
+  val endpoint=WebModelChoice.endpoint(s,o)?:return null
+  val config=model+"|"+endpoint
+  val sender=sender(command)
+  val fallback=WebModelChoice.fallback(context,s)
+  fun local()=if(fallback.isNotBlank())Api.localReply(context,s,query,conversation,fallback) else null
+  if(sender==null)return local() // Voice and legacy local-only requests never go to cloud.
+  val phrase=phrase(o.provider,endpoint)
+  if(query.trim().equals(phrase,true)){
+   grant(target,sender,config)
+   return "Спасибо! Теперь могу отвечать через "+o.provider+". Для отзыва напиши «Отключить ответы ИИ»."
+  }
+  if(!allowed(target,sender,config)){
+   if(noticeOnce(target,sender,config))return "Могу отвечать через облачный ИИ "+o.provider+". Новые сообщения будут передаваться на "+endpoint+" без истории переписки. Если согласен, напиши: "+phrase+". Для отказа напиши «Отключить ответы ИИ»."
+   return local()
+  }
+  if(SystemClock.elapsedRealtime()<(blocked[config]?:0L))return local()
+  return try{Api.webCloudReply(context,s,o,endpoint,query)}
+  catch(e:Api.HttpFailure){
+   if(!fallbackStatus(e.status))throw e
+   blocked[config]=SystemClock.elapsedRealtime()+if(e.status==402)900000L else 120000L
+   local()?: "Облачная модель временно недоступна ("+e.status+"). Попробуй позже."
+  }
+ }
+}

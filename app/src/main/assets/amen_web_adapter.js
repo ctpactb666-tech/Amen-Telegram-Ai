@@ -177,7 +177,7 @@ function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
    if(['согласен на локальные ответы ии','согласна на локальные ответы ии','согласен на ответы ии','согласна на ответы ии'].includes(natural))return '@join:'+sender;
    if(natural==='отключить ответы ии')return '@leave:'+sender;
    if(['да','нет'].includes(natural)&&exactNotice(c,'group'))return (natural==='да'?'@join:':'@leave:')+sender;
-   if(group.enabled&&Array.isArray(group.members)&&group.members.includes(sender)&&text&&!text.startsWith('/')&&text.length<=500&&(group.verify||groupAddress(c,text,group)))return '@group:'+sender+':'+text;
+   if(group.enabled&&Array.isArray(group.members)&&group.members.includes(sender)&&text&&!text.startsWith('/')&&text.length<=500&&(group.verify||natural.startsWith("разрешаю передавать мои новые сообщения в ")||groupAddress(c,text,group)))return '@group:'+sender+':'+text;
   }
  }
  if(text==='/amen_ai')return text;

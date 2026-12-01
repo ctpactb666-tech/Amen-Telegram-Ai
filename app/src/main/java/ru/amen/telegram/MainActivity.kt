@@ -180,7 +180,7 @@ class MainActivity:ComponentActivity(){
   val selected=webBookmarks.filter{it.enabled}
   if(selected.isEmpty()){webStep(4);nav("Telegram Web без API");return}
   if(selected.size>WebReplyPolicy.MAX_ROTATION_CHATS){webStep(4);nav("Telegram Web без API");status="Выбери до трёх чатов";return}
-  if(selected.any{!ReplyModel.ready(this@MainActivity,it.model.ifBlank{ReplyModel.webDefault(s)})}){webStep(2);nav("Telegram Web без API");status="Назначь установленную локальную модель";return}
+  if(selected.any{!WebModelChoice.ready(this@MainActivity,s,it.model.ifBlank{ReplyModel.webDefault(s)})}){webStep(2);nav("Telegram Web без API");status="Назначь доступную онлайн или локальную модель";return}
   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){webStep(1);nav("Telegram Web без API");return}
   if(!s.flag("web_background_start_confirmed")){webStep(0);nav("Telegram Web без API");return}
   runCatching{
@@ -281,7 +281,7 @@ class MainActivity:ComponentActivity(){
  val unrestricted=pm.isIgnoringBatteryOptimizations(packageName)
  val webModel=ReplyModel.webDefault(s)
  val selected=webBookmarks.filter{it.enabled}
- val modelReady=ReplyModel.ready(this@MainActivity,webModel)
+ val modelReady=WebModelChoice.ready(this@MainActivity,s,webModel)
  if(webRunning){
   AmenWebState(webRunning,webFresh,webServiceStatus,selected.size,webBookmarks.size)
   Action("Открыть рабочий чат"){nav("Рабочий Web")}
@@ -309,15 +309,17 @@ class MainActivity:ComponentActivity(){
     Flag("Удержание CPU","Ограниченное удержание процессора во время проверки",s,"web_background_wake",false)
    }
    2->{
-    Tile("Локальная модель",if(modelReady)"Готова: "+webModel else "Скачай и выбери модель")
-    ReplyModelPicker("Модель Telegram Web",s.get("web_reply_model"),webModel){s.putDurable("web_reply_model",it);revision++}
-    LinkTile("Скачать или импортировать модель","Qwen и другие локальные модели"){nav("Модели")}
+    Tile("Модель ответов",if(modelReady)"Готова: "+WebModelChoice.label(webModel) else "Настрой онлайн-провайдера или скачай локальную модель")
+    WebModelPicker(s,"Модель Telegram Web",s.get("web_reply_model"),webModel){s.putDurable("web_reply_model",it);revision++}
+    LinkTile("Настроить онлайн / локальные модели","API-ключ, название модели, загрузка"){nav("Модели")}
+    ReplyModelPicker("Локальный резерв",s.get("web_local_fallback"),s.get("web_local_fallback")){s.putDurable("web_local_fallback",it);revision++}
+    Tile("Онлайн-режим","Только новые сообщения после отдельного согласия на выбранного провайдера. При 402/429 используется выбранный локальный резерв. Без резерва — пауза API.")
    }
    3->{
     Field("Имена через запятую",s,"web_address_name","Иван Амен, Иван, Ваня, Вань, Ванёк")
     Text("Например: Иван, Ваня, Вань. Совпадают целые слова, в любом месте сообщения.",color=AmenMuted,fontSize=12.sp)
     Field("Мой @username",s,"web_address_username")
-    Flag("Диалог в группах","Ответы участникам, давшим согласие",s,"web_group_dialog")
+    Flag("Диалог в группах","Автоответы по правилам выбранных тем",s,"web_group_dialog")
     Flag("При обращении по имени","Распознавать все указанные варианты",s,"web_address_name_enabled",true)
     Flag("При упоминании","Реагировать на @username",s,"web_address_mention",true)
     Flag("При ответе на моё сообщение","Продолжать адресованную беседу",s,"web_address_reply",true)
@@ -337,7 +339,7 @@ class MainActivity:ComponentActivity(){
    5->{
     AmenPermissionRow("Уведомления",notifications,if(notifications)"Готово" else "Нужны уведомления")
     val chatsReady=selected.size in 1..WebReplyPolicy.MAX_ROTATION_CHATS
-    val modelsReady=chatsReady&&selected.all{ReplyModel.ready(this@MainActivity,it.model.ifBlank{webModel})}
+    val modelsReady=chatsReady&&selected.all{WebModelChoice.ready(this@MainActivity,s,it.model.ifBlank{webModel})}
     AmenPermissionRow("Чаты",chatsReady,selected.size.toString()+" выбрано")
     AmenPermissionRow("Модели",modelsReady,if(modelsReady)"Готовы" else "Назначь модели выбранным чатам")
     Tile("Как работает служба","После запуска можно вернуться в меню или свернуть приложение. Рабочий Web показывает именно окно службы. При сбое подключения статус и причина отображаются отдельно.")
@@ -642,11 +644,11 @@ class MainActivity:ComponentActivity(){
  val groupName=rows.firstOrNull{it.target.topic.isBlank()}?.title?:if(peer.startsWith("-"))"Группа "+peer else rows.first().title
  if(groupName.contains(webSearch,true)||rows.any{it.title.contains(webSearch,true)}){
  Text(groupName,fontWeight=FontWeight.SemiBold)
- if(rows.size>1&&!webRunning)ReplyModelPicker("Модель всех сохранённых тем","",ReplyModel.webDefault(s)){name->runCatching{WebBookmarks(s).updateModel(peer,null,name)}.onSuccess{revision++;status="Модель сохранённых тем изменена"}.onFailure{status="Не удалось сохранить модель"}}
+ if(rows.size>1&&!webRunning)WebModelPicker(s,"Модель всех сохранённых тем","",ReplyModel.webDefault(s)){name->runCatching{WebBookmarks(s).updateModel(peer,null,name)}.onSuccess{revision++;status="Модель сохранённых тем изменена"}.onFailure{status="Не удалось сохранить модель"}}
  rows.forEach{row->
  ChatToggle(row.title,if(row.enabled)"Разрешён · "+(if(row.target.topic.isBlank())"чат" else "топик "+row.target.topic) else "Ответы запрещены",row.enabled,group=peer.startsWith("-"),enabled=!webRunning){enabled->runCatching{WebBookmarks(s).setEnabled(peer,row.target.topic,enabled)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить разрешение"}}
  LinkTile(if(webRunning)"Открыть рабочий Web" else "Открыть чат", (if(row.target.topic.isBlank())"Чат" else "Топик "+row.target.topic)+" · "+row.model.ifBlank{ReplyModel.webDefault(s)}.ifBlank{"ИИ не выбран"}){if(webRunning)nav("Рабочий Web") else reopen=row}
- if(!webRunning)ReplyModelPicker("Модель этой темы",row.model,row.model.ifBlank{ReplyModel.webDefault(s)}){name->runCatching{WebBookmarks(s).updateModel(peer,row.target.topic,name)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить модель"}}
+ if(!webRunning)WebModelPicker(s,"Модель этой темы",row.model,row.model.ifBlank{ReplyModel.webDefault(s)}){name->runCatching{WebBookmarks(s).updateModel(peer,row.target.topic,name)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить модель"}}
  TextButton(onClick={removeWeb=row},enabled=!webRunning){Text("Удалить из Web-списка")}
  }
  }
@@ -822,7 +824,7 @@ class MainActivity:ComponentActivity(){
  AmenSection("Правила Telegram Web","Отдельный режим")
  Tile("Разрешённые чаты","Выбери чаты и запусти службу с главного экрана. Ответы только в выбранных чатах.")
  Tile("Обычные сообщения","После приглашения собеседник отвечает «Да» (в группе ответом на сообщение приглашения). Затем обычный текст без команд. «Отключить ответы ИИ» — отзыв.")
- Flag("Диалог в группах","Только участники с согласием в текущем топике",s,"web_group_dialog")
+ Flag("Диалог в группах","Автоответы по правилам выбранных тем",s,"web_group_dialog")
  Flag("Автоматическое приглашение к общению","Один текстовый запрос в выбранной группе; в личке — при первом входящем сообщении. Ответ «Да» без команд.",s,"web_auto_invite",true)
  Tile("Согласие","В группе ответь «Да» именно на приглашение. В личке достаточно «Да» после приветствия. Опрос с кнопками пока не подключён. Согласия действуют в текущем сеансе.")
  Flag("При упоминании","Обращение по @username",s,"web_address_mention",true)
@@ -1713,7 +1715,7 @@ class MainActivity:ComponentActivity(){
   if(running)Tile("Тестирование моделей","Сначала останови фоновую службу, чтобы не прерывать рабочие ответы.")
   if(installed.isEmpty())Tile("Нет скачанных моделей","Открой каталог, скачай совместимую модель и назначь её боту или Web.")
   if(showBot)ReplyModelPicker("Модель обычного бота",s.get("bot_reply_model"),ReplyModel.botDefault(s)){s.putDurable("bot_reply_model",it);revision++}
-  if(showWeb)ReplyModelPicker("Модель Telegram Web",s.get("web_reply_model"),ReplyModel.webDefault(s)){s.putDurable("web_reply_model",it);revision++}
+  if(showWeb)WebModelPicker(s,"Модель Telegram Web",s.get("web_reply_model"),ReplyModel.webDefault(s)){s.putDurable("web_reply_model",it);revision++}
   if(installed.isNotEmpty())Action(if(catalogOpen)"Скрыть каталог моделей" else "Открыть каталог моделей"){catalogOpen=!catalogOpen}
   if(catalogOpen||installed.isEmpty()){
   Text("Каталог локальных моделей",fontSize=17.sp,fontWeight=FontWeight.Bold)
@@ -1769,7 +1771,7 @@ class MainActivity:ComponentActivity(){
   }
   if(mode==ModelMode.LOCAL)Tile("Только локальные","Чтобы подключить онлайн-ИИ, выбери ручной или бесплатный онлайн-режим.")
   else {
-   val providers=listOf("OpenAI","Groq","Grok / xAI","DeepSeek","Gemini","Свой сервер")
+   val providers=WebModelChoice.providers
    FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){providers.forEach{item->FilterChip(p==item,{if(!busy){p=item;s.put("provider",item);revision++}},label={Text(item,fontSize=12.sp)},enabled=!busy)}}
    if(p=="Локальная модель")Text("Выбери облачного провайдера.",fontSize=12.sp,color=AmenMuted)
    else key(p){
@@ -1896,6 +1898,19 @@ class MainActivity:ComponentActivity(){
  Column(Modifier.weight(1f)){Text(step.title,fontWeight=FontWeight.SemiBold,fontSize=15.sp);Text(step.detail,color=AmenMuted,fontSize=12.sp,lineHeight=17.sp);Text(if(step.ready)"Настройка заполнена" else "Нужно настроить",fontSize=11.sp,color=if(step.ready)AmenGreen else cyan)}
  Icon(Icons.Outlined.ChevronRight,contentDescription=null,tint=cyan)
  }}
+ }
+ @Composable private fun WebModelPicker(s:Store,title:String,explicit:String,effective:String,onSelect:(String)->Unit){
+  var open by remember{mutableStateOf(false)}
+  LinkTile(title,(if(explicit.isBlank())"По умолчанию: " else "Выбрана: ")+WebModelChoice.label(effective).ifBlank{"Не выбрана"}){open=true}
+  if(open)AlertDialog(onDismissRequest={open=false},title={Text(title)},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState())){
+   TextButton(onClick={onSelect("");open=false}){Text("По умолчанию")}
+   Text("Онлайн",color=AmenBlue,fontWeight=FontWeight.Bold)
+   val online=WebModelChoice.configured(s)
+   online.forEach{v->TextButton(onClick={onSelect(v);open=false},enabled=WebModelChoice.ready(this@MainActivity,s,v)){Text(WebModelChoice.label(v))}}
+   if(online.isEmpty())Text("Сначала настрой API-ключ и модель в разделе «Модели».")
+   Text("Локальные",color=AmenViolet,fontWeight=FontWeight.Bold)
+   ReplyModel.installed(this@MainActivity).forEach{v->TextButton(onClick={onSelect(v.name);open=false}){Text(v.name)}}
+  }},confirmButton={TextButton(onClick={open=false}){Text("Закрыть")}})
  }
  @Composable private fun ReplyModelPicker(title:String,explicit:String,effective:String,onSelect:(String)->Unit){
  var open by remember{mutableStateOf(false)}

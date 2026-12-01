@@ -325,11 +325,11 @@ class TelegramWebActivity:Activity(){
    .setItems(items.map{it.title+(if(it.target.topic.isBlank())"" else " · топик "+it.target.topic)+"\nИИ: "+modelFor(it.target).ifBlank{"не выбран"}}.toTypedArray()){_,index->
     val target=items[index].target
     if(!active||job!=null)return@setItems
-    val files=ReplyModel.installed(this)
+    val files=WebModelChoice.options(this,s)
     AlertDialog.Builder(this).setTitle("ИИ для "+items[index].title)
-     .setItems((listOf("Общая модель Web")+files.map{it.name}).toTypedArray()){_,i->
+     .setItems((listOf("Общая модель Web")+files.map{WebModelChoice.label(it)}).toTypedArray()){_,i->
       if(active&&job==null&&target in selectedChats){
-       if(i==0)chatModels.remove(target) else chatModels[target]=files[i-1].name
+       if(i==0)chatModels.remove(target) else chatModels[target]=files[i-1]
        val stored=saveBookmark(target,items[index].title);refreshModel();label.text="Модель назначена: "+items[index].title+if(stored)"" else " · не удалось сохранить"
       }
      }.setNegativeButton("Закрыть",null).show()
@@ -338,10 +338,10 @@ class TelegramWebActivity:Activity(){
  private fun modelFor(target:WebReplyPolicy.Target?)=WebReplyPolicy.modelFor(target?.let{chatModels[it]},ReplyModel.webDefault(s))
  private fun chooseModel(){
   if(job!=null||!active)return
-  val files=ReplyModel.installed(this)
-  val names=listOf("По умолчанию")+files.map{it.name}
+  val files=WebModelChoice.options(this,s)
+  val names=listOf("По умолчанию")+files.map{WebModelChoice.label(it)}
   AlertDialog.Builder(this).setTitle("Модель личного аккаунта").setItems(names.toTypedArray()){_,i->
-   if(active&&job==null){s.putDurable("web_reply_model",if(i==0)"" else files[i-1].name);refreshModel()}
+   if(active&&job==null){s.putDurable("web_reply_model",if(i==0)"" else files[i-1]);refreshModel()}
   }.setNegativeButton("Закрыть",null).show()
  }
  private suspend fun destination():Destination?{
@@ -382,11 +382,11 @@ class TelegramWebActivity:Activity(){
    }
   }
  }
- private fun localReady(target:WebReplyPolicy.Target?=visibleTarget)=ReplyModel.ready(this,modelFor(target))
+ private fun localReady(target:WebReplyPolicy.Target?=visibleTarget)=WebModelChoice.ready(this,s,modelFor(target))
  private fun refreshModel(){
   val ready=localReady()
   modelLabel.text=if(ready)"ИИ открытого чата: "+modelFor(visibleTarget) else "ИИ чата не выбран или недоступен"
-  val anyReady=ready||ReplyModel.ready(this,ReplyModel.webDefault(s))||chatModels.values.any{ReplyModel.ready(this,it)}
+  val anyReady=ready||WebModelChoice.ready(this,s,ReplyModel.webDefault(s))||chatModels.values.any{WebModelChoice.ready(this,s,it)}
   if(!anyReady)ai.isChecked=false
   ai.isEnabled=anyReady&&job==null
   modelButton.isEnabled=job==null
@@ -541,7 +541,7 @@ class TelegramWebActivity:Activity(){
   if(!active||job!=null||visibleTarget==null)return
   val selected=runCatching{bookmarks.all().filter{it.enabled}}.getOrDefault(emptyList())
   if(selected.size !in 1..WebReplyPolicy.MAX_ROTATION_CHATS){label.text="Выбери от одного до трёх чатов";return}
-  if(selected.any{!ReplyModel.ready(this,it.model.ifBlank{ReplyModel.webDefault(s)})}){label.text="Назначь установленную модель выбранным чатам";return}
+  if(selected.any{!WebModelChoice.ready(this,s,it.model.ifBlank{ReplyModel.webDefault(s)})}){label.text="Назначь установленную модель выбранным чатам";return}
   if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){label.text="Вернись в мастер Web и разреши уведомления";return}
   if(!s.flag("consent_platform_permission")){label.text="Проверь разрешение платформы в мастере Web";return}
   if(AssistantService.running||WebBackgroundService.running)return
@@ -586,6 +586,7 @@ class TelegramWebActivity:Activity(){
     val baselines=mutableMapOf(first.target to first.mid)
     val privateConsent=mutableSetOf<WebReplyPolicy.Target>()
     val groupDialogue=WebGroupDialogue(s)
+    val onlineSession=WebOnlineSession()
     val dialogue=WebDialogueMemory()
     val contextual=mutableSetOf<WebReplyPolicy.Target>()
     val voiceConsent=mutableMapOf<WebReplyPolicy.Target,Long>()
@@ -608,7 +609,7 @@ class TelegramWebActivity:Activity(){
       connectionLabel.text="Telegram Web · "+first.title
       label.text="Чат "+(rotation.indexOfFirst{it.target==first.target}+1)+"/"+rotation.size+" · "+first.title
      }
-     if(!ActivityGate.allowed(s)){privateConsent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();continue}
+     if(!ActivityGate.allowed(s)){privateConsent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear();continue}
      if(useAi&&first.target.peer.startsWith("-")&&s.flag("web_group_dialog",false)&&groupDialogue.invitePending(first.target)){
       groupDialogue.markAttempt(first.target)
       label.text="Отправляю приглашение · "+first.title
@@ -622,7 +623,8 @@ class TelegramWebActivity:Activity(){
      val now=System.currentTimeMillis()
      if(!WebReplyPolicy.eligible(first.target,next.target,next.mid,last,next.stamp,armedAt,now))continue
      last=next.mid;baselines[first.target]=last
-     if(next.command=="/amen_revoke"){privateConsent.remove(first.target);voiceConsent.remove(first.target);dialogue.forget(first.target);contextual.remove(first.target)}
+     if(next.command.startsWith("@leave:"))onlineSession.forget(first.target,next.command.substringAfter(":"))
+     if(next.command=="/amen_revoke"){onlineSession.forget(first.target);privateConsent.remove(first.target);voiceConsent.remove(first.target);dialogue.forget(first.target);contextual.remove(first.target)}
      val control=groupDialogue.isControl(next.command)||next.command in listOf("/amen_ai_chat","/amen_ai_dialog","/amen_ai_voice","/amen_revoke")
      if(next.command.isBlank()||!ActivityGate.allowed(s)||(!control&&next.command!="@voice"&&now-sentAt<3000L))continue
      val replyModel=modelFor(first.target)
@@ -648,7 +650,7 @@ class TelegramWebActivity:Activity(){
         val conversational=next.command.startsWith("@text:")&&first.target in contextual
         val context=if(conversational)dialogue.context(first.target,System.currentTimeMillis()) else ""
         if(conversational)rememberedQuestion=query
-        withContext(Dispatchers.IO){Api.localReply(applicationContext,s,query,conversation=context,modelOverride=replyModel)}
+        withContext(Dispatchers.IO){onlineSession.answer(applicationContext,s,first.target,next.command,query,replyModel,context)}?:continue
        }
       }
      }

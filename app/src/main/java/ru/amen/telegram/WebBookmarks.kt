@@ -16,18 +16,18 @@ class WebBookmarks(private val s:Store){
    val target=WebReplyPolicy.Target(o.getString("peer"),o.getString("topic"),o.getString("route"))
    val title=o.getString("title")
    val model=o.optString("model")
-   if(!target.valid()||title.isBlank()||title.length>120||model.isNotBlank()&&!ReplyModel.validName(model))null
+   if(!target.valid()||title.isBlank()||title.length>120||model.isNotBlank()&&!WebModelChoice.valid(model))null
    else WebBookmark(target,title,model,o.optBoolean("enabled",true))
   }.getOrNull()}.distinctBy{it.target}
  }
  fun save(rows:List<WebBookmark>){
-  require(rows.size<=LIMIT&&rows.all{it.target.valid()&&it.title.isNotBlank()&&it.title.length<=120&&(it.model.isBlank()||ReplyModel.validName(it.model))})
+  require(rows.size<=LIMIT&&rows.all{it.target.valid()&&it.title.isNotBlank()&&it.title.length<=120&&(it.model.isBlank()||WebModelChoice.valid(it.model))})
   val a=JSONArray()
   rows.distinctBy{it.target}.forEach{row->a.put(JSONObject().put("peer",row.target.peer).put("topic",row.target.topic).put("route",row.target.route).put("title",row.title).put("model",row.model).put("enabled",row.enabled))}
   s.saveSecret(KEY,a.toString(),true)
  }
  fun updateModel(peer:String,topic:String?,model:String){
-  require(model.isBlank()||ReplyModel.validName(model))
+  require(model.isBlank()||WebModelChoice.valid(model))
   val rows=all()
   require(rows.any{it.target.peer==peer&&(topic==null||it.target.topic==topic)})
   save(rows.map{if(it.target.peer==peer&&(topic==null||it.target.topic==topic))it.copy(model=model) else it})

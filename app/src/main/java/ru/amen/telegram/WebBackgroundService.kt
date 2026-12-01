@@ -100,12 +100,13 @@ class WebBackgroundService:Service(){
   var lastResourceCheck=0L
   val monitor=ResourceMonitor(applicationContext)
   val selected=rows();check(selected.size in 1..WebReplyPolicy.MAX_ROTATION_CHATS){"Выбери от одного до трёх чатов"}
-  check(selected.all{ReplyModel.ready(applicationContext,model(it))}){"Назначь установленную модель всем выбранным чатам"}
+  check(selected.all{WebModelChoice.ready(applicationContext,s,model(it))}){"Назначь доступную модель всем выбранным чатам"}
   adapter=assets.open("amen_web_adapter.js").bufferedReader().use{it.readText().trim()}.replace(Regex("\\}\\)\\(\\)\\s*$"),"})(true)")
   val armed=System.currentTimeMillis()
   val baselines=mutableMapOf<WebReplyPolicy.Target,Long>()
   val consent=mutableSetOf<WebReplyPolicy.Target>()
   val groupDialogue=WebGroupDialogue(s)
+  val onlineSession=WebOnlineSession()
   val dialogue=WebDialogueMemory()
   val contextual=mutableSetOf<WebReplyPolicy.Target>()
   val voiceConsent=mutableMapOf<WebReplyPolicy.Target,Long>()
@@ -128,7 +129,7 @@ class WebBackgroundService:Service(){
     if(failed||gone)connectionFailure(lastLoadError.ifBlank{"Сбой WebView или загрузки Telegram"})
     if(NetworkRecovery.snapshot(applicationContext).offline)throw RetryConnection("Нет сети Android")
     check(allowed(row)){"Разрешения или модель изменились. Перезапусти службу."}
-    if(!ActivityGate.allowed(s)){publish("Пауза по расписанию");consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();continue}
+    if(!ActivityGate.allowed(s)){publish("Пауза по расписанию");consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear();continue}
     if(row.target.peer.startsWith("-")&&s.flag("web_group_dialog",false)&&groupDialogue.invitePending(row.target)){
      groupDialogue.markAttempt(row.target)
      val result=sendGroupNotice(current,row)
@@ -143,7 +144,7 @@ class WebBackgroundService:Service(){
     val last=baselines[row.target]?:current.mid
     val next=read(current,last,armed,true,row.target in consent,s.flag("web_voice_premium",true)&&(voiceConsent[row.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(row.target))
     if(next==null||next.target!=row.target||next.title!=row.title){
-     consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear()
+     consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear()
      publish("Web не подтверждает чат · ожидание")
      current=awaitTarget(row);baselines[row.target]=current.mid;continue
     }
@@ -151,7 +152,8 @@ class WebBackgroundService:Service(){
     if(WebReplyPolicy.eligible(row.target,next.target,next.mid,last,next.stamp,armed,System.currentTimeMillis())){
      baselines[row.target]=next.mid
      val cmd=next.command
-     if(cmd=="/amen_revoke"){consent.remove(row.target);voiceConsent.remove(row.target);dialogue.forget(row.target);contextual.remove(row.target)}
+     if(cmd.startsWith("@leave:"))onlineSession.forget(row.target,cmd.substringAfter(":"))
+     if(cmd=="/amen_revoke"){onlineSession.forget(row.target);consent.remove(row.target);voiceConsent.remove(row.target);dialogue.forget(row.target);contextual.remove(row.target)}
      val control=groupDialogue.isControl(cmd)||cmd in listOf("/amen_ai_chat","/amen_ai_dialog","/amen_ai_voice","/amen_revoke")
      if(cmd.isNotBlank()&&(control||System.currentTimeMillis()-lastSend>=3000L)){
       val replyModel=model(row)
@@ -174,7 +176,7 @@ class WebBackgroundService:Service(){
            val conversational=cmd.startsWith("@text:")&&row.target in contextual
            val context=if(conversational)dialogue.context(row.target,System.currentTimeMillis()) else ""
            if(conversational)rememberedQuestion=query
-           publish("Локальная модель готовит ответ");withContext(Dispatchers.IO){Api.localReply(applicationContext,s,query,conversation=context,modelOverride=replyModel)}
+           publish("ИИ готовит ответ · "+WebModelChoice.label(replyModel));withContext(Dispatchers.IO){onlineSession.answer(applicationContext,s,row.target,cmd,query,replyModel,context)}?:continue
           }
        }
       }

@@ -359,7 +359,7 @@ internal data class AmenShortcut(val title:String,val detail:String,val target:S
    Text(if(fresh)"Чат проверен" else if(running)"Служба ожидает подтверждения чата" else "Служба остановлена",color=tint,fontWeight=FontWeight.SemiBold,fontSize=13.sp)
    Text(status,color=AmenMuted,fontSize=12.sp,lineHeight=16.sp)
    HorizontalDivider(color=AmenBorder)
-   Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Outlined.Forum,null,tint=AmenBlue,modifier=Modifier.size(19.dp));Spacer(Modifier.width(7.dp));Text("Разрешено: "+allowed+" из "+total,color=AmenWhite,fontSize=12.sp);Spacer(Modifier.weight(1f));Text("Локальный ИИ",color=AmenViolet,fontSize=11.sp)}
+   Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Outlined.Forum,null,tint=AmenBlue,modifier=Modifier.size(19.dp));Spacer(Modifier.width(7.dp));Text("Разрешено: "+allowed+" из "+total,color=AmenWhite,fontSize=12.sp);Spacer(Modifier.weight(1f));Text("ИИ",color=AmenViolet,fontSize=11.sp)}
   }
  }
 }
