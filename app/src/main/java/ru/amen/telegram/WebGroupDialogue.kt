@@ -16,7 +16,8 @@ internal class WebGroupDialogue(private val s:Store){
    .put("mention",s.flag("web_address_mention",true))
    .put("reply",s.flag("web_address_reply",true))
    .put("question",s.flag("web_address_question",false))
-   .put("greeting",s.flag("web_address_greeting",false)).toString()
+   .put("greeting",s.flag("web_address_greeting",false))
+   .put("conversation",s.flag("web_address_conversation",false)).toString()
  }
  private fun id(command:String)=command.substringAfter(':').substringBefore(':').takeIf{it.matches(Regex("[1-9][0-9]{0,18}"))}
  fun isControl(command:String)=command.startsWith("@join:")||command.startsWith("@leave:")

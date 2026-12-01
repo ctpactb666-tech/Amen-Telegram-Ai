@@ -48,7 +48,27 @@ function resolveDestination(){
 }
 function destination(){return resolveDestination().destination||null;}
 function inspect(){const d=destination();return d?d.target:null;}
-function diagnose(){return resolveDestination().reason||'ready';}
+function diagnose(){
+ const reason=resolveDestination().reason;
+ if(reason!=='no-composer')return reason||'ready';
+ const raw=Array.from(document.querySelectorAll('.chat .input-message-input[contenteditable="true"][data-peer-id]'));
+ if(raw.length)return 'composer-not-visible';
+ if(typeof innerWidth==='number'&&(innerWidth<=0||innerHeight<=0))return 'viewport-empty';
+ if(document.body?.classList.contains('has-auth-pages')&&!one(document,'#page-chats'))return 'login-or-loading';
+ if(one(document,'#page-chats'))return 'chat-not-open';
+ return 'no-composer';
+}
+function openSavedRoute(route){
+ if(location.origin!=='https://web.telegram.org'||!location.pathname.startsWith('/k/'))return 'inactive';
+ if(typeof route!=='string'||!/^#-?[1-9][0-9]{0,18}(\?thread=[1-9][0-9]{0,18})?$/.test(route))return 'invalid-route';
+ if(location.hash===route)return 'already-requested';
+ if(location.hash&&location.hash!=='#')return 'route-in-use';
+ if(!one(document,'#page-chats'))return 'waiting-for-shell';
+ if(Array.from(document.querySelectorAll('.popup,.modal')).some(visible))return 'confirmation-required';
+ const inputs=Array.from(document.querySelectorAll('.chat .input-message-input[contenteditable="true"][data-peer-id]'));
+ if(inputs.some(e=>e.textContent.trim()||e.querySelector('img,video,svg,[data-document-id]')))return 'draft-exists';
+ location.hash=route;return 'navigation-requested';
+}
 function personalSender(chat){
  const controls=Array.from(chat.querySelectorAll('.new-message-send-as-container')).filter(visible);
  if(!controls.length)return true;
@@ -108,7 +128,7 @@ function groupAddress(c,text,rules){
   if(originals.length===1&&originals[0].classList.contains('is-out'))return true;
  }
  if(rules.greeting&&/^(привет|здравствуйте|доброе утро|добрый день|добрый вечер|всем привет|привет всем)([!,.\s]|$)/iu.test(text))return true;
- return !!rules.question&&(/\?$/.test(text)||/^(ребята[,! ]+)?(подскажите|как|почему|что делать|помогите)\b/iu.test(text));
+ return !!rules.conversation||!!rules.question&&(/\?$/.test(text)||/^(ребята[,! ]+)?(подскажите|как|почему|что делать|помогите)([\s,!:]|$)/iu.test(text));
 }
 function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
  const b=c.bubble;
@@ -123,12 +143,12 @@ function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
  copy.querySelectorAll('.time,.clearfix,reactions-element,.message-time,.spoiler-overlay,.reply,.quote-text').forEach(e=>e.remove());
  const text=(copy.textContent||'').trim();
  const natural=text.toLowerCase().replace(/[.!]+$/,'').trim();
- if(allowAi&&privateChat&&natural==='согласен на локальные ответы ии')return '/amen_ai_chat';
+ if(allowAi&&privateChat&&['согласен на локальные ответы ии','согласна на локальные ответы ии','согласен на ответы ии','согласна на ответы ии'].includes(natural))return '/amen_ai_chat';
  if(allowAi&&privateChat&&natural==='отключить ответы ии')return '/amen_revoke';
  if(allowAi&&!privateChat&&group){
   const sender=groupSender(c);
   if(sender){
-   if(natural==='согласен на локальные ответы ии')return '@join:'+sender;
+   if(['согласен на локальные ответы ии','согласна на локальные ответы ии','согласен на ответы ии','согласна на ответы ии'].includes(natural))return '@join:'+sender;
    if(natural==='отключить ответы ии')return '@leave:'+sender;
    if(group.enabled&&Array.isArray(group.members)&&group.members.includes(sender)&&text&&!text.startsWith('/')&&text.length<=500&&(group.verify||groupAddress(c,text,group)))return '@group:'+sender+':'+text;
   }
@@ -200,5 +220,5 @@ function navigate(expected,nextRoute){
  location.hash=nextRoute;
  return 'navigation-requested';
 }
-return {snapshot,send,prepare,commit,inspect,navigate,diagnose,voiceRead};
+return {snapshot,send,prepare,commit,inspect,navigate,diagnose,voiceRead,openSavedRoute};
 })()

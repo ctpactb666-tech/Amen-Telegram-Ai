@@ -3,7 +3,7 @@ function smoke(source, log) {
  const assert=(condition,name)=>{if(!condition)throw new Error("FAIL: "+name);log("PASS: "+name)};
  const now=Date.now(), stamp=Math.floor(now/1000), armedAt=stamp*1000-500;
  function fixture(background=false){
-  const state={focus:true,visible:true,modal:false,unsafe:false,disabled:false,clicks:0,bodyReads:0};
+  const state={focus:true,visible:true,modal:false,unsafe:false,disabled:false,clicks:0,bodyReads:0,shell:false};
   const loc={origin:"https://web.telegram.org",pathname:"/k/",hash:"#-123_5"};
   const el=(data={})=>({isConnected:true,getClientRects:()=>[1],dataset:data,querySelectorAll:()=>[],querySelector:()=>null});
   const input=Object.assign(el({peerId:"-123"}),{textContent:"",innerText:"",focus:()=>{},closest:()=>chat});
@@ -23,11 +23,12 @@ function smoke(source, log) {
    querySelectorAll:s=>s===".new-message-send-as-container"&&state.otherSender?[sender]:s===".chat-info .person-avatar[data-peer-id]"?[head]:s===".chat-info .peer-title"&&!state.fallbackTitle?[title]:s===".chat-info .user-title"&&state.fallbackTitle?[title]:s.startsWith(".bubble[")?[bubble]:s.startsWith(".btn-send.send")?[button]:[],
    querySelector:s=>state.unsafe&&s.startsWith(".btn-send")?button:null
   });
-  const doc={hasFocus:()=>state.focus,get visibilityState(){return state.visible?"visible":"hidden"},querySelectorAll:s=>s.startsWith(".chat .input")?[input]:s.startsWith(".popup")&&state.modal?[el()]:[],execCommand:(_a,_b,value)=>{input.innerText=value;input.textContent=value;return true}};
+  const doc={hasFocus:()=>state.focus,get visibilityState(){return state.visible?"visible":"hidden"},querySelectorAll:s=>s.startsWith(".chat .input")?(state.noInput?[]:[input]):s==="#page-chats"&&state.shell?[el()]:s.startsWith(".popup")&&state.modal?[el()]:[],execCommand:(_a,_b,value)=>{input.innerText=value;input.textContent=value;return true}};
   const api=new Function("document","location","getComputedStyle","return "+(background?source.replace(/\}\)\(\)\s*$/,"})(true)"):source))(doc,loc,()=>({visibility:"visible"}));
   return {api,state,loc,input,head,title,bubble};
  }
  const bg=fixture(true);bg.state.focus=false;bg.state.visible=false;assert(bg.api.inspect()!==null,"background mode does not require window focus");bg.loc.origin="https://example.com";assert(bg.api.inspect()===null,"background mode checks trusted origin");
+ const boot=fixture(true);boot.state.noInput=true;boot.loc.hash="";assert(boot.api.openSavedRoute("#-123?thread=5")==="waiting-for-shell","wait for Telegram shell");boot.state.shell=true;assert(boot.api.diagnose()==="chat-not-open","loaded Telegram but no chat");assert(boot.api.openSavedRoute("https://example.com")==="invalid-route","reject arbitrary route");assert(boot.api.openSavedRoute("#-123?thread=5")==="navigation-requested","open saved route after shell");assert(boot.api.openSavedRoute("#-124?thread=5")==="route-in-use","do not override current route");
  const f=fixture(), expected=f.api.inspect();
  assert(expected.route==="#-123?thread=5","canonical private topic route");
  f.loc.hash="";assert(f.api.inspect().route===expected.route,"private group without URL hash");f.loc.hash="#-123_5";
@@ -69,6 +70,8 @@ function smoke(source, log) {
  gr.state.message="Иван Амен, помоги";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command.startsWith("@group:777:"),"address by name");
  gr.state.message="@amen что делать?";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command.startsWith("@group:777:"),"mention");
  gr.state.message="Как перезагрузить телефон?";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command.startsWith("@group:777:"),"group question");
+ gr.state.message="Друзья, я приехал с отдыха";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,{...rules,conversation:true}).command.startsWith("@group:777:"),"consented conversation without question mark");
+ gr.state.message="Как перезагрузить телефон";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command.startsWith("@group:777:"),"Cyrillic question without punctuation");
  gr.state.groupName=false;assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="","unknown sender blocked");
  gr.state.groupName=true;gr.state.message="Отключить ответы ИИ";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="@leave:777","natural revocation");
  pv.state.voice=false;pv.state.message="Согласен на локальные ответы ИИ";assert(pv.api.snapshot(pd,"11",armedAt,true).command==="/amen_ai_chat","natural private opt-in");

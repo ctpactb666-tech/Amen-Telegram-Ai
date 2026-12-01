@@ -352,7 +352,7 @@ internal data class AmenShortcut(val title:String,val detail:String,val target:S
     Column(Modifier.weight(1f)){Text("Telegram Web",fontWeight=FontWeight.Bold,color=AmenWhite,fontSize=16.sp);Text("Личный аккаунт · без API",color=AmenMuted,fontSize=11.sp)}
     Box(Modifier.size(9.dp).background(tint,CircleShape))
    }
-   Text(if(fresh)"Чат проверен" else if(running)"Подключение не подтверждено" else "Служба остановлена",color=tint,fontWeight=FontWeight.SemiBold,fontSize=13.sp)
+   Text(if(fresh)"Чат проверен" else if(running)"Служба ожидает подтверждения чата" else "Служба остановлена",color=tint,fontWeight=FontWeight.SemiBold,fontSize=13.sp)
    Text(status,color=AmenMuted,fontSize=12.sp,lineHeight=16.sp)
    HorizontalDivider(color=AmenBorder)
    Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Outlined.Forum,null,tint=AmenBlue,modifier=Modifier.size(19.dp));Spacer(Modifier.width(7.dp));Text("Разрешено: "+allowed+" из "+total,color=AmenWhite,fontSize=12.sp);Spacer(Modifier.weight(1f));Text("Локальный ИИ",color=AmenViolet,fontSize=11.sp)}

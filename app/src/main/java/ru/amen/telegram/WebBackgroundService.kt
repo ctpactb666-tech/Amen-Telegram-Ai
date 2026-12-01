@@ -6,6 +6,9 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.webkit.*
 import android.view.View
+import android.view.ViewGroup
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -189,12 +192,13 @@ class WebBackgroundService:Service(){
     override fun onPageFinished(view:WebView,url:String?){loading=false;CookieManager.getInstance().flush()}
     override fun onReceivedError(view:WebView,request:WebResourceRequest,error:WebResourceError){if(request.isForMainFrame){lastLoadError="Ошибка сети Web: "+error.errorCode;failed=true;loading=false}}
     override fun onReceivedHttpError(view:WebView,request:WebResourceRequest,errorResponse:WebResourceResponse){if(request.isForMainFrame){lastLoadError=WebReplyPolicy.httpFailure(errorResponse.statusCode);terminalHttp=WebReplyPolicy.requiresManualHttp(errorResponse.statusCode);failed=true;loading=false}}
-    override fun onRenderProcessGone(view:WebView,detail:RenderProcessGoneDetail):Boolean{gone=true;failed=true;lastLoadError="Процесс WebView завершён Android";view.destroy();return true}
+    override fun onRenderProcessGone(view:WebView,detail:RenderProcessGoneDetail):Boolean{gone=true;failed=true;lastLoadError="Процесс WebView завершён Android";liveView.value=null;(view.parent as? ViewGroup)?.removeView(view);view.destroy();return true}
    }
    val width=resources.displayMetrics.widthPixels.coerceIn(480,1080)
    val height=resources.displayMetrics.heightPixels.coerceIn(800,1920)
    measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));layout(0,0,width,height)
   }
+  liveView.value=web
  }
  private suspend fun evaluate(expr:String):String?=withTimeoutOrNull(4000){
   suspendCancellableCoroutine{c->
@@ -213,7 +217,8 @@ class WebBackgroundService:Service(){
   }.getOrNull()
  }
  private fun closeClient(){
-  if(::web.isInitialized&&!gone){runCatching{CookieManager.getInstance().flush();web.stopLoading();web.destroy()};gone=true}
+  liveView.value=null
+  if(::web.isInitialized&&!gone){runCatching{(web.parent as? ViewGroup)?.removeView(web);CookieManager.getInstance().flush();web.stopLoading();web.destroy()};gone=true}
  }
  private fun connectionFailure(reason:String):Nothing{
   if(terminalHttp)error(reason+" · проверь доступ вручную")
@@ -234,8 +239,9 @@ class WebBackgroundService:Service(){
     acquire(60000L)
     publish("Загрузка Web · попытка "+(index+1)+"/"+WebReplyPolicy.CONNECT_ATTEMPTS)
     createClient()
-    web.loadUrl("https://web.telegram.org/k/"+row.target.route)
-    return awaitTarget(row)
+    val rootFirst=index>0
+    web.loadUrl("https://web.telegram.org/k/"+if(rootFirst)"" else row.target.route)
+    return awaitTarget(row,rootFirst)
    }catch(e:CancellationException){throw e}
    catch(e:RetryConnection){
     reason=(e.message?:"Не удалось открыть Web").take(150)
@@ -244,15 +250,26 @@ class WebBackgroundService:Service(){
   }
   throw RetryConnection("Подключение не подтверждено: "+reason)
  }
- private suspend fun awaitTarget(row:WebBookmark):Snap{
+ private suspend fun awaitTarget(row:WebBookmark,rootFirst:Boolean=false):Snap{
   val until=android.os.SystemClock.elapsedRealtime()+WebReplyPolicy.CONNECT_TIMEOUT_MS
   var detail="ожидание загрузки"
+  var routeOpened=!rootFirst
   while(android.os.SystemClock.elapsedRealtime()<until){
    currentCoroutineContext().ensureActive()
    check(allowed(row)){"Разрешение чата изменилось"}
    if(failed||gone)connectionFailure(lastLoadError.ifBlank{"Web недоступен"})
    val found=read();if(found!=null&&WebReplyPolicy.matchesBookmark(row.target,row.title,found.target,found.title)){publish("Чат проверен · "+row.title,true);return found}
-   detail=if(loading)"страница загружается" else when(call("diagnose","")){"no-composer"->"поле чата не найдено: проверь авторизацию или доступ к теме";"ambiguous"->"открыто несколько чатов";"unconfirmed"->"не совпадают адрес чата и заголовок";"inactive"->"страница недоступна";"ready"->"адрес или название не совпадают";else->"WebView не отвечает на проверку"}
+   if(!routeOpened&&!loading){
+    when(call("openSavedRoute",JSONObject.quote(row.target.route))){
+     "navigation-requested","already-requested","route-in-use"->routeOpened=true
+     "draft-exists","confirmation-required"->error("Открытие темы требует ручной проверки")
+    }
+   }
+   detail=if(loading)"страница загружается" else when(call("diagnose","")){
+    "composer-not-visible","viewport-empty"->"WebView не отображает чат. Открой «Рабочий Web» для проверки."
+    "login-or-loading"->"Telegram ожидает загрузку или вход. Открой «Рабочий Web»."
+    "chat-not-open"->"Telegram загружен, но тема не открыта. Проверь её в «Рабочий Web»."
+    "no-composer"->"поле ввода не найдено. Открой «Рабочий Web».";"ambiguous"->"открыто несколько чатов";"unconfirmed"->"не совпадают адрес чата и заголовок";"inactive"->"страница недоступна";"ready"->"адрес или название не совпадают";else->"WebView не отвечает на проверку"}
    publish("Ожидание Web · "+detail)
    delay(1500)
   }
@@ -274,7 +291,10 @@ class WebBackgroundService:Service(){
   return null
  }
  override fun onDestroy(){stopping=true;running=false;verified=false;lastCheck=0L;scope.cancel();release();closeClient();if(!s.flag("web_background_requested")&&s.get("web_background_error").isBlank())status="Служба остановлена";s.put("web_background_status",status);stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()}
- companion object{@Volatile var running=false;private set
+ companion object{
+  private val liveView=MutableStateFlow<WebView?>(null)
+  val preview=liveView.asStateFlow()
+  @Volatile var running=false;private set
   @Volatile var verified=false;private set
   @Volatile var status="Служба не запущена";private set
   @Volatile private var lastCheck=0L

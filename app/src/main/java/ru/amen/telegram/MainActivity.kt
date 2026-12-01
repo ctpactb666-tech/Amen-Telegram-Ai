@@ -11,6 +11,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.viewinterop.AndroidView
+import android.webkit.WebView
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -72,7 +76,7 @@ class MainActivity:ComponentActivity(){
  var page by rememberSaveable{mutableStateOf(if(s.flag("onboard"))"Главная" else "Добро пожаловать")}
  DisposableEffect(page){
   val cabinetPage=page=="Лицензии Root PRO"
-  val secure=cabinetPage||page=="Root PRO"
+  val secure=cabinetPage||page=="Root PRO"||page=="Рабочий Web"
   val already=(window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0
   if(secure&&!already)window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
   onDispose{if(secure&&!already)window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);if(cabinetPage)cabinetSession.lock()}
@@ -138,7 +142,7 @@ class MainActivity:ComponentActivity(){
  val activeTab=if(botHub)"Инструменты" else if(page=="Модели")"Модели" else LayoutPolicy.tab(page).takeIf{it in tabs}?:"Инструменты"
  val nav: (String)->Unit={requested->
   val required=when(requested){
-   "Telegram Web без API","Фоновый Web"->ConnectionProfile.WEB
+   "Telegram Web без API","Фоновый Web","Рабочий Web"->ConnectionProfile.WEB
    "Личный аккаунт","Telegram API","Вход по телефону","Вход через QR-код","Личные чаты Telegram"->ConnectionProfile.TDLIB
    "Бот","Telegram Business","Владелец бота","Согласия пользователей","Ответы бота"->ConnectionProfile.BOT
    else->null
@@ -154,7 +158,7 @@ class MainActivity:ComponentActivity(){
  fun openWebBookmark(row:WebBookmark?){
   if(!showWeb){status="Включи Telegram Web в подключениях.";return}
   if(AssistantService.running){status="Сначала останови службу Bot API или TDLib.";return}
-  if(WebBackgroundService.running){status="Сначала останови фоновую службу Web.";nav("Фоновый Web");return}
+  if(WebBackgroundService.running){status="Открыта текущая сессия службы. Для выбора другой темы останови её.";nav("Рабочий Web");return}
   ConnectionProfiles.activate(s,ConnectionProfile.WEB);revision++
   val intent=Intent(this@MainActivity,TelegramWebActivity::class.java)
   if(row!=null){intent.putExtra("web_peer",row.target.peer);intent.putExtra("web_topic",row.target.topic)}
@@ -295,6 +299,20 @@ class MainActivity:ComponentActivity(){
  LinkTile("Помощь по подключению","Инструкция для Web и бота"){nav("Помощь")}
  if(showTd)LinkTile("TDLib с API","Полный каталог и фоновая служба"){nav("Личный аккаунт")}
  }
+ "Рабочий Web"->ScreenContent {
+ AmenSection("Рабочий Web","Тот же WebView фоновой службы, а не новый вход")
+ AmenWebState(webRunning,webFresh,webServiceStatus,webBookmarks.count{it.enabled},webBookmarks.size)
+ val live by WebBackgroundService.preview.collectAsState()
+ if(live!=null){
+  Text("Здесь можно увидеть, что реально открыл Telegram. Если появился вход, авторизуйся; не меняй чат и не пиши в поле ввода во время автоответов.",color=AmenMuted,fontSize=12.sp)
+  LiveWebPreview(live)
+ }else Tile("WebView","Служба ещё создаёт клиент или ожидает повторного подключения.")
+ if(webRunning)Action("Остановить и открыть обычный Web"){
+  stopWeb()
+  scope.launch{repeat(30){if(!WebBackgroundService.running){openWeb();return@launch};delay(100)};status="Служба ещё останавливается"}
+ }else Action("Открыть обычный Web",!running){openWeb()}
+ LinkTile("Правила ответов","Что обрабатывает локальный ИИ"){nav("Правила ответов")}
+ }
  "Фоновый Web"->ScreenContent {
  AmenSection("Фоновый Web","Независимая служба · без API ID и Hash")
  val pm=getSystemService(android.os.PowerManager::class.java)
@@ -309,6 +327,7 @@ class MainActivity:ComponentActivity(){
  val selected=webBookmarks.filter{it.enabled}
  Tile("Разрешённые чаты",selected.size.toString()+" · "+selected.take(3).joinToString(" · "){it.title})
  AmenWebState(webRunning,webFresh,webServiceStatus,selected.size,webBookmarks.size)
+ if(webRunning)Action("Открыть рабочий Web"){nav("Рабочий Web")}
  if(!webRunning&&s.get("web_background_error").isNotBlank()){
   Tile("Причина остановки",s.get("web_background_error"))
   Action("Открыть Web и проверить вход",!running){openWeb()}
@@ -513,7 +532,7 @@ class MainActivity:ComponentActivity(){
  val allowedGroups=if(SenderPolicy.mode(s)==SenderMode.PERSONAL)personalLists.chats.count{it.kind=="group"&&PersonalPermissions.enabled(s,personalLists.owner,"group",it.id)} else remember(revision){runCatching{val token=s.secret("bot");if(token.isBlank())0 else ChatDirectory(s,token).let{d->d.all().count{it.group&&it.topic==0L&&d.enabled(it)}}}.getOrDefault(0)}
  val knowledgeCount=remember(revision){KnowledgeFolders.count(s)+runCatching{LearningStore(s).examples().count{it.enabled}}.getOrDefault(0)}
  AmenHero(if(webSelected)webFresh&&ActivityGate.allowed(s) else running&&!AssistantService.botDiscoveryOnly)
- if(webSelected)AmenWebState(webRunning,webFresh,webServiceStatus,webBookmarks.count{it.enabled},webBookmarks.size)
+ if(webSelected){AmenWebState(webRunning,webFresh,webServiceStatus,webBookmarks.count{it.enabled},webBookmarks.size);if(webRunning&&!webFresh)LinkTile("Проверить рабочий Web","Посмотреть фактическое окно Telegram"){nav("Рабочий Web")}}
  AmenMetrics(s.repliesToday(),if(webSelected&&showWeb)webBookmarks.count{it.enabled} else allowedGroups,knowledgeCount,if(webSelected)"разрешено\nчатов и тем" else "разрешено\nгрупп")
  AmenPower(running||webSelected&&webRunning,autoReply=if(webSelected)webFresh&&ActivityGate.allowed(s) else s.flag("auto_send")&&ActivityGate.allowed(s)&&!AssistantService.botDiscoveryOnly,animate=motion,onClick={
  if(webSelected&&WebBackgroundService.running){stopWeb()}
@@ -552,7 +571,7 @@ class MainActivity:ComponentActivity(){
  if(running){Tile("Работает другая служба","Для Web необходимо остановить Bot API / TDLib.");Action("Остановить службу"){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}}
  AmenWebState(webRunning,webFresh,webServiceStatus,webBookmarks.count{it.enabled},webBookmarks.size)
  Action("+ Выбрать группу или топик",!running&&!webRunning){openWeb()}
- if(webRunning)Text("Для добавления новых чатов останови Web. Сохранённые настройки не удаляются.",fontSize=12.sp,color=AmenMuted)
+ if(webRunning){Text("Разрешения сохранены. Изменение списка заблокировано, пока работает служба.",fontSize=12.sp,color=AmenMuted);LinkTile("Рабочий Web","Посмотреть окно текущей службы"){nav("Рабочий Web")};TextButton(onClick={stopWeb()}){Text("Остановить для изменения списка")}}
  LinkTile("Управление службой","Запуск, остановка, разрешения"){nav("Фоновый Web")}
  var webSearch by remember{mutableStateOf("")}
  AmenSearch(webSearch){webSearch=it}
@@ -567,7 +586,7 @@ class MainActivity:ComponentActivity(){
  if(rows.size>1&&!webRunning)ReplyModelPicker("Модель всех сохранённых тем","",ReplyModel.webDefault(s)){name->runCatching{WebBookmarks(s).updateModel(peer,null,name)}.onSuccess{revision++;status="Модель сохранённых тем изменена"}.onFailure{status="Не удалось сохранить модель"}}
  rows.forEach{row->
  ChatToggle(row.title,if(row.enabled)"Разрешён · "+(if(row.target.topic.isBlank())"чат" else "топик "+row.target.topic) else "Ответы запрещены",row.enabled,group=peer.startsWith("-"),enabled=!webRunning){enabled->runCatching{WebBookmarks(s).setEnabled(peer,row.target.topic,enabled)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить разрешение"}}
- LinkTile("Открыть чат", (if(row.target.topic.isBlank())"Чат" else "Топик "+row.target.topic)+" · "+row.model.ifBlank{ReplyModel.webDefault(s)}.ifBlank{"ИИ не выбран"}){reopen=row}
+ LinkTile(if(webRunning)"Открыть рабочий Web" else "Открыть чат", (if(row.target.topic.isBlank())"Чат" else "Топик "+row.target.topic)+" · "+row.model.ifBlank{ReplyModel.webDefault(s)}.ifBlank{"ИИ не выбран"}){if(webRunning)nav("Рабочий Web") else reopen=row}
  if(!webRunning)ReplyModelPicker("Модель этой темы",row.model,row.model.ifBlank{ReplyModel.webDefault(s)}){name->runCatching{WebBookmarks(s).updateModel(peer,row.target.topic,name)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить модель"}}
  TextButton(onClick={removeWeb=row},enabled=!webRunning){Text("Удалить из Web-списка")}
  }
@@ -752,6 +771,7 @@ class MainActivity:ComponentActivity(){
  Flag("При ответе на моё сообщение","Подтверждённый исходящий текст в открытом топике",s,"web_address_reply",true)
  Flag("Приветствия в группе","Привет, доброе утро и другие приветствия",s,"web_address_greeting")
  Flag("Общие вопросы в группе","Вопросы участников с согласием; не все сообщения подряд",s,"web_address_question")
+ Flag("Поддерживать беседу","Обычные сообщения участников, давших согласие; учитывай частоту ответов",s,"web_address_conversation")
  LinkTile("Выбранные чаты и топики","Разрешения и модели"){nav("Чаты")}
  LinkTile("Локальная модель","Выбор модели на устройстве"){nav("Модели")}
  LinkTile("Манера общения",TonePolicy.selected(s).label){nav("Манера общения")}
@@ -1778,12 +1798,20 @@ class MainActivity:ComponentActivity(){
  @Composable private fun Action(title:String,enabled:Boolean=true,onClick:()->Unit){AmenGradientButton(title,enabled,onClick)}
  @Composable private fun Field(label:String,s:Store,k:String,d:String="",minLines:Int=1){var value by remember(k){mutableStateOf(s.get(k,d))};OutlinedTextField(value,{value=it;s.put(k,it)},label={Text(label)},minLines=minLines,modifier=Modifier.fillMaxWidth())}
  @Composable private fun SecretField(label:String,s:Store,k:String,onSaved:()->Unit={}){val focus=LocalFocusManager.current;val keyboard=LocalSoftwareKeyboardController.current;var value by remember(k){mutableStateOf(runCatching{s.secret(k)}.getOrDefault(""))};var note by remember{mutableStateOf("")};OutlinedTextField(value,{value=it},label={Text(label)},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth());TextButton(onClick={note=runCatching{s.saveSecret(k,value.trim());onSaved();focus.clearFocus();keyboard?.hide();"Сохранено в Android Keystore"}.getOrElse{"Не удалось сохранить ключ"}}){Text("Сохранить ключ")};if(note.isNotEmpty())Text(note)}
+ @Composable private fun LiveWebPreview(view:WebView?){
+  val container=remember{FrameLayout(this)}
+  DisposableEffect(container,view){
+   if(view!=null){(view.parent as? ViewGroup)?.removeView(view);container.addView(view,FrameLayout.LayoutParams(-1,-1))}
+   onDispose{if(view?.parent===container)container.removeView(view)}
+  }
+  AndroidView(factory={container},modifier=Modifier.fillMaxWidth().height(480.dp))
+ }
  @Composable private fun ChatToggle(title:String,desc:String,on:Boolean,avatar:Boolean=false,group:Boolean=false,enabled:Boolean=true,photoOwner:Long=0,photoId:Int=0,change:(Boolean)->Unit){
  Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,AmenBorder)){
  Row(Modifier.fillMaxWidth().heightIn(min=50.dp).toggleable(value=on,enabled=enabled,role=Role.Switch,onValueChange=change).padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
  if(avatar)AmenAvatar(title,group,photoOwner,photoId) else Icon(amenIcon(title),contentDescription=null,tint=violet,modifier=Modifier.size(26.dp))
  Column(Modifier.weight(1f)){Text(title,fontSize=14.sp,lineHeight=18.sp,fontWeight=FontWeight.SemiBold);Text(desc,fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)}
- Switch(on,null,enabled=enabled,modifier=Modifier.scale(.84f),colors=SwitchDefaults.colors(checkedTrackColor=Color(0xFF08AEE8),checkedThumbColor=Color.White,uncheckedTrackColor=Color(0xFF353C50),uncheckedThumbColor=AmenMuted,uncheckedBorderColor=AmenBorder))
+ Switch(on,null,enabled=enabled,modifier=Modifier.scale(.84f),colors=SwitchDefaults.colors(checkedTrackColor=Color(0xFF08AEE8),checkedThumbColor=Color.White,uncheckedTrackColor=Color(0xFF353C50),uncheckedThumbColor=AmenMuted,uncheckedBorderColor=AmenBorder,disabledCheckedTrackColor=Color(0xFF176D8D),disabledCheckedThumbColor=Color(0xFFB4E5F5),disabledUncheckedTrackColor=Color(0xFF353C50),disabledUncheckedThumbColor=AmenMuted))
  }
  }
  }
