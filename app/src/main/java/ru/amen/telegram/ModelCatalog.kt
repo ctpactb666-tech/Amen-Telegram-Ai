@@ -10,9 +10,9 @@ object LocalRamPolicy{
 }
 object ModelCatalog{
  val entries=listOf(
- CatalogEntry("Qwen3 4B Instruct · Q5_K_M","bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF","Qwen3-4B-Instruct-2507-Q5_K_M.gguf","2,89 ГБ","Основная модель для русского общения. Баланс качества, скорости и ОЗУ."),
- CatalogEntry("Qwen3 4B Instruct · Q6_K","bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF","Qwen3-4B-Instruct-2507-Q6_K.gguf","3,31 ГБ","Повышенная точность. Сначала проверь доступную ОЗУ и скорость на телефоне."),
- CatalogEntry("Qwen3 4B Instruct · Q4_K_M","bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF","Qwen3-4B-Instruct-2507-Q4_K_M.gguf","2,50 ГБ","Более экономный вариант для продолжительной работы."),
+ CatalogEntry("Qwen3 4B Instruct · Q5_K_M","bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF","Qwen_Qwen3-4B-Instruct-2507-Q5_K_M.gguf","2,89 ГБ","Основная модель для русского общения. Баланс качества, скорости и ОЗУ."),
+ CatalogEntry("Qwen3 4B Instruct · Q6_K","bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF","Qwen_Qwen3-4B-Instruct-2507-Q6_K.gguf","3,31 ГБ","Повышенная точность. Сначала проверь доступную ОЗУ и скорость на телефоне."),
+ CatalogEntry("Qwen3 4B Instruct · Q4_K_M","bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF","Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf","2,50 ГБ","Более экономный вариант для продолжительной работы."),
  CatalogEntry("Qwen 2.5 1.5B · INT8","litert-community/Qwen2.5-1.5B-Instruct","Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task","1,6 ГБ","Лёгкий резерв для быстрых ответов."),
  CatalogEntry("Qwen 2.5 0.5B · GGUF Q4_K_M","Qwen/Qwen2.5-0.5B-Instruct-GGUF","qwen2.5-0.5b-instruct-q4_k_m.gguf","около 400 МБ","Минимальная нагрузка; только простые ответы.")
  )

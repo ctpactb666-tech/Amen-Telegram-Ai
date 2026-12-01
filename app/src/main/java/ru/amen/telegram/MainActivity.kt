@@ -84,13 +84,16 @@ class MainActivity:ComponentActivity(){
  var knowledgeFolder by rememberSaveable{mutableStateOf(KnowledgeFolder.GENERAL.name)}
  var running by remember{mutableStateOf(AssistantService.running)}
  var showMore by rememberSaveable{mutableStateOf(false)}
- var busy by remember{mutableStateOf(false)}
+ var workBusy by remember{mutableStateOf(false)}
+ val downloadState by ModelDownloadService.state.collectAsState()
+ val downloadActive=downloadState.active
+ val busy=workBusy||downloadActive
  var status by remember{mutableStateOf("")}
  var revision by remember{mutableIntStateOf(0)}
- var downloadJob by remember{mutableStateOf<Job?>(null)}
- var transfer by remember{mutableStateOf("")}
- var transferFraction by remember{mutableStateOf<Float?>(null)}
- var downloadingModel by remember{mutableStateOf("")}
+ val transfer=downloadState.detail
+ val transferFraction=downloadState.fraction
+ val downloadingModel=downloadState.label
+ LaunchedEffect(downloadState.active,downloadState.detail){if(!downloadState.active&&downloadState.detail.isNotBlank()){status=downloadState.detail;revision++}}
  val exportMemory=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")){uri->
  if(uri!=null){try{contentResolver.openOutputStream(uri,"wt")?.use{it.write(s.get("knowledge").toByteArray(Charsets.UTF_8))}?:error("Файл недоступен");status="База знаний экспортирована (открытый текст)"}catch(e:Exception){status="Ошибка экспорта"}}
  }
@@ -101,12 +104,12 @@ class MainActivity:ComponentActivity(){
  val notify=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){scope.launch(Dispatchers.IO){runCatching{TaskReminders.schedule(applicationContext)}}}
  LaunchedEffect(Unit){withContext(Dispatchers.IO){runCatching{TaskReminders.schedule(applicationContext)}}}
  fun work(action:suspend ()->String){
- if(busy)return;busy=true;status=""
+ if(busy)return;workBusy=true;status=""
  scope.launch{
  try{status=withContext(Dispatchers.IO){action()};revision++}
  catch(e:CancellationException){throw e}
  catch(e:Exception){status="Ошибка: "+(if(e is IllegalStateException||e is IllegalArgumentException)e.message else Api.errorMessage(e))}
- finally{busy=false}
+ finally{workBusy=false}
  }}
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
  if(uri!=null)work{
@@ -1006,10 +1009,10 @@ class MainActivity:ComponentActivity(){
  Text("Модель: "+ModelPolicy.provider(s)+" · "+s.get("model_"+ModelPolicy.provider(s)))
  Action("Сформировать черновик",!busy&&question.isNotBlank()){
  val q=question;scope.launch{
- busy=true;status=""
+ workBusy=true;status=""
  try{answer=withContext(Dispatchers.IO){Api.draft(this@MainActivity,s,q)}}
  catch(e:CancellationException){throw e}catch(e:Exception){status="Не удалось сформировать ответ. Проверь модель и ключ."}
- finally{busy=false}
+ finally{workBusy=false}
  }
  }
  OutlinedTextField(answer,{answer=it},label={Text("Ответ — можно исправить")},modifier=Modifier.fillMaxWidth(),minLines=4)
@@ -1405,7 +1408,7 @@ class MainActivity:ComponentActivity(){
     LinkTile("Проверка моделей","Установленные модели и пробная генерация"){nav("Модели")};LinkTile("Замер скорости","Холодный и повторный запрос"){nav("Производительность")}}
    "Сеть"->{Tile("Текущее подключение",NetworkRecovery.description(applicationContext));Tile("Восстановление","Bot API ждёт появления сети Android, повторно проверяет подключение после смены Wi-Fi / мобильной сети / VPN. Маршрут задаёт Android.");Action("Проверить сеть и DNS",!busy){work{RootCenter.report(applicationContext,s)}};Action("Проверить доступность Telegram HTTPS",!busy){work{RootCenter.probeTelegram(s)}};Text("Используется текущая сеть Android, включая настроенный VPN. Тест не передаёт токен или сообщения.");Tile("Telegram",ServiceRecovery.lastFailure(s).ifBlank{AssistantService.botStatus});LinkTile("Подключение","Проверка токена и Web"){nav("Подключение Telegram")}}
    "Фон"->{Tile("Контроль службы",RootWatchdog.describe());Flag("Watchdog","Уведомляет о долгих операциях и ставит выгрузку модели в очередь. Не убивает процесс и не повторяет отправку. GGUF проверяет срок между шагами генерации.",s,"root_watchdog",false);Tile("Восстановление",if(s.flag("bot_recovery"))"Включено" else "Выключено");Tile("Автозапуск",if(s.flag("root_boot"))"Разрешён" else "Выключен");Tile("Удержание CPU",if(s.flag("root_wake"))"Включено" else "Выключено");LinkTile("Настройки Root","Автозапуск, приоритет, удержание CPU"){nav("Root PRO")};LinkTile("Расписание","Ночной режим и пауза"){nav("Режим активности")}}
-   else->{Flag("Ежедневное обслуживание","При запуске приложения или работающей службе: проверка свободного места, удаление только старых диагностических файлов.",s,"root_maintenance",false);Tile("Последнее обслуживание",s.get("root_maintenance_result").ifBlank{"Ещё не выполнялось"});Action("Выполнить обслуживание",!busy){work{RootMaintenance.run(applicationContext,s,true)}};Text("Проверка контрольной суммы модели");ReplyModel.installed(applicationContext).forEach{file->Action("SHA-256: "+file.name,!busy&&!running&&downloadJob==null){work{RootCenter.hashModel(applicationContext,s,file.name)}}};Action("Удалить старые временные загрузки",!busy&&!running&&downloadJob==null){work{RootCenter.clean(applicationContext,s)}};Text("Удаляются только незавершённые временные файлы старше суток. Лицензия, настройки, модели и база не удаляются.")}
+   else->{Flag("Ежедневное обслуживание","При запуске приложения или работающей службе: проверка свободного места, удаление только старых диагностических файлов.",s,"root_maintenance",false);Tile("Последнее обслуживание",s.get("root_maintenance_result").ifBlank{"Ещё не выполнялось"});Action("Выполнить обслуживание",!busy){work{RootMaintenance.run(applicationContext,s,true)}};Text("Проверка контрольной суммы модели");ReplyModel.installed(applicationContext).forEach{file->Action("SHA-256: "+file.name,!busy&&!running&&!downloadActive){work{RootCenter.hashModel(applicationContext,s,file.name)}}};Action("Удалить старые временные загрузки",!busy&&!running&&!downloadActive){work{RootCenter.clean(applicationContext,s)}};Text("Удаляются только незавершённые временные файлы старше суток. Лицензия, настройки, модели и база не удаляются.")}
   }
  }
  }
@@ -1582,25 +1585,8 @@ class MainActivity:ComponentActivity(){
  }
  fun download(source:String,hash:String,label:String,useToken:Boolean=false){
   if(busy||source.isBlank())return
-  busy=true;status="";transfer="Подключение…";transferFraction=null;downloadingModel=label
-  val task=scope.launch(start=CoroutineStart.LAZY){
-   val job=coroutineContext[Job]
-   try{
-    val file=withContext(Dispatchers.IO){
-     var last=0L
-     ModelFiles.download(this@MainActivity,source,hash,if(useToken)s.secret("hf") else ""){n,total->
-      if(n-last>=1024*1024||n==total){last=n;scope.launch{
-       if(downloadJob==job){transfer=if(total>0)(n*100/total).toString()+"% · "+(n/1048576)+" / "+(total/1048576)+" МБ" else (n/1048576).toString()+" МБ";transferFraction=if(total>0)(n.toDouble()/total).toFloat().coerceIn(0f,1f) else null}
-      }}
-     }
-    }
-    if(file.extension.equals("gguf",true)&&!GgufEngine.available){revision++;status="Файл сохранён. Для запуска нужна полная сборка."}
-    else{activateLocal(file);status="Скачана и выбрана: "+file.name}
-   }catch(e:CancellationException){status="Загрузка отменена";throw e}
-   catch(e:Exception){status="Ошибка загрузки: "+(if(e is IllegalStateException||e is IllegalArgumentException)e.message?.take(200).orEmpty() else Api.errorMessage(e))}
-   finally{busy=false;transfer="";transferFraction=null;downloadingModel="";downloadJob=null}
-  }
-  downloadJob=task;task.start()
+  status=""
+  runCatching{ModelDownloadService.start(this@MainActivity,source,hash,label,useToken)}.onFailure{status="Не удалось запустить загрузку: "+(it.message?:"ошибка Android")}
  }
 
  Surface(color=panel,shape=RoundedCornerShape(18.dp),border=BorderStroke(1.dp,cyan.copy(alpha=.30f)),modifier=Modifier.fillMaxWidth()){
@@ -1637,7 +1623,7 @@ class MainActivity:ComponentActivity(){
    val file=installed.firstOrNull{it.name==entry.file}
    val compatible=!entry.file.endsWith(".gguf")||GgufEngine.available
    val active=file!=null&&ModelPolicy.provider(s)=="Локальная модель"&&s.get("model_Локальная модель")==file.name
-   val loading=downloadJob!=null&&downloadingModel==entry.title
+   val loading=downloadActive&&downloadingModel==entry.title
    Surface(color=panel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(active)AmenGreen.copy(alpha=.6f) else AmenBorder),modifier=Modifier.fillMaxWidth()){
     Column(Modifier.background(Brush.horizontalGradient(listOf(violet.copy(alpha=.07f),Color.Transparent))).padding(11.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
      Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
@@ -1706,12 +1692,12 @@ class MainActivity:ComponentActivity(){
  Action("Получить список моделей",!busy){
  val selected=p
  scope.launch{
- busy=true;status="";items=emptyList();listChecked=false
+ workBusy=true;status="";items=emptyList();listChecked=false
  try{items=withContext(Dispatchers.IO){Api.models(selected,s)};listChecked=true;status="Ключ принят. Доступно моделей: "+items.size}
  catch(e:CancellationException){throw e}
  catch(e:IllegalArgumentException){status="Ошибка "+selected+": "+(if(e.message=="Сначала сохрани API-ключ"||e.message=="API-ключ содержит пробелы или переносы")e.message else "Проверь настройки API")}
  catch(e:Exception){status="Ошибка "+selected+": "+Api.errorMessage(e)}
- finally{busy=false}
+ finally{workBusy=false}
  }
  }
  if(p=="DeepSeek"&&!listChecked){
@@ -1738,9 +1724,9 @@ class MainActivity:ComponentActivity(){
  Spacer(Modifier.height(12.dp))
  }
  }
- if(downloadJob!=null)Surface(color=panel,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp)){
+ if(downloadActive)Surface(color=panel,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp)){
  Column(Modifier.padding(horizontal=12.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
- Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(downloadingModel,fontSize=13.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(transfer,fontSize=12.sp,color=AmenMuted)};TextButton(onClick={downloadJob?.cancel()}){Text("Отмена")}}
+ Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(downloadingModel,fontSize=13.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(transfer,fontSize=12.sp,color=AmenMuted)};TextButton(onClick={ModelDownloadService.cancel(this@MainActivity)}){Text("Отмена")}}
  val fraction=transferFraction
  if(fraction==null)LinearProgressIndicator(Modifier.fillMaxWidth(),color=cyan) else LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth(),color=cyan)
  }}
