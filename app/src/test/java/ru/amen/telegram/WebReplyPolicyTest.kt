@@ -2,6 +2,13 @@ package ru.amen.telegram
 import org.junit.Test
 import org.junit.Assert.*
 class WebReplyPolicyTest {
+ @Test fun webConnectionStateDoesNotClaimLiveSession(){
+  assertEquals("Ошибка подключения",WebReplyPolicy.connectionState("error",10L))
+  assertEquals("Ранее проверен · окно закрыто",WebReplyPolicy.connectionState("closed",10L))
+  assertEquals("Вход или выбор чата",WebReplyPolicy.connectionState("open",0L))
+  assertEquals("Чат проверен",WebReplyPolicy.connectionState("verified",10L))
+ }
+
  private val t=WebReplyPolicy.Target("-123","5","#-123_5")
  @Test fun onlyNewMessagesInBoundTopic(){
   assertTrue(WebReplyPolicy.eligible(t,t,12,11,101000,100000,102000))

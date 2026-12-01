@@ -43,6 +43,8 @@ class TelegramWebActivity:Activity(){
  private var rendererGone=false
  private var pageEpoch=0L
  private lateinit var settingsButton:Button
+ private lateinit var chatActions:LinearLayout
+ private lateinit var replyActions:LinearLayout
  private var settingsDialog:AlertDialog?=null
  private var capturePrompted=false
  private var visibleTitle=""
@@ -76,7 +78,9 @@ class TelegramWebActivity:Activity(){
  override fun onCreate(savedInstanceState:Bundle?){
   super.onCreate(savedInstanceState)
   window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-  s=Store(this);bookmarks=WebBookmarks(s);adapter=assets.open("amen_web_adapter.js").bufferedReader().use{it.readText().trim()}
+  s=Store(this)
+  if(ConnectionProfile.WEB !in ConnectionProfiles.selected(s)||AssistantService.running){finish();return}
+  s.put("web_last_check","loading");bookmarks=WebBookmarks(s);adapter=assets.open("amen_web_adapter.js").bufferedReader().use{it.readText().trim()}
   WindowCompat.setDecorFitsSystemWindows(window,false)
   val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(Color.rgb(8,13,28))}
   ViewCompat.setOnApplyWindowInsetsListener(box){v,insets->val edges=insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime());v.setPadding(edges.left,edges.top,edges.right,edges.bottom);insets}
@@ -112,11 +116,11 @@ class TelegramWebActivity:Activity(){
      pageEpoch++;pageLoading=true;pageFailed=false;visibleTarget=null
      inspectJob?.cancel();inspectJob=null
      if(job!=null)halt("Страница изменилась · запусти снова")
-     s.put("web_last_check","unconfirmed");connectionLabel.text="Загрузка Telegram Web…";updateControls()
+     s.put("web_last_check","loading");connectionLabel.text="Загрузка Telegram Web…";updateControls()
     }
     override fun onPageFinished(view:WebView,url:String?){
      pageLoading=false;CookieManager.getInstance().flush()
-     if(!pageFailed)connectionLabel.text="Страница открыта · войди и выбери чат"
+     if(!pageFailed){s.put("web_last_check","open");s.put("web_last_error","");connectionLabel.text="Страница открыта · войди и выбери чат"}
      updateControls()
     }
     override fun onReceivedError(view:WebView,request:WebResourceRequest,error:WebResourceError){
@@ -147,7 +151,8 @@ class TelegramWebActivity:Activity(){
   details.addView(guide);details.addView(modelLabel);details.addView(modelButton);details.addView(ai);listOf(chatSettings,savedButton,rotate,capture,retry).forEach{button->details.addView(button,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(6)})}
   settingsButton.setOnClickListener{showSettings()}
   box.addView(row(back,settingsButton));box.addView(connectionLabel);box.addView(label)
-  box.addView(row(pin,favorites));box.addView(row(inspect,arm,stop))
+  chatActions=row(pin,favorites);replyActions=row(inspect,arm,stop)
+  box.addView(chatActions);box.addView(replyActions)
   box.addView(web,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
   setContentView(box)
   arm.setOnClickListener{start()}
@@ -181,7 +186,7 @@ class TelegramWebActivity:Activity(){
  private fun failPage(message:String){
   pageEpoch++;pageLoading=false;pageFailed=true;visibleTarget=null
   inspectJob?.cancel();inspectJob=null
-  s.put("web_last_check","unconfirmed");s.put("web_last_error",message)
+  s.put("web_last_check","error");s.put("web_last_error",message)
   halt(message);connectionLabel.text="Telegram Web · ошибка загрузки"
   updateControls()
  }
@@ -192,16 +197,18 @@ class TelegramWebActivity:Activity(){
    .setNegativeButton("Отмена",null).setPositiveButton("Перезагрузить"){_,_->
     if(active&&!rendererGone&&job==null){
      halt("Повторная загрузка");selectedChats.clear();chatModels.clear();pendingBookmark=null;visibleTarget=null;ai.isChecked=false
-     pageLoading=true;pageFailed=false;s.put("web_last_check","unconfirmed")
+     pageLoading=true;pageFailed=false;s.put("web_last_check","loading")
      updateControls();web.loadUrl("https://web.telegram.org/k/")
     }
    }.show()
  }
  private fun updateControls(){
-  val idle=active&&!rendererGone&&!pageLoading&&!pageFailed&&job==null&&inspectJob?.isActive!=true
+  val available=active&&!rendererGone&&job==null&&inspectJob?.isActive!=true
+  val idle=available&&!pageLoading&&!pageFailed
   val chosen=visibleTarget?.let{selectedChats[it]==visibleTitle}==true
-  arm.isEnabled=idle&&chosen;inspect.isEnabled=idle&&chosen;pin.isEnabled=idle&&visibleTarget!=null;favorites.isEnabled=idle;rotate.isEnabled=idle;chatSettings.isEnabled=idle;savedButton.isEnabled=idle;settingsButton.isEnabled=idle
+  arm.isEnabled=idle&&chosen;inspect.isEnabled=idle&&chosen;pin.isEnabled=idle&&visibleTarget!=null;favorites.isEnabled=idle;rotate.isEnabled=idle;chatSettings.isEnabled=idle;savedButton.isEnabled=idle;settingsButton.isEnabled=available
   stop.isEnabled=job!=null
+  if(::chatActions.isInitialized){chatActions.visibility=if(visibleTarget!=null||job!=null||selectedChats.isNotEmpty())View.VISIBLE else View.GONE;replyActions.visibility=if(visibleTarget!=null||job!=null)View.VISIBLE else View.GONE}
   pin.text=if(chosen)"Чат выбран ✓" else "Выбрать чат"
   retry.isEnabled=active&&!rendererGone&&job==null&&inspectJob?.isActive!=true
   val savedCount=runCatching{bookmarks.all().size}.getOrDefault(selectedChats.size)
@@ -358,7 +365,7 @@ class TelegramWebActivity:Activity(){
      refreshModel();updateControls()
      connectionLabel.text=if(d!=null)"Открыт: "+d.title+(if(d.target.topic.isNotBlank())" · тема "+d.target.topic else "") else "Telegram Web · выбери чат в списке"
      if(d!=null){s.put("web_verified_at",System.currentTimeMillis().toString());s.put("web_last_check","verified");s.put("web_last_error","")}
-     else s.put("web_last_check","unconfirmed")
+     else s.put("web_last_check","open")
     }
     delay(3000)
    }
@@ -424,7 +431,7 @@ class TelegramWebActivity:Activity(){
   val state=call("prepare")
   if(state!="prepared")return state
   delay(300);currentCoroutineContext().ensureActive()
-  if(!active||rendererGone||pageLoading||pageFailed||!test&&(!ActivityGate.allowed(s)||AssistantService.running||job?.isActive!=true))return "draft-only"
+  if(ConnectionProfile.WEB !in ConnectionProfiles.selected(s)||!active||rendererGone||pageLoading||pageFailed||!test&&(!ActivityGate.allowed(s)||AssistantService.running||job?.isActive!=true))return "draft-only"
   return call("commit")
  }
  private fun inspectChat(){
@@ -439,9 +446,9 @@ class TelegramWebActivity:Activity(){
    }finally{if(active){inspectJob=null;updateControls()}}
   }
  }
- override fun onResume(){super.onResume();active=true;if(::web.isInitialized&&!rendererGone){applyCapturePreference();web.onResume();refreshModel();updateControls();monitorConnection();web.post{if(active&&!isFinishing)askCaptureOnce()}}}
- override fun onPause(){active=false;statusJob?.cancel();statusJob=null;inspectJob?.cancel();inspectJob=null;window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);ai.isChecked=false;halt("Автоответчик остановлен: окно не активно");if(!rendererGone){web.onPause();CookieManager.getInstance().flush()};super.onPause()}
- override fun onDestroy(){halt("");scope.cancel();if(!rendererGone){(web.parent as? ViewGroup)?.removeView(web);web.destroy()};super.onDestroy()}
+ override fun onResume(){super.onResume();if(!::web.isInitialized)return;active=true;if(::web.isInitialized&&!rendererGone){applyCapturePreference();web.onResume();refreshModel();updateControls();monitorConnection();web.post{if(active&&!isFinishing)askCaptureOnce()}}}
+ override fun onPause(){if(!::web.isInitialized){super.onPause();return};active=false;s.put("web_last_check",if(pageFailed)"error" else "closed");statusJob?.cancel();statusJob=null;inspectJob?.cancel();inspectJob=null;window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);ai.isChecked=false;halt("Автоответчик остановлен: окно не активно");if(!rendererGone){web.onPause();CookieManager.getInstance().flush()};super.onPause()}
+ override fun onDestroy(){halt("");scope.cancel();if(::web.isInitialized&&!rendererGone){(web.parent as? ViewGroup)?.removeView(web);web.destroy()};super.onDestroy()}
  private fun halt(message:String){
   generation++;job?.cancel();job=null
   if(::label.isInitialized&&message.isNotEmpty())label.text=message
@@ -489,7 +496,7 @@ class TelegramWebActivity:Activity(){
  }
  private fun start(rotation:List<Destination> = emptyList()){
   if(job!=null||inspectJob?.isActive==true||!active||pageLoading||pageFailed||rendererGone)return
-  if(AssistantService.running){label.text="Останови другую службу Amen перед запуском Web";return}
+  if(AssistantService.running||ConnectionProfile.WEB !in ConnectionProfiles.selected(s)){label.text="Включи профиль Web и останови другую службу Amen";return}
   val epoch=++generation;val useAi=ai.isChecked
   arm.isEnabled=false;stop.isEnabled=true;ai.isEnabled=false;modelButton.isEnabled=false;inspect.isEnabled=false;pin.isEnabled=false;favorites.isEnabled=false;rotate.isEnabled=false;chatSettings.isEnabled=false;savedButton.isEnabled=false;retry.isEnabled=false
   settingsButton.isEnabled=false
@@ -514,7 +521,7 @@ class TelegramWebActivity:Activity(){
     label.text="Работает: "+first.title+" · "+if(useAi)"ожидаю /amen_ai_agree_local вопрос" else "только /amen_ai (ИИ выключен)"
     while(isActive&&active&&epoch==generation){
      delay(2200)
-     if(AssistantService.running)error("Останови другую службу Amen перед Web-режимом")
+     if(AssistantService.running||ConnectionProfile.WEB !in ConnectionProfiles.selected(s))error("Web отключён или запущена другая служба Amen")
      if(rotation.isNotEmpty()&&android.os.SystemClock.elapsedRealtime()-switchedAt>=6500L){
       val index=rotation.indexOfFirst{it.target==first.target}
       check(index>=0)

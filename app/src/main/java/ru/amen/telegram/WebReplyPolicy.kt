@@ -27,6 +27,13 @@ object WebReplyPolicy {
   in 500..599->"Ошибка сервера Telegram Web (HTTP "+code+"). Повтори позже."
   else->"Не удалось открыть Telegram Web (HTTP "+code+")."
  }
+ fun connectionState(check:String,verifiedAt:Long):String=when(check){
+  "loading"->"Загрузка Web"
+  "error"->"Ошибка подключения"
+  "verified"->"Чат проверен"
+  "open"->"Вход или выбор чата"
+  else->if(verifiedAt>0L)"Ранее проверен · окно закрыто" else "Вход не подтверждён"
+ }
  fun modelFor(override:String?,default:String)=override.orEmpty().ifBlank{default}
  fun matchesBookmark(expected:Target,expectedTitle:String,current:Target,currentTitle:String)=expected.valid()&&expected==current&&expectedTitle.isNotBlank()&&expectedTitle==currentTitle
  fun rotationAllowed(targets:List<Target>)=targets.size in 2..MAX_ROTATION_CHATS&&targets.all{it.valid()}&&targets.map{it.peer to it.topic}.distinct().size==targets.size&&targets.map{it.route}.distinct().size==targets.size

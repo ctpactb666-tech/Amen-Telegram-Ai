@@ -125,11 +125,11 @@ class MainActivity:ComponentActivity(){
  val showBot=ConnectionProfile.BOT in profiles
  val showTd=ConnectionProfile.TDLIB in profiles
  val webBookmarks=remember(revision){runCatching{WebBookmarks(s).all()}.getOrDefault(emptyList())}
- val tabs=listOf("Главная","Чаты")+(if(showBot)listOf("Бот") else emptyList())+listOf("Обучение","Инструменты")
+ val tabs=listOf("Главная","Чаты","Модели","Инструменты")
  val botSections=listOf("Бот" to "Обзор","Telegram Business" to "Подключение","Владелец бота" to "Владелец","Чаты" to "Чаты","Согласия пользователей" to "Согласия","Модели" to "ИИ","Манера общения" to "Стиль","Ответы бота" to "Ответы","Режим активности" to "Расписание","Помощь" to "Помощь")
  val botPages=botSections.map{it.first}+listOf("Производительность","Ресурсы","История нагрузки","История","Статистика ИИ")
  var botHub by rememberSaveable{mutableStateOf(page in listOf("Бот","Владелец бота","Согласия пользователей","Ответы бота","Telegram Business"))}
- val activeTab=if(botHub)"Бот" else LayoutPolicy.tab(page)
+ val activeTab=if(botHub)"Инструменты" else if(page=="Модели")"Модели" else LayoutPolicy.tab(page).takeIf{it in tabs}?:"Инструменты"
  val nav: (String)->Unit={requested->
   val required=when(requested){
    "Telegram Web без API"->ConnectionProfile.WEB
@@ -167,6 +167,7 @@ class MainActivity:ComponentActivity(){
  val buildVersion=remember{runCatching{packageManager.getPackageInfo(packageName,0).versionName}.getOrNull()?:"—"}
  Surface(color=bg,modifier=Modifier.fillMaxSize()){
  BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().onGloballyPositioned{origin=it.positionInWindow()}){
+ AmenAtmosphere(Modifier.matchParentSize())
  val vertical=fold?.takeIf{it.orientation==FoldingFeature.Orientation.VERTICAL}
  val horizontal=fold?.takeIf{it.orientation==FoldingFeature.Orientation.HORIZONTAL}
  val left=vertical?.let{with(density){(it.bounds.left-origin.x).toDp().value.toInt()}}
@@ -188,7 +189,7 @@ class MainActivity:ComponentActivity(){
     HorizontalDivider(Modifier.padding(vertical=8.dp))
     tabs.forEachIndexed{i,t->SideNav(t,listOf("⌂","▤","⚙","✧","▦")[i],activeTab==t){tabNav(t)}}
     HorizontalDivider(Modifier.padding(vertical=8.dp))
-    listOf("Поручения","Модели","Ресурсы","Настройки").forEach{t->SideNav(t,"›",page==t){nav(t)}}
+    listOf("Поручения","Обучение","Ресурсы","Настройки").forEach{t->SideNav(t,"›",page==t){nav(t)}}
    }
   }
   if(plan.gapDp>0)Spacer(Modifier.width(plan.gapDp.dp))
@@ -196,7 +197,7 @@ class MainActivity:ComponentActivity(){
  Column(Modifier.weight(1f).fillMaxHeight()){
  if(page!="Добро пожаловать")Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
  if((page !in tabs||botHub&&page!="Бот") && page!="Добро пожаловать")IconButton(onClick={nav(backDestination())}){Icon(Icons.Outlined.ArrowBack,contentDescription="Назад",tint=cyan)}
- if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(34.dp));Column{Text("Amen AI",fontSize=17.sp,lineHeight=21.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)}}}else Text(if(botHub&&page!="Бот")"Бот · "+(botSections.firstOrNull{it.first==page}?.second?:page) else if(page=="Telegram Business")"Подключение бота" else if(page=="Отправитель")"От чьего имени отвечать" else page,fontSize=if(screenWidth<360.dp)17.sp else 19.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
+ if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(34.dp));Column{Text("Amen AI",fontSize=17.sp,lineHeight=21.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)}}}else Text(if(botHub&&page!="Бот")"Бот · "+(botSections.firstOrNull{it.first==page}?.second?:page) else if(page=="Telegram Business")"Подключение бота" else if(page=="Отправитель")"Панель подключения" else if(page=="Инструменты")"Поддержка и система" else page,fontSize=if(screenWidth<360.dp)17.sp else 19.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
  if(page=="Главная"&&!width)AmenStatus(running&&!AssistantService.botDiscoveryOnly,activeText="Служба",inactiveText=if(running)"Поиск" else "Стоп")
  if(!width)IconButton(onClick={nav("Настройки")}){Icon(Icons.Outlined.Settings,contentDescription="Настройки",tint=cyan)}
  }
@@ -219,21 +220,19 @@ class MainActivity:ComponentActivity(){
  "Подключение Telegram"->ScreenContent {
  Box(Modifier.fillMaxWidth().padding(vertical=10.dp),contentAlignment=Alignment.Center){TelegramMark(Modifier.size(72.dp))}
  AmenSection("Мои подключения","Выбери один или несколько способов")
- Tile("Независимые настройки","Выбранные способы определяют меню. Токены, модели и сессии не удаляются при скрытии. Одновременно работает только один транспорт автоответов.")
- ConnectionProfile.entries.forEach{profile->
+ Text("Настройки отображаются только для выбранных подключений.",color=AmenMuted,fontSize=12.sp)
+ listOf(ConnectionProfile.WEB,ConnectionProfile.TDLIB,ConnectionProfile.BOT).forEach{profile->
   val description=when(profile){
-   ConnectionProfile.WEB->"От моего имени · QR или номер · без API ID"
+   ConnectionProfile.WEB->"Официальный вход по QR-коду или номеру · без API ID / Hash"
    ConnectionProfile.BOT->"BotFather · обычный бот и Telegram Business"
-   ConnectionProfile.TDLIB->"От моего имени · API ID и API Hash"
+   ConnectionProfile.TDLIB->"Личный аккаунт · API ID и API Hash через TDLib"
   }
-  ChatToggle(profile.label,description,profile in profiles,enabled=!running){ConnectionProfiles.set(s,profile,it);revision++}
-  if(profile in profiles)when(profile){
-   ConnectionProfile.WEB->LinkTile("Настроить Telegram Web","Сессия, модель, группы и топики"){nav("Telegram Web без API")}
-   ConnectionProfile.BOT->LinkTile("Настроить бота","Токен, Business, модель и разрешения"){nav("Telegram Business")}
-   ConnectionProfile.TDLIB->LinkTile("Настроить API ID / Hash","Авторизация через TDLib"){nav("Личный аккаунт")}
-  }
+  AmenConnectionCard(profile.label,description,profile in profiles,!running,onToggle={ConnectionProfiles.set(s,profile,it);revision++},onConfigure={
+   nav(when(profile){ConnectionProfile.WEB->"Telegram Web без API";ConnectionProfile.BOT->"Telegram Business";ConnectionProfile.TDLIB->"Личный аккаунт"})
+  })
  }
  if(running)Action("Остановить текущую службу"){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
+ Tile("Хранение данных","Токены и API Hash сохраняются через Android Keystore. Сессия Web хранится в данных WebView на устройстве. Отключение профиля не удаляет сохранённые настройки.")
  if(profiles.isEmpty())Tile("Нет выбранных подключений","Включи хотя бы один способ.")
  Action("Продолжить настройку",profiles.isNotEmpty()){nav("Главная")}
  }
@@ -243,6 +242,8 @@ class MainActivity:ComponentActivity(){
  val webReady=ReplyModel.ready(this@MainActivity,webModel)
  val verified=s.get("web_verified_at").toLongOrNull()?:0L
  val confirmed=verified>0L&&s.get("web_last_check")=="verified"
+ val webState=WebReplyPolicy.connectionState(s.get("web_last_check"),verified)
+ AmenStatus(false,inactiveText=webState)
  val steps=SetupGuide.web(webReady,confirmed,!running)
  Tile("Отправитель","Твой личный аккаунт. Обычного бота добавлять в группу не нужно.")
  Tile("Последняя проверка",if(confirmed)"Чат был доступен: "+DateFormat.getDateTimeInstance().format(Date(verified)) else "Чат пока не подтверждён. Вход проверяется в Web.")
@@ -263,7 +264,7 @@ class MainActivity:ComponentActivity(){
  ChatToggle("Скриншоты в Web","Одна настройка для всех входов в Web. Может показать личные сообщения и коды входа. Защита других экранов не изменяется.",s.flag("web_capture_allowed")){s.setFlag("web_capture_configured",true);s.setFlag("web_capture_allowed",it);revision++}
  Tile("Проверка отправки","В выбранном чате нажми «Проверить отправку» и подтверди тестовое сообщение. Модель для этого не нужна.")
  Tile("3. Запусти ответы","При необходимом разрешении включи локальный ИИ и запусти ответы. /amen_ai — справка; /amen_ai_agree_local вопрос — разовый запрос.")
- Tile("Несколько чатов · экспериментально","Добавь 2–3 чата в выбранные, затем Настройки → Несколько чатов. Amen поочерёдно открывает их при активном окне. Первый просмотр устанавливает границу новых сообщений. Возможны пропуски; история не выгружается. Для фоновой работы нужен TDLib.")
+ Tile("Несколько чатов · в открытом окне","Добавь 2–3 чата в выбранные, затем Настройки → Несколько чатов. Amen поочерёдно открывает их при активном окне. Первый просмотр устанавливает границу новых сообщений. Возможны пропуски; история не выгружается. Для фоновой работы нужен TDLib.")
  LinkTile("Помощь по подключению","Инструкция для Web и бота"){nav("Помощь")}
  if(showTd)LinkTile("TDLib с API","Полный каталог и фоновая служба"){nav("Личный аккаунт")}
  }
@@ -376,7 +377,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Войти по номеру телефона","Код и пароль двухэтапной проверки"){loginPreference="phone";nav("Вход по телефону")}
  LinkTile("Войти через QR-код","Подтверждение с другого устройства"){loginPreference="qr";nav("Вход через QR-код")}
  LinkTile("Telegram API","API ID и API Hash — настройка один раз"){nav("Telegram API")}
- if(showWeb)LinkTile("Личный аккаунт без API","Официальный Telegram Web · экспериментальный автоответчик"){nav("Telegram Web без API")}
+ if(showWeb)LinkTile("Личный аккаунт без API","Официальный Telegram Web · автоответчик в открытом окне"){nav("Telegram Web без API")}
  }
  "Telegram API"->ScreenContent {
  val account by PersonalAccount.state.collectAsState()
@@ -393,7 +394,7 @@ class MainActivity:ComponentActivity(){
  Action("Сохранить и продолжить",editable&&apiId.toIntOrNull()?.let{it>0}==true&&(hash.matches(Regex("[a-fA-F0-9]{32}"))||(hash.isBlank()&&savedHash&&apiId==s.get("td_api_id")))){
   try{if(hash.isNotBlank())s.saveSecret("td_api_hash",hash);s.put("td_api_id",apiId);hash="";revision++;nav(loginPage);status="API-данные сохранены"}catch(e:Exception){status="Ошибка сохранения"}
  }
- Text("API ID и API Hash обязательны для TDLib даже при QR-входе. Если Telegram не выдаёт API-данные, доступен отдельный экспериментальный режим Telegram Web без API.",fontSize=12.sp,lineHeight=17.sp,color=AmenMuted)
+ Text("API ID и API Hash обязательны для TDLib даже при QR-входе. Если Telegram не выдаёт API-данные, доступен отдельный режим Telegram Web без API.",fontSize=12.sp,lineHeight=17.sp,color=AmenMuted)
  }
  "Вход по телефону","Вход через QR-код"->ScreenContent {
  val account by PersonalAccount.state.collectAsState()
@@ -455,7 +456,7 @@ class MainActivity:ComponentActivity(){
  val allowedGroups=if(SenderPolicy.mode(s)==SenderMode.PERSONAL)personalLists.chats.count{it.kind=="group"&&PersonalPermissions.enabled(s,personalLists.owner,"group",it.id)} else remember(revision){runCatching{val token=s.secret("bot");if(token.isBlank())0 else ChatDirectory(s,token).let{d->d.all().count{it.group&&it.topic==0L&&d.enabled(it)}}}.getOrDefault(0)}
  val knowledgeCount=remember(revision){KnowledgeFolders.count(s)+runCatching{LearningStore(s).examples().count{it.enabled}}.getOrDefault(0)}
  AmenHero(running&&!AssistantService.botDiscoveryOnly)
- AmenMetrics(s.repliesToday(),if(webSelected&&showWeb)webBookmarks.map{it.target.peer}.distinct().size else allowedGroups,knowledgeCount)
+ AmenMetrics(s.repliesToday(),if(webSelected&&showWeb)webBookmarks.size else allowedGroups,knowledgeCount,if(webSelected)"сохранено\nчатов и тем" else "разрешено\nгрупп")
  AmenPower(running,autoReply=s.flag("auto_send")&&ActivityGate.allowed(s)&&!AssistantService.botDiscoveryOnly,animate=motion,onClick={
  if(running){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
  else if(profiles.isEmpty()){nav("Подключение Telegram")}
@@ -472,7 +473,7 @@ class MainActivity:ComponentActivity(){
  if(showTd)LinkTile("API ID / Hash","Личный аккаунт TDLib"){nav("Личный аккаунт")}
  LinkTile("Мои подключения",profiles.joinToString(" · "){it.label}.ifBlank{"Выбери нужные способы"}){nav("Подключение Telegram")}
  if(profiles.isNotEmpty())LinkTile("От чьего имени отвечать",activeProfile?.label?:"Выбери активный режим"){nav("Отправитель")}
- if(showWeb)Tile("Telegram Web · сохранённые чаты",webBookmarks.size.toString()+" · не означает активную работу. Автоответы только в открытом Web-окне.")
+
  if(running&&AssistantService.botDiscoveryOnly)Tile("Поиск обычного бота","Это не Web. Автоответы отключены.")
 
  TextButton(onClick={showMore=!showMore},modifier=Modifier.fillMaxWidth()){Text(if(showMore)"Скрыть дополнительные инструменты" else "Все инструменты",fontSize=12.sp);Icon(if(showMore)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
@@ -670,7 +671,7 @@ class MainActivity:ComponentActivity(){
   Field("Шаблон ответа",s,"template",minLines=3)
   Flag("Автоматическая отправка","Только в разрешённых чатах и по настроенным правилам",s,"auto_send")
  }
- if(showWeb)Tile("Telegram Web","Экспериментальный режим: явный запрос собеседника и открытое окно Web.")
+ if(showWeb)Tile("Telegram Web","Ответы на явный запрос собеседника в открытом окне Web.")
  LinkTile("Правила ответов","Условия и разрешения"){nav("Правила ответов")}
  LinkTile("Манера общения",TonePolicy.selected(s).label){nav("Манера общения")}
  }
@@ -1051,22 +1052,24 @@ class MainActivity:ComponentActivity(){
  if(clear)AlertDialog(onDismissRequest={clear=false},title={Text("Очистить журнал?")},text={Text("Знания, примеры и статистика ответов останутся.")},confirmButton={TextButton(onClick={s.put("history","[]");clear=false;revision++}){Text("Очистить")}},dismissButton={TextButton(onClick={clear=false}){Text("Отмена")}})
  }
  "Инструменты"->ScreenContent {
- AmenSection("Инструменты","Дополнительные возможности помощника")
+ AmenSection("Поддержка и система","Подключения, диагностика и инструменты")
  Text("Подключение и поддержка",fontWeight=FontWeight.Bold)
- LinkTile("Подключение Telegram","Личный аккаунт или бот"){nav("Подключение Telegram")}
+ LinkTile("Подключение Telegram","Web, API или Bot"){nav("Подключение Telegram")}
+ if(showWeb)LinkTile("Статус Telegram Web",WebReplyPolicy.connectionState(s.get("web_last_check"),s.get("web_verified_at").toLongOrNull()?:0L)){nav("Telegram Web без API")}
  LinkTile("Помощь","Пошаговые инструкции"){nav("Помощь")}
  LinkTile("Диагностика","Проверить готовность помощника"){nav("Диагностика")}
  Text("ИИ и задачи",fontWeight=FontWeight.Bold)
+ LinkTile("Обучение ИИ","Самообучение, примеры и стиль"){nav("Обучение")}
  LinkTile("Поручения","Задания, сроки и черновики"){nav("Поручения")}
  if(showBot)LinkTile("Бот","Управление ассистентом, меню и согласия"){nav("Бот")}
  LinkTile("Модели ИИ","Подключение и загрузка"){nav("Модели")}
  LinkTile("Черновики ответов","Редактор ИИ"){nav("Черновики")}
  Text("Мониторинг",fontWeight=FontWeight.Bold)
- LinkTile("Ресурсы устройства","Нагрузка и батарея"){nav("Ресурсы")}
+ LinkTile("CPU/RAM монитор","Нагрузка и батарея"){nav("Ресурсы")}
  LinkTile("Статистика ИИ","Запросы и расходы"){nav("Статистика ИИ")}
  LinkTile("Быстрые ответы","Шаблон и разрешения"){nav("Быстрые ответы")}
  LinkTile("Правила ответов","Настройка автоматизации"){nav("Правила ответов")}
- LinkTile("История","Журнал событий"){nav("История")}
+ LinkTile("Журнал работы","История событий"){nav("История")}
  LinkTile("База знаний","Локальная память"){nav("База знаний")}
  }
  "Помощь"->ScreenContent {
@@ -1480,8 +1483,8 @@ class MainActivity:ComponentActivity(){
  LinkTile("Модели ИИ","OpenAI, Groq, Grok, DeepSeek, Gemini"){nav("Модели")}
  LinkTile("Ресурсы устройства","Мониторинг нагрузки"){nav("Ресурсы")}
  LinkTile("Статистика ИИ","Токены и тарифы"){nav("Статистика ИИ")}
- LinkTile("Бот","Настройки ассистента и согласия"){nav("Бот")}
- LinkTile("Владелец бота","Привязка моего Telegram ID"){nav("Владелец бота")}
+ if(showBot)LinkTile("Бот","Настройки ассистента и согласия"){nav("Бот")}
+ if(showBot)LinkTile("Владелец бота","Привязка моего Telegram ID"){nav("Владелец бота")}
  LinkTile("Подключение Telegram","Авторизация и бот"){nav("Подключение Telegram")}
  LinkTile("Правила ответов","Управление автоматизацией"){nav("Правила ответов")}
  LinkTile("Режим активности","Расписание и временная пауза"){nav("Режим активности")}
@@ -1490,9 +1493,9 @@ class MainActivity:ComponentActivity(){
  LinkTile("Фоновый режим","Системные настройки Android"){
  startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))
  }
- Flag("Восстановление службы бота","По желанию: Android может восстановить ранее запущенную службу Bot API после выгрузки. Не относится к Web, TDLib или поиску чатов.",s,"bot_recovery",false,enabled=!running)
+ if(showBot)Flag("Восстановление службы бота","По желанию: Android может восстановить ранее запущенную службу Bot API после выгрузки. Не относится к Web, TDLib или поиску чатов.",s,"bot_recovery",false,enabled=!running)
  if(running)Text("Для изменения восстановления сначала останови службу.",fontSize=12.sp,color=AmenMuted)
- Tile("Как работает восстановление","Включи настройку и запусти бота вручную. После сетевого сбоя Amen переподключается и пропускает накопившиеся старые события. После ручной остановки автоматический запуск не производится.")
+ if(showBot)Tile("Как работает восстановление","Включи настройку и запусти бота вручную. После сетевого сбоя Amen переподключается и пропускает накопившиеся старые события. После ручной остановки автоматический запуск не производится.")
  Text("Android может не восстановить службу из-за энергосбережения или принудительной остановки. Автозапуска после перезагрузки нет. Уведомление и кнопка остановки сохраняются.",fontSize=12.sp,color=AmenMuted)
  }
  "Модели"->ScreenContent {
@@ -1695,7 +1698,7 @@ class MainActivity:ComponentActivity(){
  }}
  else if(busy||status.isNotBlank())Box(Modifier.padding(horizontal=12.dp,vertical=4.dp)){AmenResult(status,busy){status=""}}
  if(page!="Добро пожаловать"&&!width)NavigationBar(containerColor=panel,modifier=Modifier.height(58.dp),windowInsets=WindowInsets(0,0,0,0)){
- tabs.forEachIndexed{i,t->NavigationBarItem(selected=activeTab==t,onClick={tabNav(t)},icon={Icon(if(t=="Бот")Icons.Outlined.SmartToy else amenIcon(t),contentDescription=null,modifier=Modifier.size(21.dp))},colors=NavigationBarItemDefaults.colors(selectedIconColor=cyan,selectedTextColor=cyan,indicatorColor=Color(0xFF273A70),unselectedIconColor=AmenMuted,unselectedTextColor=AmenMuted),label={Text(if(t=="Инструменты")"Ещё" else t,fontSize=10.sp,lineHeight=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)})}
+ tabs.forEachIndexed{i,t->NavigationBarItem(selected=activeTab==t,onClick={tabNav(t)},icon={Icon(if(t=="Бот")Icons.Outlined.SmartToy else amenIcon(t),contentDescription=null,modifier=Modifier.size(21.dp))},colors=NavigationBarItemDefaults.colors(selectedIconColor=cyan,selectedTextColor=cyan,indicatorColor=Color(0xFF273A70),unselectedIconColor=AmenMuted,unselectedTextColor=AmenMuted),label={Text(if(t=="Инструменты")"Система" else t,fontSize=10.sp,lineHeight=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)})}
  }
  }
  }
