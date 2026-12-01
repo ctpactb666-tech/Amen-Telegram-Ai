@@ -121,7 +121,7 @@ function groupAddress(c,text,rules){
  const username=(rules.username||'').trim().replace(/^@/,'').toLowerCase();
  const lower=text.toLowerCase();
  const word=(s)=>s.replace(/[^a-z0-9_]/gi,'');
- if(rules.mention&&/^[a-z0-9_]{5,32}$/i.test(username)&&new RegExp('(^|[^a-z0-9_])@'+word(username)+'(?![a-z0-9_])','i').test(text))return true;
+ if(rules.mention&&/^[a-z0-9_]{1,32}$/i.test(username)&&new RegExp('(^|[^a-z0-9_])@'+word(username)+'(?![a-z0-9_])','i').test(text))return true;
  if(rules.nameEnabled&&name&&(lower===name||lower.startsWith(name+',')||lower.startsWith(name+' ')||lower.startsWith(name+':')))return true;
  if(rules.reply&&positive(c.bubble.dataset.replyToMid)&&c.bubble.dataset.replyToPeerId===c.target.peer){
   const originals=Array.from(c.chat.querySelectorAll('.bubble[role="article"][data-mid][data-peer-id][data-timestamp]')).filter(b=>b.dataset.mid===c.bubble.dataset.replyToMid&&b.dataset.peerId===c.target.peer);
@@ -160,13 +160,13 @@ function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
  const natural=text.toLowerCase().replace(/[.!]+$/,'').trim();
  if(allowAi&&privateChat&&['согласен на локальные ответы ии','согласна на локальные ответы ии','согласен на ответы ии','согласна на ответы ии'].includes(natural))return '/amen_ai_chat';
  if(allowAi&&privateChat&&natural==='отключить ответы ии')return '/amen_revoke';
- if(allowAi&&privateChat&&natural==='да'&&exactNotice(c,'private'))return '/amen_ai_chat';
+ if(allowAi&&privateChat&&['да','нет'].includes(natural)&&exactNotice(c,'private'))return natural==='да'?'/amen_ai_chat':'/amen_revoke';
  if(allowAi&&!privateChat&&group){
   const sender=groupSender(c);
   if(sender){
    if(['согласен на локальные ответы ии','согласна на локальные ответы ии','согласен на ответы ии','согласна на ответы ии'].includes(natural))return '@join:'+sender;
    if(natural==='отключить ответы ии')return '@leave:'+sender;
-   if(natural==='да'&&exactNotice(c,'group'))return '@join:'+sender;
+   if(['да','нет'].includes(natural)&&exactNotice(c,'group'))return (natural==='да'?'@join:':'@leave:')+sender;
    if(group.enabled&&Array.isArray(group.members)&&group.members.includes(sender)&&text&&!text.startsWith('/')&&text.length<=500&&(group.verify||groupAddress(c,text,group)))return '@group:'+sender+':'+text;
   }
  }
