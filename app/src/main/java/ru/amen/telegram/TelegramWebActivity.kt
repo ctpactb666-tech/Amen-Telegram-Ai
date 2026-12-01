@@ -143,8 +143,8 @@ class TelegramWebActivity:Activity(){
   connectionLabel.textSize=14f;label.textSize=13f;modelLabel.textSize=14f
   connectionLabel.setPadding(dp(12),dp(4),dp(12),dp(3));label.setPadding(dp(12),dp(2),dp(12),dp(5))
   details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(12));setBackgroundColor(Color.rgb(12,22,26))}
-  val guide=TextView(this).apply{setTextColor(Color.WHITE);text="Личный аккаунт · выбери модель и включи ИИ для запросов участников. Без модели доступна проверка отправки.";setPadding(dp(4),dp(8),dp(4),dp(8))}
-  details.addView(guide);details.addView(modelLabel);details.addView(modelButton);details.addView(ai);details.addView(chatSettings);details.addView(savedButton);details.addView(rotate);details.addView(capture);details.addView(retry)
+  val guide=TextView(this).apply{setTextColor(Color.WHITE);text="Отправитель: личный аккаунт. Тест отправки не требует модели. Автоответы: /amen_ai — справка, /amen_ai_agree_local вопрос — ответ ИИ. Обычные сообщения не запускают ИИ.";setPadding(dp(4),dp(8),dp(4),dp(8))}
+  details.addView(guide);details.addView(modelLabel);details.addView(modelButton);details.addView(ai);listOf(chatSettings,savedButton,rotate,capture,retry).forEach{button->details.addView(button,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(6)})}
   settingsButton.setOnClickListener{showSettings()}
   box.addView(row(back,settingsButton));box.addView(connectionLabel);box.addView(label)
   box.addView(row(pin,favorites));box.addView(row(inspect,arm,stop))
@@ -163,13 +163,15 @@ class TelegramWebActivity:Activity(){
   retry.setOnClickListener{settingsDialog?.dismiss();confirmReload()}
   applyCapturePreference();refreshModel();updateControls()
   ViewCompat.requestApplyInsets(box)
-  web.loadUrl("https://web.telegram.org/k/")
+  val requested=runCatching{bookmarks.all().firstOrNull{it.target.peer==intent.getStringExtra("web_peer")&&it.target.topic==intent.getStringExtra("web_topic")}}.getOrNull()
+  pendingBookmark=requested
+  web.loadUrl("https://web.telegram.org/k/"+(requested?.target?.route?:""))
  }
  private fun showSettings(){
   if(!active||job!=null||inspectJob?.isActive==true||settingsDialog?.isShowing==true)return
   (details.parent as? ViewGroup)?.removeView(details)
   val scroll=ScrollView(this).apply{isFillViewport=false;addView(details)}
-  val dialog=AlertDialog.Builder(this).setTitle("Настройки Web").setView(scroll).setPositiveButton("Готово",null).create()
+  val dialog=AlertDialog.Builder(this,R.style.AmenWebDialog).setTitle("Настройки Web").setView(scroll).setPositiveButton("Готово",null).create()
   settingsDialog=dialog
   if(!s.flag("web_capture_allowed"))dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
   dialog.setOnDismissListener{(details.parent as? ViewGroup)?.removeView(details);settingsDialog=null;updateControls()}
@@ -202,7 +204,8 @@ class TelegramWebActivity:Activity(){
   stop.isEnabled=job!=null
   pin.text=if(chosen)"Чат выбран ✓" else "Выбрать чат"
   retry.isEnabled=active&&!rendererGone&&job==null&&inspectJob?.isActive!=true
-  favorites.text="Чаты ("+selectedChats.size+")"
+  val savedCount=runCatching{bookmarks.all().size}.getOrDefault(selectedChats.size)
+  favorites.text="Чаты ("+savedCount+")"
  }
  private fun updateFavorites(){
   updateControls()
@@ -218,7 +221,7 @@ class TelegramWebActivity:Activity(){
     if(found==null){label.text=diagnosis();return@launch}
     if(found.target !in selectedChats&&selectedChats.size>=50){label.text="Список содержит 50 закладок. Удали ненужные.";return@launch}
     selectedChats[found.target]=found.title
-    val saved=pendingBookmark;pendingBookmark=null
+    val saved=pendingBookmark?:runCatching{bookmarks.all().firstOrNull{WebReplyPolicy.matchesBookmark(it.target,it.title,found.target,found.title)}}.getOrNull();pendingBookmark=null
     if(saved!=null&&WebReplyPolicy.matchesBookmark(saved.target,saved.title,found.target,found.title)&&saved.model.isNotBlank())chatModels[found.target]=saved.model
     visibleTarget=found.target;visibleTitle=found.title;refreshModel()
     s.put("web_last_check","verified")

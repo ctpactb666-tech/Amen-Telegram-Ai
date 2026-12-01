@@ -26,5 +26,12 @@ class WebBookmarks(private val s:Store){
   rows.distinctBy{it.target}.forEach{row->a.put(JSONObject().put("peer",row.target.peer).put("topic",row.target.topic).put("route",row.target.route).put("title",row.title).put("model",row.model))}
   s.saveSecret(KEY,a.toString(),true)
  }
- fun clear(){s.saveSecret(KEY,"")}
+ fun updateModel(peer:String,topic:String?,model:String){
+  require(model.isBlank()||ReplyModel.validName(model))
+  val rows=all()
+  require(rows.any{it.target.peer==peer&&(topic==null||it.target.topic==topic)})
+  save(rows.map{if(it.target.peer==peer&&(topic==null||it.target.topic==topic))it.copy(model=model) else it})
+ }
+ fun remove(peer:String,topic:String?){save(all().filterNot{it.target.peer==peer&&(topic==null||it.target.topic==topic)})}
+ fun clear(){s.saveSecret(KEY,"",true)}
 }
