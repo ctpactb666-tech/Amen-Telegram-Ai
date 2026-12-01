@@ -49,7 +49,7 @@ class TelegramWebActivity:Activity(){
  private fun dp(value:Int)=(value*resources.displayMetrics.density+0.5f).toInt()
  private fun buttonStyle(button:Button,primary:Boolean=false){
   fun bg(color:Int)=GradientDrawable().apply{setColor(color);cornerRadius=dp(14).toFloat()}
-  button.background=StateListDrawable().apply{addState(intArrayOf(-android.R.attr.state_enabled),bg(Color.rgb(35,44,50)));addState(intArrayOf(android.R.attr.state_pressed),bg(Color.rgb(30,111,91)));addState(intArrayOf(),bg(if(primary)Color.rgb(18,111,89) else Color.rgb(31,49,53)))}
+  button.background=StateListDrawable().apply{addState(intArrayOf(-android.R.attr.state_enabled),bg(Color.rgb(35,43,67)));addState(intArrayOf(android.R.attr.state_pressed),bg(Color.rgb(76,56,170)));addState(intArrayOf(),bg(if(primary)Color.rgb(30,92,203) else Color.rgb(27,38,64)))}
   button.setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled),intArrayOf()),intArrayOf(Color.rgb(136,150,153),Color.WHITE)))
   button.isAllCaps=false;button.textSize=14f;button.minHeight=dp(48);button.minimumHeight=dp(48);button.setPadding(dp(8),dp(8),dp(8),dp(8))
  }
@@ -78,7 +78,7 @@ class TelegramWebActivity:Activity(){
   window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
   s=Store(this);bookmarks=WebBookmarks(s);adapter=assets.open("amen_web_adapter.js").bufferedReader().use{it.readText().trim()}
   WindowCompat.setDecorFitsSystemWindows(window,false)
-  val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(Color.rgb(12,22,26))}
+  val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(Color.rgb(8,13,28))}
   ViewCompat.setOnApplyWindowInsetsListener(box){v,insets->val edges=insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime());v.setPadding(edges.left,edges.top,edges.right,edges.bottom);insets}
   label=TextView(this).apply{setTextColor(Color.WHITE);setPadding(16,8,16,8);text="1. Открой чат в Telegram. 2. Выбери чат. 3. Запусти."}
   ai=CheckBox(this).apply{setTextColor(Color.WHITE);text="Локальный ИИ · подтверждаю разрешение и согласие участников на обработку их вопросов"}
@@ -142,7 +142,7 @@ class TelegramWebActivity:Activity(){
   listOf(back,settingsButton,capture,inspect,arm,stop,rotate,favorites,pin,chatSettings,savedButton,retry,modelButton).forEach{buttonStyle(it,it===arm||it===pin)}
   connectionLabel.textSize=14f;label.textSize=13f;modelLabel.textSize=14f
   connectionLabel.setPadding(dp(12),dp(4),dp(12),dp(3));label.setPadding(dp(12),dp(2),dp(12),dp(5))
-  details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(12));setBackgroundColor(Color.rgb(12,22,26))}
+  details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(12));setBackgroundColor(Color.rgb(8,13,28))}
   val guide=TextView(this).apply{setTextColor(Color.WHITE);text="Отправитель: личный аккаунт. Тест отправки не требует модели. Автоответы: /amen_ai — справка, /amen_ai_agree_local вопрос — ответ ИИ. Обычные сообщения не запускают ИИ.";setPadding(dp(4),dp(8),dp(4),dp(8))}
   details.addView(guide);details.addView(modelLabel);details.addView(modelButton);details.addView(ai);listOf(chatSettings,savedButton,rotate,capture,retry).forEach{button->details.addView(button,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(6)})}
   settingsButton.setOnClickListener{showSettings()}

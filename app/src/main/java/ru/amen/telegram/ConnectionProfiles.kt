@@ -1,5 +1,5 @@
 package ru.amen.telegram
-enum class ConnectionProfile(val label:String){WEB("Telegram Web"),BOT("Telegram Bot"),TDLIB("API ID / Hash")}
+enum class ConnectionProfile(val label:String){WEB("Telegram Web"),BOT("Telegram Bot"),TDLIB("Telegram API")}
 object ConnectionProfilePolicy {
  fun initial(web:Boolean,bot:Boolean,tdlib:Boolean):Set<ConnectionProfile>{
   val result=linkedSetOf<ConnectionProfile>()
