@@ -131,6 +131,7 @@ class WebBackgroundService:Service(){
      val control=cmd in listOf("/amen_ai_chat","/amen_ai_dialog","/amen_ai_voice","/amen_revoke")
      if(cmd.isNotBlank()&&(control||System.currentTimeMillis()-lastSend>=3000L)){
       val replyModel=model(row)
+      var rememberedQuestion:String?=null
       val answer=when(cmd){
        LocalReplyProtocol.HELP->WebReplyPolicy.NOTICE
        "/amen_ai_chat"->{consent.add(row.target);contextual.remove(row.target);dialogue.forget(row.target);"Можно писать обычным текстом без памяти. Для короткой памяти беседы: /amen_ai — условия. Отзыв: /amen_revoke."}
@@ -156,6 +157,7 @@ class WebBackgroundService:Service(){
       if(!allowed(row)||!ActivityGate.allowed(s)||replyModel!=model(row)||System.currentTimeMillis()-next.stamp>WebReplyPolicy.MAX_RESPONSE_AGE_MS)continue
       val result=send(next,LocalReplyProtocol.disclose(answer,s.get("personal_ai_name","Иван Амен AI")),row)
       if(result!="submitted")error(WebReplyPolicy.sendFailure(result))
+      if(row.target in contextual)rememberedQuestion?.let{dialogue.record(row.target,it,answer,System.currentTimeMillis())}
       lastSend=System.currentTimeMillis();s.log("Web фон: команда отправки выполнена; доставка не подтверждена")
       publish("Команда отправки выполнена · "+row.title,true)
      }
