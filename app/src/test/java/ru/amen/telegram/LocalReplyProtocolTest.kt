@@ -5,6 +5,8 @@ class LocalReplyProtocolTest{
  @Test fun disclosesAutomation(){assertEquals("🤖 Amen AI · Автоответчик\nПривет",LocalReplyProtocol.disclose("Amen AI: Привет"))}
  @Test fun disclosureIsIdempotent(){val s=LocalReplyProtocol.disclose("Привет");assertEquals(s,LocalReplyProtocol.disclose(s))}
  @Test fun disclosureFitsTelegram(){assertTrue(LocalReplyProtocol.disclose("x".repeat(5000)).length<=3500)}
+ @Test fun directTextAfterConsent(){assertEquals("Как дела?",LocalReplyProtocol.directQuery("Как дела?"));assertNull(LocalReplyProtocol.directQuery("/start"));assertNull(LocalReplyProtocol.directQuery(BotMenuPolicy.YES));assertNull(LocalReplyProtocol.directQuery("x".repeat(501)))}
+ @Test fun personalDisclosure(){assertEquals("🤖 Иван Амен AI · Автоответчик\nПривет",LocalReplyProtocol.disclose("Привет","Иван Амен AI"))}
  @Test fun noOrdinaryText(){assertNull(LocalReplyProtocol.query("Привет"))}
  @Test fun helpIsNotQuery(){assertNull(LocalReplyProtocol.query("/amen_ai"))}
  @Test fun acceptsExplicitQuery(){assertEquals("Как дела?",LocalReplyProtocol.query("/amen_ai_local Как дела?"))}

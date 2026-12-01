@@ -701,7 +701,9 @@ class MainActivity:ComponentActivity(){
  Flag("Приветствия в личке","Быстрый ответ на отдельное приветствие",s,"private_greetings")
  LinkTile("От чьего имени отвечать","Обычный бот отключён для личного режима"){nav("Отправитель")}
  if(SenderPolicy.permitsBotGroup(SenderPolicy.mode(s))){Flag("Приветствия в группах","От имени обычного бота, только разрешённые группы и топики",s,"group_greetings");Flag("Локальный ИИ в группах","В выбранных топиках по команде /amen_ai_local вопрос",s,"group_local_ai")}
- Flag("Локальный ИИ в Business","Вместо шаблона; только явно запрошенные ответы",s,"local_ai_reply")
+ Flag("Локальный ИИ в Business","Обычные сообщения после согласия",s,"local_ai_reply")
+ Field("Подпись личного автоответчика",s,"personal_ai_name","Иван Амен AI")
+ Flag("Уведомлять о голосовых","Без расшифровки; уведомление на телефоне",s,"voice_notifications",true)
  Text("Команда /amen_ai объясняет условия. /amen_ai_local вопрос — запрос на обработку одного сообщения на телефоне. ИИ не получает личную базу знаний и не отправляет переписку в облако. Для работы выбери локальную модель.")
  Field("Общедоступная справка для автоответов",s,"public_facts",minLines=3)
  LinkTile("Манера общения","Адаптивный тон, конфликтные и серьёзные ситуации"){nav("Манера общения")}
@@ -1122,14 +1124,14 @@ class MainActivity:ComponentActivity(){
  Flag("Автоматическая отправка","Главный выключатель ответов",s,"auto_send")
  Text("Обычный бот · группы",fontWeight=FontWeight.Bold)
  Flag("Приветствия в группах","Без использования ИИ",s,"group_greetings")
- Flag("Локальный ИИ в группах","Явный вопрос после согласия",s,"group_local_ai")
+ Flag("Локальный ИИ в группах","Обычные сообщения после согласия",s,"group_local_ai")
  Text("Обычный бот · личка",fontWeight=FontWeight.Bold)
- Flag("Локальный ИИ в личке бота","Нижнее меню, согласие, явный вопрос",s,"bot_private_ai")
+ Flag("Локальный ИИ в личке бота","После согласия — обычные сообщения без команд",s,"bot_private_ai")
  Text("Telegram Business · личные чаты",fontWeight=FontWeight.Bold)
  Flag("Личные сообщения Business","Разрешённые личные чаты",s,"private_enabled")
  Flag("Приветствия в Business","Без использования ИИ",s,"private_greetings")
  Field("Шаблон ответа без ИИ",s,"template",minLines=3)
- Flag("Локальный ИИ в Business","Явный вопрос после согласия",s,"local_ai_reply")
+ Flag("Локальный ИИ в Business","Обычные сообщения после согласия",s,"local_ai_reply")
  LinkTile("Группы и топики","Управление доступом бота"){nav("Чаты")}
  LinkTile("Согласия","Настроить условия обработки"){nav("Согласия пользователей")}
  val token=runCatching{s.secret("bot")}.getOrDefault("")
@@ -1472,6 +1474,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Помощь","Инструкции и устранение ошибок"){nav("Помощь")}
  LinkTile("Root PRO","Описание и связь с администратором"){nav("Root PRO")}
  LinkTile("Кабинет лицензий",if(ManualRootLicense.configured())"Вход с закрытым ключом выпуска" else "Требуется публичный ключ сборки"){nav("Лицензии Root PRO")}
+ Action("Разрешить уведомления"){if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS) else status="Уведомления управляются в настройках Android"}
  Flag("Анимации интерфейса","Свечение кольца и мягкие переходы",s,"ui_motion",true)
  Text("Подключение и ИИ",fontWeight=FontWeight.Bold)
  LinkTile("Модели ИИ","OpenAI, Groq, Grok, DeepSeek, Gemini"){nav("Модели")}
@@ -1484,7 +1487,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Режим активности","Расписание и временная пауза"){nav("Режим активности")}
  LinkTile("Диагностика","Проверка подключения и готовности"){nav("Диагностика")}
  Tile("Версия приложения",buildVersion+" · нативный Android · ARM64")
- LinkTile("Фоновый режим","Системные настройки Android"){
+ LinkTile("Фоновый режим","Батарея → Без ограничений; уведомления и разрешения"){
  startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))
  }
  if(showBot)Flag("Восстановление службы бота","По желанию: Android может восстановить ранее запущенную службу Bot API после выгрузки. Не относится к Web, TDLib или поиску чатов.",s,"bot_recovery",false,enabled=!running)

@@ -6,7 +6,7 @@ import java.security.MessageDigest
 /** Consent is scoped to one bot, conversation, topic, sender and notice version. No message text is stored. */
 object BotConsentPolicy {
  const val TTL=24*60*60*1000L
- const val VERSION="1"
+ const val VERSION="2"
  fun hash(value:String)=MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it)}
  fun revision(operator:String,contact:String)=hash(VERSION+"\n"+operator+"\n"+contact).take(12)
  fun fresh(at:Long,now:Long)=at>0&&at<=now&&now-at<TTL
@@ -23,7 +23,7 @@ class BotConsent(private val s:Store) {
  data class Entry(val key:String,val chat:Long,val topic:Long,val user:Long,val at:Long,val revision:String)
  fun configured()=s.get("consent_operator").trim().isNotEmpty()&&s.get("consent_contact").trim().isNotEmpty()&&s.flag("consent_platform_permission")
  fun revision()=BotConsentPolicy.revision(s.get("consent_operator").trim(),s.get("consent_contact").trim())
- fun notice()="🤖 Amen AI · добровольное согласие\nОператор: "+s.get("consent_operator").trim().take(200)+"\nКонтакт для вопросов и удаления данных: "+s.get("consent_contact").trim().take(200)+"\nЦель: ответ на твой собственный явно отправленный вопрос в этом чате/топике. Вопрос обрабатывается локально на устройстве оператора, без облачного ИИ, обучения и сохранения текста в Amen. Для учёта согласия сохраняются идентификаторы чата и пользователя, время и версия согласия на срок действия согласия (24 часа), просроченные записи очищаются при работе Amen. Ответ виден в этом чате. Telegram хранит сообщения по своим правилам. Согласие добровольное, действует 24 часа только здесь; каждый вопрос отправляется отдельно командой /amen_ai_local. Отказ или отзыв: /amen_revoke. Не отправляй чужие данные и секреты."
+ fun notice()="🤖 Amen AI · добровольное согласие\nОператор: "+s.get("consent_operator").trim().take(200)+"\nКонтакт для вопросов и удаления данных: "+s.get("consent_contact").trim().take(200)+"\nЦель: ответ на твои собственные новые текстовые сообщения в личке или явно отправленные вопросы в группе/топике. Вопрос обрабатывается локально на устройстве оператора, без облачного ИИ, обучения и сохранения текста в Amen. Для учёта согласия сохраняются идентификаторы чата и пользователя, время и версия согласия на срок действия согласия (24 часа), просроченные записи очищаются при работе Amen. Ответ виден в этом чате. Telegram хранит сообщения по своим правилам. Согласие добровольное, действует 24 часа только здесь; в личке после согласия можно писать обычным текстом, в группе вопросы отправляются командой /amen_ai_local. Голосовые пока не расшифровываются; владелец может получить уведомление об их поступлении. Отказ или отзыв: /amen_revoke. Не отправляй чужие данные и секреты."
  private fun read()=runCatching{JSONObject(s.get("bot_consents_v1","{}"))}.getOrElse{JSONObject()}
  private fun prune(o:JSONObject,now:Long){
   o.keys().asSequence().toList().forEach{k->if(!BotConsentPolicy.fresh(o.optJSONObject(k)?.optLong("at")?:0,now))o.remove(k)}
