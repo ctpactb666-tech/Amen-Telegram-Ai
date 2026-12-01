@@ -6,7 +6,7 @@ import java.util.Locale
 internal object DialoguePolicy {
  fun greeting(message:String):String?=social(message,java.time.LocalTime.now().hour,false)
  fun social(message:String,hour:Int,emoji:Boolean):String?{
-  val t=message.trim().lowercase(Locale.ROOT).trimEnd('!','.', ' ', '😊','☺','🙂','🌙','✨','👋','❤','️')
+  val t=message.trim().lowercase(Locale.ROOT).replace(Regex("""[!.,\s😊☺🙂🌙✨👋❤️]+$"""),"")
   val suffix=if(emoji)" 😊" else ""
   return when(t){
    "доброе утро","с добрым утром"->"Доброе утро! Хорошего дня!"+suffix
