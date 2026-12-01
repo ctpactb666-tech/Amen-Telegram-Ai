@@ -33,7 +33,12 @@ class WebBackgroundService:Service(){
   val open=PendingIntent.getActivity(this,82,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
   return Notification.Builder(this,"amen_web_service").setSmallIcon(R.drawable.ic_amen).setContentTitle("Amen Telegram AI · Web").setContentText(status).setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(true).setContentIntent(open).addAction(Notification.Action.Builder(null,"Остановить",stop).build()).build()
  }
- private fun publish(value:String,ok:Boolean=false){if(status==value&&verified==ok)return;status=value;verified=ok;if(running)getSystemService(NotificationManager::class.java).notify(81,notification())}
+ private fun publish(value:String,ok:Boolean=false){
+  val changed=status!=value||verified!=ok
+  lastCheck=if(ok)android.os.SystemClock.elapsedRealtime() else 0L
+  status=value;verified=ok
+  if(changed&&running)getSystemService(NotificationManager::class.java).notify(81,notification())
+ }
  private fun permitted()=running&&!stopping&&!AssistantService.running&&ConnectionProfiles.active(s)==ConnectionProfile.WEB
  private fun rows()=WebBookmarks(s).all().filter{it.enabled}
  private fun allowed(row:WebBookmark)=permitted()&&rows().any{it.target==row.target&&it.title==row.title&&it.model==row.model}
@@ -42,9 +47,9 @@ class WebBackgroundService:Service(){
  private fun acquire(){if(!s.flag("web_background_wake",false))return;runCatching{if(wake==null)wake=getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Amen:WebCheck").apply{setReferenceCounted(false)};wake?.acquire(20000L)}}
  private fun release(){runCatching{wake?.let{if(it.isHeld)it.release()}}}
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
-  if(intent?.action=="STOP"){stopping=true;task?.cancel();stopSelf();return START_NOT_STICKY}
+  if(intent?.action=="STOP"){stopping=true;publish("Служба остановлена");task?.cancel();stopSelf();return START_NOT_STICKY}
   if(task?.isActive==true)return START_NOT_STICKY
-  running=true;stopping=false;status="Подключение Web";verified=false;startForeground(81,notification())
+  running=true;stopping=false;status="Подключение Web";verified=false;lastCheck=0L;startForeground(81,notification())
   if(intent==null||!permitted()){publish("Web не выбран или запущен другой транспорт");stopSelf();return START_NOT_STICKY}
   task=scope.launch{
    try{runSession()}catch(e:CancellationException){throw e}catch(e:Exception){publish((e.message?:"Web остановлен").take(180));s.log("Фоновый Web: "+status)}
@@ -72,10 +77,11 @@ class WebBackgroundService:Service(){
    try{
     if(failed||gone)error("Сбой WebView или загрузки Telegram")
     check(allowed(row)){"Разрешения или модель изменились. Перезапусти службу."}
-    if(!ActivityGate.allowed(s)){publish("Пауза по расписанию");continue}
+    if(!ActivityGate.allowed(s)){publish("Пауза по расписанию");consent.clear();voiceConsent.clear();continue}
     val last=baselines[row.target]?:current.mid
     val next=read(current,last,armed,true,row.target in consent,s.flag("web_voice_premium",true)&&(voiceConsent[row.target]?:0L)>System.currentTimeMillis())
     if(next==null||next.target!=row.target||next.title!=row.title){
+     consent.clear();voiceConsent.clear()
      publish("Web не подтверждает чат · ожидание")
      current=awaitTarget(row);baselines[row.target]=current.mid;continue
     }
@@ -182,8 +188,12 @@ class WebBackgroundService:Service(){
   }
   return null
  }
- override fun onDestroy(){stopping=true;running=false;verified=false;scope.cancel();release();if(::web.isInitialized&&!gone){CookieManager.getInstance().flush();web.destroy()};if(status.startsWith("Чат")||status.startsWith("Команда")||status.startsWith("Локальная")||status.startsWith("Расшифровка"))status="Служба остановлена";stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()}
+ override fun onDestroy(){stopping=true;running=false;verified=false;lastCheck=0L;scope.cancel();release();if(::web.isInitialized&&!gone){CookieManager.getInstance().flush();web.destroy()};if(status.startsWith("Чат")||status.startsWith("Команда")||status.startsWith("Локальная")||status.startsWith("Расшифровка"))status="Служба остановлена";stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()}
  companion object{@Volatile var running=false;private set
   @Volatile var verified=false;private set
-  @Volatile var status="Служба не запущена";private set}
+  @Volatile var status="Служба не запущена";private set
+  @Volatile private var lastCheck=0L
+  fun fresh()=WebReplyPolicy.freshCheck(running,verified,lastCheck,android.os.SystemClock.elapsedRealtime())
+  fun displayStatus()=if(running&&verified&&!fresh())"Проверка устарела · ожидаю Web" else status
+ }
 }

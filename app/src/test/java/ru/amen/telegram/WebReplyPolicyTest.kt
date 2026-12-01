@@ -2,6 +2,7 @@ package ru.amen.telegram
 import org.junit.Test
 import org.junit.Assert.*
 class WebReplyPolicyTest {
+ @Test fun staleStatusNeverLooksConnected(){assertTrue(WebReplyPolicy.freshCheck(true,true,1000L,26000L));assertFalse(WebReplyPolicy.freshCheck(true,true,1000L,26001L));assertFalse(WebReplyPolicy.freshCheck(false,true,1000L,1001L));assertFalse(WebReplyPolicy.freshCheck(true,false,1000L,1001L));assertFalse(WebReplyPolicy.freshCheck(true,true,1000L,999L))}
  @Test fun webConnectionStateDoesNotClaimLiveSession(){
   assertEquals("Ошибка подключения",WebReplyPolicy.connectionState("error",10L))
   assertEquals("Ранее проверен · окно закрыто",WebReplyPolicy.connectionState("closed",10L))

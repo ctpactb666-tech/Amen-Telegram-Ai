@@ -121,6 +121,9 @@ class MainActivity:ComponentActivity(){
  }}
  LaunchedEffect(Unit){while(true){running=AssistantService.running;revision++;delay(2000)}}
  val profiles=remember(revision){ConnectionProfiles.selected(s)}
+ val webRunning=remember(revision){WebBackgroundService.running}
+ val webFresh=remember(revision){WebBackgroundService.fresh()}
+ val webServiceStatus=remember(revision){WebBackgroundService.displayStatus()}
  val showWeb=ConnectionProfile.WEB in profiles
  val showBot=ConnectionProfile.BOT in profiles
  val showTd=ConnectionProfile.TDLIB in profiles
@@ -228,10 +231,11 @@ class MainActivity:ComponentActivity(){
    ConnectionProfile.BOT->"BotFather · обычный бот и Telegram Business"
    ConnectionProfile.TDLIB->"Личный аккаунт · API ID и API Hash через TDLib"
   }
-  AmenConnectionCard(profile.label,description,profile in profiles,!running,onToggle={ConnectionProfiles.set(s,profile,it);revision++},onConfigure={
+  AmenConnectionCard(profile.label,description,profile in profiles,!running&&!webRunning,onToggle={ConnectionProfiles.set(s,profile,it);revision++},onConfigure={
    nav(when(profile){ConnectionProfile.WEB->"Telegram Web без API";ConnectionProfile.BOT->"Telegram Business";ConnectionProfile.TDLIB->"Личный аккаунт"})
   })
  }
+ if(webRunning)Action("Остановить фоновый Web"){stopService(Intent(this@MainActivity,WebBackgroundService::class.java));revision++}
  if(running)Action("Остановить текущую службу"){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
  Tile("Хранение данных","Токены и API Hash сохраняются через Android Keystore. Сессия Web хранится в данных WebView на устройстве. Отключение профиля не удаляет сохранённые настройки.")
  if(profiles.isEmpty())Tile("Нет выбранных подключений","Включи хотя бы один способ.")
@@ -244,16 +248,17 @@ class MainActivity:ComponentActivity(){
  val verified=s.get("web_verified_at").toLongOrNull()?:0L
  val confirmed=verified>0L&&s.get("web_last_check")=="verified"
  val webState=WebReplyPolicy.connectionState(s.get("web_last_check"),verified)
- AmenStatus(false,inactiveText=webState)
+ if(!webRunning)Text(webState,color=AmenMuted,fontSize=12.sp)
+ AmenWebState(webRunning,webFresh,webServiceStatus,webBookmarks.count{it.enabled},webBookmarks.size)
  Tile("1. Локальная модель",if(webReady)"Готова: "+webModel else "Скачай модель без ключа и назначь её для Web.")
- ReplyModelPicker("Модель Telegram Web",s.get("web_reply_model"),webModel){s.putDurable("web_reply_model",it);revision++}
+ if(!webRunning)ReplyModelPicker("Модель Telegram Web",s.get("web_reply_model"),webModel){s.putDurable("web_reply_model",it);revision++}
  if(!webReady)LinkTile("Скачать модель","Qwen 3 4B и другие открытые модели"){nav("Модели")}
  if(s.get("web_last_error").isNotBlank())Tile("Последняя ошибка",s.get("web_last_error"))
  if(running)Action("Остановить другую службу"){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
  Tile("2. Войти и выбрать чат","Открой официальный Telegram Web, выбери нужную группу или тему. Нажми «Выбрать чат» и «Запустить ИИ».")
  Action("Открыть Telegram Web",!running&&!WebBackgroundService.running){openWeb()}
- Tile("Независимая служба Web",WebBackgroundService.status)
  LinkTile("Фоновый Web","Запуск, остановка, разрешения и экономия"){nav("Фоновый Web")}
+ if(webRunning)Action("Остановить Web"){stopService(Intent(this@MainActivity,WebBackgroundService::class.java));revision++}
  if(webBookmarks.isNotEmpty()){
   val last=webBookmarks.last()
   LinkTile("Продолжить в последнем чате",last.title+" · проверь аккаунт и чат перед запуском"){openWebBookmark(last)}
@@ -279,11 +284,11 @@ class MainActivity:ComponentActivity(){
  Tile("Samsung Galaxy","Выбери «Без ограничений» и исключи Amen из списка спящих приложений. Root и доступность не нужны.")
  val selected=webBookmarks.filter{it.enabled}
  Tile("Разрешённые чаты",selected.size.toString()+" · "+selected.take(3).joinToString(" · "){it.title})
- Tile("Статус",WebBackgroundService.status)
+ AmenWebState(webRunning,webFresh,webServiceStatus,selected.size,webBookmarks.size)
  Flag("Экономия при выключенном экране","Примерно 12 секунд вместо 3; Android может увеличить задержку.",s,"web_background_economy",true)
  Flag("Удержание CPU на время проверки","Короткие блокировки сна только при работающей службе.",s,"web_background_wake",false)
  var confirmWeb by remember{mutableStateOf(false)}
- if(WebBackgroundService.running)Action("Остановить службу Web"){stopService(Intent(this@MainActivity,WebBackgroundService::class.java));revision++}
+ if(webRunning)Action("Остановить службу Web"){stopService(Intent(this@MainActivity,WebBackgroundService::class.java));revision++}
  else Action("Запустить службу Web",notifications&&!running&&selected.size in 1..WebReplyPolicy.MAX_ROTATION_CHATS){confirmWeb=true}
  if(selected.size>WebReplyPolicy.MAX_ROTATION_CHATS)Tile("Лимит тестового режима","Выбери не более трёх чатов.")
  if(confirmWeb)AlertDialog(onDismissRequest={confirmWeb=false},title={Text("Запустить независимый Web?")},text={Text("Проверь вход в нужный личный аккаунт и разрешение на автоматизацию. Только выбранные чаты и добровольные запросы. В фоне WebView может не получать события. При ошибке отправка прекращается.")},confirmButton={TextButton(onClick={
@@ -353,7 +358,7 @@ class MainActivity:ComponentActivity(){
  Text("Выбери, кто отправляет сообщения",fontSize=15.sp,fontWeight=FontWeight.Bold)
  Text("Режимы не переключаются автоматически. Для смены режима останови службу.",fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)
  if(running)Action("Остановить службу для смены режима"){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
- if(showWeb)Surface(onClick={ConnectionProfiles.activate(s,ConnectionProfile.WEB);revision++;status="Выбран Web. Открой чат и запусти автоответчик."},enabled=!running&&!busy,color=panel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(webSelected)cyan else AmenBorder),modifier=Modifier.fillMaxWidth()){
+ if(showWeb)Surface(onClick={ConnectionProfiles.activate(s,ConnectionProfile.WEB);revision++;status="Выбран Web. Открой чат и запусти автоответчик."},enabled=!running&&!webRunning&&!busy,color=panel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(webSelected)cyan else AmenBorder),modifier=Modifier.fillMaxWidth()){
   Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
    Icon(Icons.Outlined.AccountCircle,contentDescription=null,tint=cyan,modifier=Modifier.size(30.dp))
    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
@@ -366,7 +371,7 @@ class MainActivity:ComponentActivity(){
  }
  SenderMode.entries.filter{if(it==SenderMode.PERSONAL)showTd else showBot}.forEach{item->
   val selected=activeProfile==(if(item==SenderMode.PERSONAL)ConnectionProfile.TDLIB else ConnectionProfile.BOT)
-  Surface(onClick={ConnectionProfiles.activate(s,if(item==SenderMode.PERSONAL)ConnectionProfile.TDLIB else ConnectionProfile.BOT);revision++;status="Режим сохранён. Настрой разрешения перед запуском."},enabled=!running&&!busy,color=panel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(selected)cyan else AmenBorder),modifier=Modifier.fillMaxWidth()){
+  Surface(onClick={ConnectionProfiles.activate(s,if(item==SenderMode.PERSONAL)ConnectionProfile.TDLIB else ConnectionProfile.BOT);revision++;status="Режим сохранён. Настрой разрешения перед запуском."},enabled=!running&&!webRunning&&!busy,color=panel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(selected)cyan else AmenBorder),modifier=Modifier.fillMaxWidth()){
    Row(Modifier.background(Brush.horizontalGradient(listOf(if(selected)cyan.copy(alpha=.08f) else Color.Transparent,Color.Transparent))).padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
     Icon(if(item==SenderMode.PERSONAL)Icons.Outlined.AccountCircle else Icons.Outlined.SmartToy,contentDescription=null,tint=if(selected)cyan else violet,modifier=Modifier.size(30.dp))
     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
@@ -479,15 +484,15 @@ class MainActivity:ComponentActivity(){
  val personalLists by PersonalDirectory.state.collectAsState()
  val allowedGroups=if(SenderPolicy.mode(s)==SenderMode.PERSONAL)personalLists.chats.count{it.kind=="group"&&PersonalPermissions.enabled(s,personalLists.owner,"group",it.id)} else remember(revision){runCatching{val token=s.secret("bot");if(token.isBlank())0 else ChatDirectory(s,token).let{d->d.all().count{it.group&&it.topic==0L&&d.enabled(it)}}}.getOrDefault(0)}
  val knowledgeCount=remember(revision){KnowledgeFolders.count(s)+runCatching{LearningStore(s).examples().count{it.enabled}}.getOrDefault(0)}
- AmenHero(running&&!AssistantService.botDiscoveryOnly||webSelected&&WebBackgroundService.verified)
- if(webSelected)Tile("Фоновый Web",WebBackgroundService.status)
- AmenMetrics(s.repliesToday(),if(webSelected&&showWeb)webBookmarks.size else allowedGroups,knowledgeCount,if(webSelected)"сохранено\nчатов и тем" else "разрешено\nгрупп")
- AmenPower(running||webSelected&&WebBackgroundService.running,autoReply=s.flag("auto_send")&&ActivityGate.allowed(s)&&!AssistantService.botDiscoveryOnly,animate=motion,onClick={
+ AmenHero(if(webSelected)webFresh&&ActivityGate.allowed(s) else running&&!AssistantService.botDiscoveryOnly)
+ if(webSelected)AmenWebState(webRunning,webFresh,webServiceStatus,webBookmarks.count{it.enabled},webBookmarks.size)
+ AmenMetrics(s.repliesToday(),if(webSelected&&showWeb)webBookmarks.count{it.enabled} else allowedGroups,knowledgeCount,if(webSelected)"разрешено\nчатов и тем" else "разрешено\nгрупп")
+ AmenPower(running||webSelected&&webRunning,autoReply=if(webSelected)webFresh&&ActivityGate.allowed(s) else s.flag("auto_send")&&ActivityGate.allowed(s)&&!AssistantService.botDiscoveryOnly,animate=motion,onClick={
  if(webSelected&&WebBackgroundService.running){stopService(Intent(this@MainActivity,WebBackgroundService::class.java));revision++}
  else if(running){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
  else if(profiles.isEmpty()){nav("Подключение Telegram")}
  else if(activeProfile==null){nav("Отправитель")}
- else if(webSelected){nav("Telegram Web без API")}
+ else if(webSelected){nav(if(webBookmarks.any{it.enabled})"Фоновый Web" else "Telegram Web без API")}
  else if(activeProfile==ConnectionProfile.TDLIB&&!s.flag("personal_transport")){nav("Правила ответов")}
  else if(activeProfile==ConnectionProfile.TDLIB&&PersonalAccount.state.value.phase!="ready"){nav("Личный аккаунт")}
  else if(activeProfile==ConnectionProfile.BOT&&runCatching{s.secret("bot")}.getOrDefault("").isBlank()){nav("Подключение Telegram")}
@@ -517,8 +522,10 @@ class MainActivity:ComponentActivity(){
  else if(mode=="TDLIB"){LinkTile("Каталог TDLib","Контакты и группы личного аккаунта"){nav("Личные чаты Telegram")}}
  else if(mode=="WEB"){
  if(running){Tile("Работает другая служба","Для Web необходимо остановить Bot API / TDLib.");Action("Остановить службу"){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}}
- Action("+ Выбрать группу или топик",!running){openWeb()}
- Tile("Разрешённые чаты",webBookmarks.count{it.enabled}.toString()+" из "+webBookmarks.size+" · настройки сохраняются. Web отвечает только в открытом окне.")
+ AmenWebState(webRunning,webFresh,webServiceStatus,webBookmarks.count{it.enabled},webBookmarks.size)
+ Action("+ Выбрать группу или топик",!running&&!webRunning){openWeb()}
+ if(webRunning)Text("Для добавления новых чатов останови Web. Сохранённые настройки не удаляются.",fontSize=12.sp,color=AmenMuted)
+ LinkTile("Управление службой","Запуск, остановка, разрешения"){nav("Фоновый Web")}
  var webSearch by remember{mutableStateOf("")}
  AmenSearch(webSearch){webSearch=it}
  var webKind by rememberSaveable{mutableIntStateOf(0)}
@@ -529,12 +536,12 @@ class MainActivity:ComponentActivity(){
  val groupName=rows.firstOrNull{it.target.topic.isBlank()}?.title?:if(peer.startsWith("-"))"Группа "+peer else rows.first().title
  if(groupName.contains(webSearch,true)||rows.any{it.title.contains(webSearch,true)}){
  Text(groupName,fontWeight=FontWeight.SemiBold)
- if(rows.size>1)ReplyModelPicker("Модель всех сохранённых тем","",ReplyModel.webDefault(s)){name->runCatching{WebBookmarks(s).updateModel(peer,null,name)}.onSuccess{revision++;status="Модель сохранённых тем изменена"}.onFailure{status="Не удалось сохранить модель"}}
+ if(rows.size>1&&!webRunning)ReplyModelPicker("Модель всех сохранённых тем","",ReplyModel.webDefault(s)){name->runCatching{WebBookmarks(s).updateModel(peer,null,name)}.onSuccess{revision++;status="Модель сохранённых тем изменена"}.onFailure{status="Не удалось сохранить модель"}}
  rows.forEach{row->
- ChatToggle(row.title,if(row.enabled)"Разрешён · запуск в Web" else "Ответы запрещены",row.enabled,group=peer.startsWith("-")){enabled->runCatching{WebBookmarks(s).setEnabled(peer,row.target.topic,enabled)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить разрешение"}}
+ ChatToggle(row.title,if(row.enabled)"Разрешён · "+(if(row.target.topic.isBlank())"чат" else "топик "+row.target.topic) else "Ответы запрещены",row.enabled,group=peer.startsWith("-"),enabled=!webRunning){enabled->runCatching{WebBookmarks(s).setEnabled(peer,row.target.topic,enabled)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить разрешение"}}
  LinkTile("Открыть чат", (if(row.target.topic.isBlank())"Чат" else "Топик "+row.target.topic)+" · "+row.model.ifBlank{ReplyModel.webDefault(s)}.ifBlank{"ИИ не выбран"}){reopen=row}
- ReplyModelPicker("Модель этой темы",row.model,row.model.ifBlank{ReplyModel.webDefault(s)}){name->runCatching{WebBookmarks(s).updateModel(peer,row.target.topic,name)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить модель"}}
- TextButton(onClick={removeWeb=row}){Text("Удалить из Web-списка")}
+ if(!webRunning)ReplyModelPicker("Модель этой темы",row.model,row.model.ifBlank{ReplyModel.webDefault(s)}){name->runCatching{WebBookmarks(s).updateModel(peer,row.target.topic,name)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить модель"}}
+ TextButton(onClick={removeWeb=row},enabled=!webRunning){Text("Удалить из Web-списка")}
  }
  }
  }
@@ -1513,7 +1520,7 @@ class MainActivity:ComponentActivity(){
  if(showWeb)LinkTile("Разрешения и фоновая работа Web","Уведомления, батарея, экономия"){nav("Фоновый Web")}
  Flag("Анимации интерфейса","Свечение кольца и мягкие переходы",s,"ui_motion",true)
  Text("Подключение и ИИ",fontWeight=FontWeight.Bold)
- LinkTile("Модели ИИ","OpenAI, Groq, Grok, DeepSeek, Gemini"){nav("Модели")}
+ LinkTile("Модели ИИ","Локальные модели и параметры работы"){nav("Модели")}
  LinkTile("Ресурсы устройства","Мониторинг нагрузки"){nav("Ресурсы")}
  LinkTile("Статистика ИИ","Токены и тарифы"){nav("Статистика ИИ")}
  if(showBot)LinkTile("Бот","Настройки ассистента и согласия"){nav("Бот")}

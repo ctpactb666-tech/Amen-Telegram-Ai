@@ -9,6 +9,8 @@ object WebReplyPolicy {
  // The request must first be observed within 30 seconds. Allow bounded local inference time; the DOM destination and message are checked again before sending.
  const val MAX_RESPONSE_AGE_MS=120000L
  const val MAX_ROTATION_CHATS=3
+ const val CHECK_TTL_MS=25000L
+ fun freshCheck(running:Boolean,verified:Boolean,last:Long,now:Long)=running&&verified&&last>0L&&now>=last&&now-last<=CHECK_TTL_MS
  fun sendFailure(state:String?)=when(state){
   "sender-not-personal"->"Telegram выбран другой отправитель или анонимный режим. Выбери свой личный аккаунт в поле ввода."
   "target-changed"->"Чат, топик или последнее сообщение изменились. Ответ не отправлен."
