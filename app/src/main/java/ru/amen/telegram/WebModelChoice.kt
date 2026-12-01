@@ -59,7 +59,9 @@ internal class WebOnlineSession {
    grant(target,sender,config)
    return "Спасибо! Теперь могу отвечать через "+o.provider+". Для отзыва напиши «Отключить ответы ИИ»."
   }
-  // Local quick replies are permitted only after the existing local opt-in gate. Never send this text to a provider.\n  DialoguePolicy.quick(query,java.time.LocalTime.now().hour,s.flag("reply_social_emoji",true),conversation.isNotBlank())?.let{return "Amen AI: "+it}\n  if(!allowed(target,sender,config)){
+  // Local quick replies are permitted only after the existing local opt-in gate. Never send this text to a provider.
+  DialoguePolicy.quick(query,java.time.LocalTime.now().hour,s.flag("reply_social_emoji",true),conversation.isNotBlank())?.let{return "Amen AI: "+it}
+  if(!allowed(target,sender,config)){
    if(noticeOnce(target,sender,config))return "Могу отвечать через облачный ИИ "+o.provider+". Новые сообщения будут передаваться на "+endpoint+" без истории переписки. Если согласен, напиши: "+phrase+". Для отказа напиши «Отключить ответы ИИ»."
    return local()
   }

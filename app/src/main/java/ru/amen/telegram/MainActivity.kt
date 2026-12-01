@@ -1734,10 +1734,10 @@ class MainActivity:ComponentActivity(){
   FilterChip(showLocal,{showLocal=true;s.put("model_tab","local")},label={Text("Локальные ИИ")},leadingIcon={Icon(Icons.Outlined.Memory,null,modifier=Modifier.size(18.dp))},modifier=Modifier.weight(1f))
   FilterChip(!showLocal,{showLocal=false;s.put("model_tab","online")},label={Text("Онлайн ИИ")},leadingIcon={Icon(Icons.Outlined.Cloud,null,modifier=Modifier.size(18.dp))},modifier=Modifier.weight(1f))
  }
- if(showWeb)Tile("ИИ для Telegram Web",webModelLabel)
+ if(showWeb)Tile("ИИ для Telegram Web",webModelLabel+" · отдельная настройка")
  if(showLocal)ScreenContent {
   AmenSection("Локальные модели","Без ключа API и интернета после установки")
-  Text("Для быстрых ответов начни с Qwen 1.5B Q4. Размер файла не равен расходу оперативной памяти.",color=AmenMuted,fontSize=12.sp)
+  Text("Для общения — Qwen 1.5B Q4. Для кода — Qwen Coder. Оставь запас ОЗУ сверх размера файла.",color=AmenMuted,fontSize=12.sp,lineHeight=17.sp)
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Установленные · "+installed.size,fontSize=14.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));Text(formatMb(ModelFiles.directory(this@MainActivity).usableSpace)+" свободно",fontSize=11.sp,color=AmenMuted)}
   installed.forEach{file->
    val active=ModelPolicy.provider(s)=="Локальная модель"&&s.get("model_Локальная модель")==file.name
@@ -1771,7 +1771,7 @@ class MainActivity:ComponentActivity(){
      }
      Text(entry.notes,fontSize=12.sp,color=AmenMuted,lineHeight=16.sp)
      Text("Открытая загрузка · без ключа",fontSize=11.sp,color=AmenGreen)
-     Text("ОЗУ: запас сверх размера файла необходим. Скорость зависит от телефона.",fontSize=11.sp,color=AmenMuted)
+     if(!compatible)Text("Для этой модели нужна FULL-сборка.",fontSize=11.sp,color=AmenViolet)
      Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
       TextButton(onClick={runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(entry.page)))}.onFailure{status="Не удалось открыть страницу модели"}},contentPadding=PaddingValues(horizontal=4.dp)){Text("Лицензия",fontSize=12.sp)}
       Spacer(Modifier.weight(1f))
@@ -1976,10 +1976,10 @@ class MainActivity:ComponentActivity(){
   AndroidView(factory={container},modifier=Modifier.fillMaxWidth().height(480.dp))
  }
  @Composable private fun ChatToggle(title:String,desc:String,on:Boolean,avatar:Boolean=false,group:Boolean=false,enabled:Boolean=true,photoOwner:Long=0,photoId:Int=0,change:(Boolean)->Unit){
- Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,AmenBorder)){
- Row(Modifier.fillMaxWidth().heightIn(min=50.dp).toggleable(value=on,enabled=enabled,role=Role.Switch,onValueChange=change).padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
+ Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp),border=BorderStroke(1.dp,if(on&&enabled)AmenGreen.copy(alpha=.45f) else AmenBorder)){
+ Row(Modifier.fillMaxWidth().heightIn(min=56.dp).toggleable(value=on,enabled=enabled,role=Role.Switch,onValueChange=change).padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
  if(avatar)AmenAvatar(title,group,photoOwner,photoId) else Icon(amenIcon(title),contentDescription=null,tint=violet,modifier=Modifier.size(26.dp))
- Column(Modifier.weight(1f)){Text(title,fontSize=14.sp,lineHeight=18.sp,fontWeight=FontWeight.SemiBold);Text(desc,fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)}
+ Column(Modifier.weight(1f)){Text(title,fontSize=14.sp,lineHeight=19.sp,fontWeight=FontWeight.SemiBold);if(desc.isNotBlank())Text(desc,fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)}
  Switch(on,null,enabled=enabled,modifier=Modifier.scale(.84f),colors=SwitchDefaults.colors(checkedTrackColor=Color(0xFF08AEE8),checkedThumbColor=Color.White,uncheckedTrackColor=Color(0xFF353C50),uncheckedThumbColor=AmenMuted,uncheckedBorderColor=AmenBorder,disabledCheckedTrackColor=Color(0xFF176D8D),disabledCheckedThumbColor=Color(0xFFB4E5F5),disabledUncheckedTrackColor=Color(0xFF353C50),disabledUncheckedThumbColor=AmenMuted))
  }
  }
@@ -2001,7 +2001,7 @@ class MainActivity:ComponentActivity(){
     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
      Text(guide.name,fontSize=16.sp,fontWeight=FontWeight.Bold)
      Text(guide.summary,color=AmenMuted,fontSize=12.sp,lineHeight=16.sp)
-     Text(if(configured)"Настроено · "+model else if(guide.freeOption)"Бесплатная квота · настройка" else "Дополнительный API",color=if(configured)AmenGreen else AmenBlue,fontSize=11.sp)
+     Text(if(configured)"Настроено · "+model else if(guide.freeOption)"Возможна бесплатная квота · не настроено" else "Дополнительный API · не настроено",color=if(configured)AmenGreen else AmenMuted,fontSize=11.sp,lineHeight=15.sp)
     }
     Icon(Icons.Outlined.ChevronRight,null,tint=AmenBlue)
    }
@@ -2015,8 +2015,8 @@ class MainActivity:ComponentActivity(){
    Text("ОНЛАЙН · сервер",color=AmenBlue,fontWeight=FontWeight.Bold)
    val online=WebModelChoice.configured(s)
    online.forEach{v->val ready=WebModelChoice.ready(this@MainActivity,s,v);Row(verticalAlignment=Alignment.CenterVertically){RadioButton(effective==v,{onSelect(v);open=false},enabled=ready);Column(Modifier.weight(1f)){Text(WebModelChoice.label(v),fontSize=13.sp);Text(if(ready)"Готово" else "Нужна настройка API",fontSize=11.sp,color=AmenMuted)}}}
-   if(online.isEmpty())Text("Сначала настрой API-ключ и модель в разделе «Модели».")
-   Text("ЛОКАЛЬНЫЕ · телефон",color=AmenViolet,fontWeight=FontWeight.Bold)
+   if(online.isEmpty())Text("Сначала настрой API-ключ и модель в разделе «Модели».",color=AmenMuted,fontSize=12.sp)
+   Spacer(Modifier.height(12.dp));Text("ЛОКАЛЬНЫЕ · телефон",color=AmenViolet,fontWeight=FontWeight.Bold)
    ReplyModel.installed(this@MainActivity).forEach{v->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(effective==v.name,{onSelect(v.name);open=false});Column(Modifier.weight(1f)){Text(ModelCatalog.entries.firstOrNull{it.file==v.name}?.title?:v.name,fontSize=13.sp);Text(formatMb(v.length()),fontSize=11.sp,color=AmenMuted)}}}
   }},confirmButton={TextButton(onClick={open=false}){Text("Закрыть")}})
  }
