@@ -104,7 +104,7 @@ function command(c,allowAi,ordinary=false,allowVoice=false){
  copy.querySelectorAll('.time,.clearfix,reactions-element,.message-time,.spoiler-overlay,.reply,.quote-text').forEach(e=>e.remove());
  const text=(copy.textContent||'').trim();
  if(text==='/amen_ai')return text;
- if(allowAi&&privateChat&&['/amen_ai_chat','/amen_ai_voice','/amen_revoke'].includes(text))return text;
+ if(allowAi&&privateChat&&['/amen_ai_chat','/amen_ai_dialog','/amen_ai_voice','/amen_revoke'].includes(text))return text;
  if(allowAi&&((text.startsWith('/amen_ai_agree_local ')&&text.length<=521)||(text.startsWith('/amen_ai_yes ')&&text.length<=514)))return text;
  if(allowAi&&ordinary&&privateChat&&text&&!text.startsWith('/')&&text.length<=500)return '@text:'+text;
  return '';

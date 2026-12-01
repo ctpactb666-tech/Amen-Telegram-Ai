@@ -100,6 +100,8 @@ class WebBackgroundService:Service(){
   val armed=System.currentTimeMillis()
   val baselines=mutableMapOf<WebReplyPolicy.Target,Long>()
   val consent=mutableSetOf<WebReplyPolicy.Target>()
+  val dialogue=WebDialogueMemory()
+  val contextual=mutableSetOf<WebReplyPolicy.Target>()
   val voiceConsent=mutableMapOf<WebReplyPolicy.Target,Long>()
   var row=selected.first()
   var current=connectInitial(row)
@@ -113,11 +115,11 @@ class WebBackgroundService:Service(){
     if(failed||gone)connectionFailure(lastLoadError.ifBlank{"Сбой WebView или загрузки Telegram"})
     if(NetworkRecovery.snapshot(applicationContext).offline)throw RetryConnection("Нет сети Android")
     check(allowed(row)){"Разрешения или модель изменились. Перезапусти службу."}
-    if(!ActivityGate.allowed(s)){publish("Пауза по расписанию");consent.clear();voiceConsent.clear();continue}
+    if(!ActivityGate.allowed(s)){publish("Пауза по расписанию");consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();continue}
     val last=baselines[row.target]?:current.mid
     val next=read(current,last,armed,true,row.target in consent,s.flag("web_voice_premium",true)&&(voiceConsent[row.target]?:0L)>System.currentTimeMillis())
     if(next==null||next.target!=row.target||next.title!=row.title){
-     consent.clear();voiceConsent.clear()
+     consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear()
      publish("Web не подтверждает чат · ожидание")
      current=awaitTarget(row);baselines[row.target]=current.mid;continue
     }
@@ -125,13 +127,14 @@ class WebBackgroundService:Service(){
     if(WebReplyPolicy.eligible(row.target,next.target,next.mid,last,next.stamp,armed,System.currentTimeMillis())){
      baselines[row.target]=next.mid
      val cmd=next.command
-     if(cmd=="/amen_revoke"){consent.remove(row.target);voiceConsent.remove(row.target)}
-     val control=cmd in listOf("/amen_ai_chat","/amen_ai_voice","/amen_revoke")
+     if(cmd=="/amen_revoke"){consent.remove(row.target);voiceConsent.remove(row.target);dialogue.forget(row.target);contextual.remove(row.target)}
+     val control=cmd in listOf("/amen_ai_chat","/amen_ai_dialog","/amen_ai_voice","/amen_revoke")
      if(cmd.isNotBlank()&&(control||System.currentTimeMillis()-lastSend>=3000L)){
       val replyModel=model(row)
       val answer=when(cmd){
        LocalReplyProtocol.HELP->WebReplyPolicy.NOTICE
-       "/amen_ai_chat"->{consent.add(row.target);"Можно писать обычным текстом в текущем сеансе. Отзыв: /amen_revoke."}
+       "/amen_ai_chat"->{consent.add(row.target);contextual.remove(row.target);dialogue.forget(row.target);"Можно писать обычным текстом без памяти. Для короткой памяти беседы: /amen_ai — условия. Отзыв: /amen_revoke."}
+        "/amen_ai_dialog"->{consent.add(row.target);contextual.add(row.target);dialogue.forget(row.target);"Диалог с памятью в ОЗУ до 5 минут включён. Отзыв: /amen_revoke."}
        "/amen_ai_voice"->{if(s.flag("web_voice_premium",true)){voiceConsent[row.target]=System.currentTimeMillis()+120000L;"Отправь одно голосовое в течение двух минут для расшифровки Telegram."}else "Расшифровка отключена."}
        "/amen_revoke"->"Согласие отозвано."
        else->{
@@ -141,7 +144,12 @@ class WebBackgroundService:Service(){
          else->WebReplyPolicy.query(cmd)
         }
         if(query==null){if(cmd=="@voice")"Расшифровка недоступна. Напиши вопрос текстом." else continue}
-        else{publish("Локальная модель готовит ответ");withContext(Dispatchers.IO){Api.localReply(applicationContext,s,query,modelOverride=replyModel)}}
+        else{
+           val conversational=cmd.startsWith("@text:")&&row.target in contextual
+           val context=if(conversational)dialogue.context(row.target,System.currentTimeMillis()) else ""
+           if(conversational)rememberedQuestion=query
+           publish("Локальная модель готовит ответ");withContext(Dispatchers.IO){Api.localReply(applicationContext,s,query,conversation=context,modelOverride=replyModel)}
+          }
        }
       }
       currentCoroutineContext().ensureActive()
