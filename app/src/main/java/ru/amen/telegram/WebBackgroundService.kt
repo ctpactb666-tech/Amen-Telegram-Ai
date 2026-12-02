@@ -162,7 +162,7 @@ class WebBackgroundService:Service(){
       if(cmd.startsWith("@join")||cmd=="/amen_cloud_chat"||cmd=="/amen_ai_chat"){publish("Согласие распознано · "+row.title,true);s.log("Web: получено согласие на диалог")}
       val replyModel=model(row)
       var rememberedQuestion:String?=null
-      val answer=if(cmd.startsWith("@scm:"))groupDialogue.scmAnswer(row.target,cmd)?:continue else if(groupDialogue.isControl(cmd)){
+      val answer=if(cmd.startsWith("@manual:"))groupDialogue.manualAnswer(row.target,cmd)?:continue else if(cmd.startsWith("@scm:"))groupDialogue.scmAnswer(row.target,cmd)?:continue else if(groupDialogue.isControl(cmd)){
         val sender=cmd.substringAfter(':')
         if(cmd.startsWith("@joincloud:")&&next.cloudNotice!=WebModelChoice.cloudNotice(s,replyModel))continue
         val response=groupDialogue.control(row.target,cmd)?:continue
@@ -196,6 +196,8 @@ class WebBackgroundService:Service(){
       if(cmd.startsWith("@group:")&&groupDialogue.query(row.target,cmd)==null)continue
       if(!allowed(row)||!ActivityGate.allowed(s)||replyModel!=model(row)||System.currentTimeMillis()-next.stamp>WebReplyPolicy.MAX_RESPONSE_AGE_MS)continue
       if(cmd=="@private-invite"){if(!groupDialogue.invitePending(row.target,model(row)))continue;groupDialogue.markAttempt(row.target,model(row))}
+      if(cmd.startsWith("@manual:")&&groupDialogue.manualAnswer(row.target,cmd)!=answer)continue
+      if(cmd.startsWith("@scm:")&&groupDialogue.scmAnswer(row.target,cmd)!=answer)continue
       val result=send(next,if(cmd=="@private-invite")answer else LocalReplyProtocol.webDisclose(answer),row)
       if(!WebReplyPolicy.canContinueAfterSend(result))error(WebReplyPolicy.sendFailure(result))
        lastSend=System.currentTimeMillis()

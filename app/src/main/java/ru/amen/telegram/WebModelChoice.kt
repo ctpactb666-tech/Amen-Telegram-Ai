@@ -34,7 +34,10 @@ internal object WebModelChoice {
  fun consentConfig(s:Store,value:String):String?=online(value)?.let{o->endpoint(s,o)?.let{value+"|"+it}}
  fun configured(s:Store)=providers.mapNotNull{p->s.get("model_"+p).trim().takeIf{it.isNotBlank()}?.let{encode(p,it)}?.takeIf{online(it)!=null}}
  fun options(context:Context,s:Store)=configured(s)+ReplyModel.installed(context).map{it.name}
- fun fallback(context:Context,s:Store):String=s.get("web_local_fallback").takeIf{ReplyModel.ready(context,it)}.orEmpty()
+ fun fallback(context:Context,s:Store):String{
+  if(!s.flag("web_auto_fallback",true))return ""
+  return s.get("web_local_fallback").takeIf{ReplyModel.ready(context,it)}?:ReplyModel.installed(context).singleOrNull()?.name.orEmpty()
+ }
 }
 internal class WebOnlineSession {
  private val grants=mutableSetOf<String>()
@@ -73,6 +76,7 @@ internal class WebOnlineSession {
  fun noticeOnce(t:WebReplyPolicy.Target,sender:String,config:String)=notices.add(key(t,sender,config))
  fun fallbackStatus(status:Int)=status==402||status==429
  fun answer(context:Context,s:Store,target:WebReplyPolicy.Target,command:String,query:String,model:String,conversation:String):String?{
+  LearnedManuals(s).direct(query)?.let{return it}
   val o=WebModelChoice.online(model)?:return WeatherReply.answer(s,query)?:Api.localReply(context,s,query,conversation,model)
   val endpoint=WebModelChoice.endpoint(s,o)?:return null
   val config=model+"|"+endpoint
@@ -91,7 +95,7 @@ internal class WebOnlineSession {
    if(noticeOnce(target,sender,config))return WebModelChoice.cloudBody(s,model)
    return local()
   }
-  if(SystemClock.elapsedRealtime()<(blocked[config]?:0L))return local()
+  if(SystemClock.elapsedRealtime()<(blocked[config]?:0L))return local()?: "Сейчас облачная модель на паузе. Локальный резерв не настроен."
   val k=key(target,sender,config)
   val turn=turns[k]?.takeIf{ k in contextGrants && SystemClock.elapsedRealtime()-it.at in 0L..300000L }
   val weather=WeatherReply.answer(s,query)
@@ -101,6 +105,9 @@ internal class WebOnlineSession {
    if(!fallbackStatus(e.status)&&e.status !in 500..599&&e.status!=408) return local()?: "Сейчас модель недоступна. Попробуй немного позже."
    blocked[config]=SystemClock.elapsedRealtime()+if(e.status==402)900000L else 120000L
    local()?: "Облачная модель временно недоступна ("+e.status+"). Попробуй позже."
+  }catch(e:java.io.IOException){
+   blocked[config]=SystemClock.elapsedRealtime()+120000L
+   local()?: "Облачная модель недоступна из-за сети. Попробуй позже."
   }
  }
 }

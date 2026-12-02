@@ -70,6 +70,7 @@ object Api {
  return (0 until a.length()).mapNotNull{a.optJSONObject(it)?.optString("id")?.takeIf{it.isNotBlank()}}.distinct().sorted()
  }
  fun localReply(context:Context,s:Store,prompt:String,conversation:String="",modelOverride:String=""):String{
+ LearnedManuals(s).direct(prompt)?.let{return "Amen AI: "+it}
  val p="Локальная модель";val m=modelOverride.ifBlank{s.get("model_"+p)}
  val f=File(context.filesDir,"models/"+File(m).name)
  val fixed=TonePolicy.fastReply(prompt,s.flag("firm_boundaries",true))
@@ -92,6 +93,7 @@ object Api {
   return result.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim().also{check(it.isNotBlank()){"Пустой ответ API"}}
  }
  internal fun webCloudReply(context:Context,s:Store,o:WebModelChoice.Online,endpoint:String,prompt:String,previousQuestion:String="",previousAnswer:String=""):String{
+  LearnedManuals(s).direct(prompt)?.let{return "Amen AI: "+it}
   require(WebModelChoice.endpoint(s,o)==endpoint&&WebModelChoice.ready(context,s,WebModelChoice.encode(o.provider,o.model))){"Облачная модель недоступна или изменена"}
   TonePolicy.fastReply(prompt,s.flag("firm_boundaries",true))?.let{return "Amen AI: "+it}
   DialoguePolicy.quick(prompt,java.time.LocalTime.now().hour,s.flag("reply_social_emoji",true),previousQuestion.isNotBlank())?.let{return "Amen AI: "+it}
@@ -104,7 +106,7 @@ object Api {
     messages.put(JSONObject().put("role","assistant").put("content",previousAnswer.take(900)))
    }
    messages.put(JSONObject().put("role","user").put("content",prompt.take(500)))
-   val response=request(endpoint+"/chat/completions",JSONObject().put("model",o.model).put("messages",messages).put("max_tokens",640),providerKey(o.provider,s),45000)
+   val response=request(endpoint+"/chat/completions",JSONObject().put("model",o.model).put("messages",messages).put("max_tokens",ManualMatch.outputLimit(prompt,s.flag("web_token_economy",true))),providerKey(o.provider,s),45000)
    tokens=UsageMath.tokens(response.optJSONObject("usage"))
    val content=response.getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content")
    val clean=TonePolicy.sanitize(content)

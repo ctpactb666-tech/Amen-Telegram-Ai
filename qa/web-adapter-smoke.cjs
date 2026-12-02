@@ -157,6 +157,15 @@ function smoke(source, log) {
  help.state.message="Почему админ не подтвердил чек?";assert(help.api.snapshot(hp,"11",armedAt,true,false,false,hr).command==="@scm:777:admin","admin action referred to humans");
  assert(help.api.snapshot(hp,"11",armedAt,true,false,false,{...hr,declined:["777"]}).command==="","explicit opt-out respected");
  assert(help.api.snapshot(hp,"11",armedAt,true,false,false,{...hr,scmHelp:false}).command==="","disabled help ignored");
+ const manual=fixture(),mt=manual.api.inspect();manual.state.groupName=true;manual.state.message="Как заказать товар?";
+ const mr={...joining,scmHelp:false,manualRules:[{id:"pack.rule",questions:["как заказать товар"]}]};
+ const ms=manual.api.snapshot(mt,"11",armedAt,true,false,false,mr);
+ assert(ms.command==="@manual:777:pack.rule:Как заказать товар?","custom public knowledge routes locally");
+ assert(manual.api.prepare({...mt,...ms},"AI: Открой каталог")==="prepared","custom public response verifies exact sender and message");
+ assert(manual.api.snapshot(mt,"11",armedAt,true,false,false,{...mr,manualRules:[]}).command==="","deleted manual no longer triggers");
+ assert(manual.api.snapshot(mt,"11",armedAt,true,false,false,{...mr,declined:["777"]}).command==="","manual honors opt out");
+ manual.state.message="Как заказать другой товар?";assert(manual.api.snapshot(mt,"11",armedAt,true,false,false,mr).command==="","unmatched public question ignored");
+ help.state.message="Как купить билеты на сбор?";assert(help.api.snapshot(hp,"11",armedAt,true,false,false,{...hr,scmPublic:false}).command==="","SCM public help disabled");
  const granted={...cr,members:["777"],cloudMembers:["777"],conversation:true};cl.state.customNotice=cloudNotice;assert(cl.api.snapshot(ct,"11",armedAt,true,false,false,granted).command==="@group:777:Да","ordinary yes after consent stays conversation");
  const ordinary=cl.api.snapshot(ct,"11",armedAt,true,false,false,granted);cl.input.textContent="";cl.input.innerText="";assert(cl.api.prepare({...ct,...ordinary},"Да, конечно")==="prepared","ordinary yes verified after consent");
  const mobile=fixture(false,true),md=mobile.api.inspect();assert(mobile.api.prepareNotice(md)==="prepared","touch invitation prepared");assert(mobile.api.commitNotice(md)==="submitted"&&mobile.state.downs===1&&mobile.state.clicks===0,"touch sends mousedown once without click");

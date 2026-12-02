@@ -320,9 +320,9 @@ class MainActivity:ComponentActivity(){
     LinkTile("Онлайн-модели","Groq, OpenRouter, Gemini и другие · пошаговое подключение"){s.put("model_tab","online");nav("Модели")}
     LinkTile("Локальные модели","Скачать компактную модель на телефон"){s.put("model_tab","local");nav("Модели")}
     LinkTile("Свой AI-помощник","HTTPS-адрес, ключ, модель и проверка"){s.put("model_tab","online");s.put("model_provider_open","Свой сервер");nav("Модели")}
-    TextButton(onClick={advanced=!advanced}){Text(if(advanced)"Скрыть резервную модель" else "Дополнительно: резервная модель")}
-    if(advanced){ReplyModelPicker("Локальный резерв",s.get("web_local_fallback"),s.get("web_local_fallback")){s.putDurable("web_local_fallback",it);revision++}
-    Tile("Онлайн-режим","Обработка только после согласия на выбранного провайдера. При 402/429 используется локальный резерв, если он настроен.")}
+    Flag("Резерв при исчерпании квоты","Локальная модель на телефоне; без передачи в другой облачный сервис",s,"web_auto_fallback",true)
+    ReplyModelPicker("Локальный резерв",s.get("web_local_fallback"),WebModelChoice.fallback(this@MainActivity,s)){s.putDurable("web_local_fallback",it);revision++}
+    Tile("Общая база знаний","Готовые ответы из методичек работают с любой моделью без API. Если установлена одна локальная модель, она автоматически станет резервом.")
    }
    3->{
     Flag("Диалог в группах","Общаться с участниками после «Да»",s,"web_group_dialog")
@@ -330,7 +330,7 @@ class MainActivity:ComponentActivity(){
     Flag("Поддерживать беседу","Обычные сообщения после согласия",s,"web_address_conversation",true)
     Flag("Автоматическое приглашение","Одно «Да» для начала общения",s,"web_auto_invite",true)
     Flag("Повторять приглашение раз в час","Только в разрешённых группах и топиках",s,"web_repeat_invite",true)
-    Flag("Помощь SCM Bot","Ответы по публичной справке без согласия на беседу. Админские вопросы — администрации.",s,"web_scm_help",true)
+    LinkTile("Обученные материалы","Добавить или удалить справки и разрешить публичную помощь"){nav("Обучение")}
     TextButton(onClick={advanced=!advanced}){Text(if(advanced)"Скрыть дополнительные правила" else "Дополнительные правила")}
     if(advanced){
      Field("Имена через запятую",s,"web_address_name","Иван Амен, Иван, Ваня, Вань, Ванёк")
@@ -735,7 +735,7 @@ class MainActivity:ComponentActivity(){
  Flag("Диалог в группах","Автоответы по правилам выбранных тем",s,"web_group_dialog")
  Flag("Автоматическое приглашение к общению","После запуска в группе; в личке — при входящем сообщении. Ответ «Да» без команд.",s,"web_auto_invite",true)
  Flag("Повторять приглашение раз в час","Только в разрешённых группах и топиках. Без повторов в личке.",s,"web_repeat_invite",true)
- Flag("Помощь SCM Bot","В разрешённых группах: публичная справка без отправки текста в облако",s,"web_scm_help",true)
+ LinkTile("Обученные материалы","Локальные справки и публичные ответы"){nav("Обучение")}
  Tile("Согласие","«Да» после недавнего приглашения или прямой ответ на него принимаются в личке и выбранном топике. Ответ на чужое сообщение не считается согласием. Согласие действует в текущем сеансе.")
  Flag("При упоминании","Обращение по @username",s,"web_address_mention",true)
  Field("Мой @username",s,"web_address_username")
@@ -811,7 +811,9 @@ class MainActivity:ComponentActivity(){
  if(botHub)LinkTile("Управление ботом","Общие переключатели"){nav("Бот")}else LinkTile("Правила ответов","Общий переключатель и отдельные триггеры"){nav("Правила ответов")}
  }
  "Обучение"->ScreenContent {
- Flag("Самообучение","Подбор подтверждённых знаний и примеров",s,"learning",true)
+ Flag("Самообучение","Подбор подтверждённых знаний и примеров без переобучения модели",s,"learning",true)
+ Flag("Экономия токенов","Готовые ответы локально; короткие запросы к облаку",s,"web_token_economy",true)
+ LearnedManualsPanel(s,revision){revision++}
  Flag("Изучать мои исправления","Использовать одобренные примеры ответов",s,"learn_examples",true)
  LinkTile("Запоминать предпочтения","Личные предпочтения и стиль"){knowledgeFolder=KnowledgeFolder.PREFERENCES.name;nav("Папка знаний")}
  LinkTile("Адаптация по группам","Разрешения и общая манера общения"){nav("Личные чаты Telegram")}

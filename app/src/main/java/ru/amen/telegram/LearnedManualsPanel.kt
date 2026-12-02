@@ -1,0 +1,72 @@
+package ru.amen.telegram
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@Composable internal fun LearnedManualsPanel(s:Store,revision:Int,changed:()->Unit){
+ val store=remember(s){LearnedManuals(s)}
+ var refresh by remember{mutableIntStateOf(0)}
+ val items=remember(revision,refresh){runCatching{store.all()}.getOrDefault(emptyList())}
+ var selected by remember{mutableStateOf(emptySet<String>())}
+ var editing by remember{mutableStateOf(false)}
+ var pack by remember{mutableStateOf<LearnedManual?>(null)}
+ var rule by remember{mutableStateOf<ManualRule?>(null)}
+ var delete by remember{mutableStateOf(false)}
+ var expanded by remember{mutableStateOf(emptySet<String>())}
+ var note by remember{mutableStateOf("")}
+ fun mutate(action:()->Unit){runCatching(action).onSuccess{refresh++;changed();note=""}.onFailure{note=it.message?:"Не удалось сохранить"}}
+ Text("Обученные материалы",fontSize=17.sp,fontWeight=FontWeight.Bold)
+ Text("Наборы знаний · "+items.size+" · "+items.sumOf{it.rules.size}+" ответов. Готовые ответы не расходуют токены API.",fontSize=12.sp,color=AmenMuted)
+ Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+  Button(onClick={pack=null;rule=null;editing=true},modifier=Modifier.weight(1f)){Text("+ Добавить")}
+  TextButton(onClick={delete=true},enabled=selected.isNotEmpty()){Text("Удалить ("+selected.size+")")}
+ }
+ if(items.isEmpty())Text("Нет методичек. Добавь свой вопрос и проверенный ответ.",color=AmenMuted)
+ items.forEach{m->
+  Card(colors=CardDefaults.cardColors(containerColor=AmenPanel),modifier=Modifier.fillMaxWidth()){
+   Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+    Row(verticalAlignment=Alignment.CenterVertically){
+     Checkbox(m.id in selected,{v->selected=if(v)selected+m.id else selected-m.id})
+     Column(Modifier.weight(1f)){Text(m.title,fontWeight=FontWeight.SemiBold);Text(m.rules.size.toString()+" ответов · "+if(m.enabled)"Активен" else "Выключен",fontSize=11.sp,color=AmenMuted)}
+     Switch(m.enabled,{v->mutate{store.configure(m.id,v,m.publicUse)}})
+    }
+    Row(verticalAlignment=Alignment.CenterVertically){
+     Checkbox(m.publicUse,{v->mutate{store.configure(m.id,m.enabled,v)}})
+     Text("Разрешить публичную помощь без согласия на беседу",fontSize=12.sp,modifier=Modifier.weight(1f))
+    }
+    Row{TextButton(onClick={expanded=if(m.id in expanded)expanded-m.id else expanded+m.id}){Text(if(m.id in expanded)"Свернуть" else "Просмотреть")}
+     TextButton(onClick={pack=m;rule=null;editing=true}){Text("Добавить ответ")}}
+    if(m.id in expanded)m.rules.forEach{r->
+     HorizontalDivider(color=AmenBorder)
+     Text(r.questions.firstOrNull()?:r.id,fontWeight=FontWeight.Medium)
+     Text(r.answer,fontSize=12.sp,color=AmenMuted)
+     Row{TextButton(onClick={pack=m;rule=r;editing=true}){Text("Изменить")};TextButton(onClick={mutate{store.removeRule(m.id,r.id)}}){Text("Удалить ответ")}}
+    }
+   }
+  }
+ }
+ if(note.isNotBlank())Text(note,color=MaterialTheme.colorScheme.error,fontSize=12.sp)
+ if(delete)AlertDialog(onDismissRequest={delete=false},title={Text("Удалить выбранные наборы?")},text={Text("Все ответы внутри выбранных наборов удалятся из рабочей памяти. Они не будут восстановлены при перезапуске.")},confirmButton={TextButton(onClick={mutate{store.remove(selected)};selected=emptySet();delete=false}){Text("Удалить")}},dismissButton={TextButton(onClick={delete=false}){Text("Отмена")}})
+ if(editing){
+  var title by remember(pack?.id,rule?.id){mutableStateOf(pack?.title.orEmpty())}
+  var questions by remember(pack?.id,rule?.id){mutableStateOf(rule?.questions?.joinToString("\n").orEmpty())}
+  var answer by remember(pack?.id,rule?.id){mutableStateOf(rule?.answer.orEmpty())}
+  var publicUse by remember(pack?.id,rule?.id){mutableStateOf(pack?.publicUse?:false)}
+  var error by remember{mutableStateOf("")}
+  AlertDialog(onDismissRequest={editing=false},title={Text(if(rule!=null)"Изменить ответ" else "Новый учебный материал")},text={Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+   OutlinedTextField(title,{title=it},label={Text("Название набора")},singleLine=true)
+   OutlinedTextField(questions,{questions=it},label={Text("Варианты вопроса, каждый с новой строки")},minLines=3)
+   OutlinedTextField(answer,{answer=it},label={Text("Проверенный ответ")},minLines=4)
+   Row(verticalAlignment=Alignment.CenterVertically){Checkbox(publicUse,{publicUse=it});Text("Разрешить публичный ответ без предварительного согласия",fontSize=12.sp)}
+   Text("В автоответах используй только сведения, которые можно сообщать другим людям.",fontSize=11.sp,color=AmenMuted)
+   if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
+  }},confirmButton={TextButton(enabled=title.isNotBlank()&&questions.isNotBlank()&&answer.isNotBlank(),onClick={runCatching{store.save(title,questions,answer,publicUse,pack?.id,rule?.id)}.onSuccess{editing=false;refresh++;changed()}.onFailure{error=it.message?:"Ошибка сохранения"}}){Text("Сохранить")}},dismissButton={TextButton(onClick={editing=false}){Text("Отмена")}})
+ }
+}

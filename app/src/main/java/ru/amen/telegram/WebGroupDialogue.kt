@@ -38,7 +38,9 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
   val cloud=WebModelChoice.cloudNotice(s,model)
   if(!t.peer.startsWith("-"))return JSONObject().put("privateInvite",invitePending(t,model)).put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("noticeStamp",noticeStamp(t,model)).put("noticeSince",WebInvitationRun.since(run)).put("cloudGranted",online.granted(s,t,"private",model)).toString()
   return JSONObject().put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("noticeStamp",noticeStamp(t,model)).put("noticeSince",WebInvitationRun.since(run)).put("enabled",s.flag("web_group_dialog",false))
-   .put("scmHelp",s.flag("web_scm_help",true))
+   .put("scmHelp",LearnedManuals(s).scmAvailable())
+   .put("scmPublic",LearnedManuals(s).scmPublic())
+   .put("manualRules",LearnedManuals(s).publicRules())
    .put("declined",JSONArray((declined[t]?:emptySet<String>()).toList()))
    .put("scmFollowup",JSONArray(helpUntil.filter{it.key.first==t&&it.value>android.os.SystemClock.elapsedRealtime()}.keys.map{it.second}))
    .put("members",JSONArray((members[t]?:emptySet<String>()).toList()))
@@ -65,15 +67,23 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
   return "Отлично, давай общаться! 😊"
  }
  fun scmAnswer(t:WebReplyPolicy.Target,command:String):String? {
-  if(!t.peer.startsWith("-")||!s.flag("web_scm_help",true)||!command.matches(Regex("@scm:[1-9][0-9]{0,18}:[a-z]+")))return null
+  if(!t.peer.startsWith("-")||!command.matches(Regex("@scm:[1-9][0-9]{0,18}:[a-z]+")))return null
   val who=id(command)?:return null
   if(who in (declined[t]?:emptySet<String>()))return null
-  val answer=ScmPublicHelp.answer(command)?:return null
+  val answer=LearnedManuals(s).scmAnswer(command.substringAfterLast(':'),hasMember(t,who))?:return null
   val now=android.os.SystemClock.elapsedRealtime()
   helpUntil.entries.removeAll{it.value<=now}
   if(helpUntil.size>=200&&!helpUntil.containsKey(t to who))helpUntil.remove(helpUntil.keys.first())
   if(command.endsWith(":admin"))helpUntil.remove(t to who) else helpUntil[t to who]=now+120000L
   return answer
+ }
+ fun manualAnswer(t:WebReplyPolicy.Target,command:String):String?{
+  if(!t.peer.startsWith("-")||!command.startsWith("@manual:"))return null
+  val parts=command.split(':',limit=4)
+  if(parts.size!=4||parts[3].length>500)return null
+  val who=id(command)?:return null
+  if(who in (declined[t]?:emptySet<String>()))return null
+  return LearnedManuals(s).publicAnswer(parts[2],parts[3])
  }
  fun query(t:WebReplyPolicy.Target,command:String):String?{
   if(!command.startsWith("@group:")||!s.flag("web_group_dialog",false)||!t.peer.startsWith("-"))return null

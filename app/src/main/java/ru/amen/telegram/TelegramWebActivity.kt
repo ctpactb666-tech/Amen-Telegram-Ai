@@ -633,7 +633,7 @@ class TelegramWebActivity:Activity(){
      if(!active||!ActivityGate.allowed(s)||!allowedSaved(first.target,first.title))continue
      val replyModel=modelFor(first.target)
      var rememberedQuestion:String?=null
-     val answer=if(next.command.startsWith("@scm:"))groupDialogue.scmAnswer(first.target,next.command)?:continue else if(groupDialogue.isControl(next.command)){
+     val answer=if(next.command.startsWith("@manual:"))groupDialogue.manualAnswer(first.target,next.command)?:continue else if(next.command.startsWith("@scm:"))groupDialogue.scmAnswer(first.target,next.command)?:continue else if(groupDialogue.isControl(next.command)){
        val sender=next.command.substringAfter(':')
        if(next.command.startsWith("@joincloud:")&&next.cloudNotice!=WebModelChoice.cloudNotice(s,replyModel))continue
        val response=groupDialogue.control(first.target,next.command)?:continue
@@ -672,6 +672,8 @@ class TelegramWebActivity:Activity(){
      if(next.command.startsWith("@group:")&&groupDialogue.query(first.target,next.command)==null)continue
      if(next.command=="@private-invite"){if(!groupDialogue.invitePending(first.target,modelFor(first.target)))continue;groupDialogue.markAttempt(first.target,modelFor(first.target))}
      val out=if(next.command=="@private-invite")answer else LocalReplyProtocol.webDisclose(answer)
+     if(next.command.startsWith("@manual:")&&groupDialogue.manualAnswer(first.target,next.command)!=answer)continue
+     if(next.command.startsWith("@scm:")&&groupDialogue.scmAnswer(first.target,next.command)!=answer)continue
      val state=submit(next.expected(),out,false)
      if(!WebReplyPolicy.canContinueAfterSend(state))error(WebReplyPolicy.sendFailure(state))
      sentAt=System.currentTimeMillis()
