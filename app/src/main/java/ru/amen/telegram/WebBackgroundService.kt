@@ -29,8 +29,8 @@ class WebBackgroundService:Service(){
  private var terminalHttp=false
  private class RetryConnection(message:String):Exception(message)
  private var wake:PowerManager.WakeLock?=null
- private data class Snap(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String,val cloudNotice:String=""){
-  fun expected()=JSONObject().put("peer",target.peer).put("topic",target.topic).put("route",target.route).put("title",title).put("mid",mid.toString()).put("command",command).put("cloudNotice",cloudNotice)
+ private data class Snap(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String,val cloudNotice:String="",val noticeRef:String="",val pending:Boolean=false){
+  fun expected()=JSONObject().put("peer",target.peer).put("topic",target.topic).put("route",target.route).put("title",title).put("mid",mid.toString()).put("command",command).put("cloudNotice",cloudNotice).put("noticeRef",noticeRef)
  }
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onCreate(){super.onCreate();s=Store(this);getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("amen_web_service","Amen · фоновый Web",NotificationManager.IMPORTANCE_LOW));getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("amen_web_failure","Amen · ошибки Web",NotificationManager.IMPORTANCE_DEFAULT))}
@@ -137,16 +137,18 @@ class WebBackgroundService:Service(){
       if(result=="submitted"){groupDialogue.markSubmitted(row.target,model(row));publish("Приглашение к общению отправлено · "+row.title)}else {s.log(WebReplyPolicy.sendFailure(result));publish("Приглашение без подтверждения · без повтора · "+row.title,true)}
      delay(1000)
      current=awaitTarget(row)
-     baselines[row.target]=current.mid
+     // Keep the cursor: a fast yes may have arrived while confirming the invitation.
      continue
     }
     val last=baselines[row.target]?:current.mid
     val next=read(current,last,armed,true,row.target in consent,s.flag("web_voice_premium",true)&&(voiceConsent[row.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(row.target,model(row),onlineSession))
     if(next==null||next.target!=row.target||next.title!=row.title){
-     consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear()
+     if(next!=null){consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear()}
      publish("Web не подтверждает чат · ожидание")
-     current=awaitTarget(row);baselines[row.target]=current.mid;continue
+     current=awaitTarget(row);continue
     }
+    groupDialogue.rememberNotice(row.target,model(row),next.noticeRef)
+    if(next.pending){publish("Распознаю согласие · "+row.title,true);continue}
     publish("Чат проверен · "+row.title,true)
     if(WebReplyPolicy.eligible(row.target,next.target,next.mid,last,next.stamp,armed,System.currentTimeMillis())){
      baselines[row.target]=next.mid
@@ -155,8 +157,9 @@ class WebBackgroundService:Service(){
      if(cmd=="/amen_revoke"){onlineSession.forget(row.target);consent.remove(row.target);voiceConsent.remove(row.target);dialogue.forget(row.target);contextual.remove(row.target)}
      val control=groupDialogue.isControl(cmd)||cmd in listOf("/amen_ai_chat","/amen_cloud_chat","/amen_ai_dialog","/amen_ai_voice","/amen_revoke")
      if(cmd.isNotBlank()){
-      if(!control)delay((3000L-(System.currentTimeMillis()-lastSend)).coerceAtLeast(0L))
+      if(!control)delay((1500L-(System.currentTimeMillis()-lastSend)).coerceAtLeast(0L))
       if(!allowed(row)||!ActivityGate.allowed(s))continue
+      if(cmd.startsWith("@join")||cmd=="/amen_cloud_chat"||cmd=="/amen_ai_chat"){publish("Согласие распознано · "+row.title,true);s.log("Web: получено согласие на диалог")}
       val replyModel=model(row)
       var rememberedQuestion:String?=null
       val answer=if(groupDialogue.isControl(cmd)){
@@ -249,7 +252,7 @@ class WebBackgroundService:Service(){
    val o=JSONObject(JSONTokener(raw).nextValue() as String);val t=o.getJSONObject("target")
    val target=WebReplyPolicy.Target(t.getString("peer"),t.getString("topic"),t.getString("route"))
    if(!target.valid())return null
-   Snap(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"),o.optString("cloudNotice"))
+   Snap(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"),o.optString("cloudNotice"),o.optString("noticeRef"),o.optBoolean("pending"))
   }.getOrNull()
  }
  private fun closeClient(){

@@ -14,12 +14,17 @@ internal class WebGroupDialogue(private val s:Store){
  fun invitePending(t:WebReplyPolicy.Target,model:String)=t.valid()&&s.get(noticeKey(t,model)).isBlank()&&s.flag("web_auto_invite",true)
  fun markAttempt(t:WebReplyPolicy.Target,model:String){s.putDurable(noticeKey(t,model),"attempted")}
  fun markSubmitted(t:WebReplyPolicy.Target,model:String){s.putDurable(noticeKey(t,model),"submitted")}
+ private fun referenceKey(t:WebReplyPolicy.Target,model:String)=noticeKey(t,model)+"_mid"
+ fun rememberNotice(t:WebReplyPolicy.Target,model:String,mid:String){
+  if(t.valid()&&mid.matches(Regex("[1-9][0-9]{0,18}"))&&s.get(referenceKey(t,model))!=mid)s.putDurable(referenceKey(t,model),mid)
+ }
+ private fun noticeRef(t:WebReplyPolicy.Target,model:String)=s.get(referenceKey(t,model)).takeIf{it.matches(Regex("[1-9][0-9]{0,18}"))}.orEmpty()
  fun hasMember(t:WebReplyPolicy.Target,sender:String)=sender in (members[t]?:emptySet<String>())
  fun settings(t:WebReplyPolicy.Target?,model:String,online:WebOnlineSession):String{
   if(t==null)return "null"
   val cloud=WebModelChoice.cloudNotice(s,model)
-  if(!t.peer.startsWith("-"))return JSONObject().put("privateInvite",invitePending(t,model)).put("cloudNotice",cloud).put("cloudGranted",online.granted(s,t,"private",model)).toString()
-  return JSONObject().put("cloudNotice",cloud).put("enabled",s.flag("web_group_dialog",false))
+  if(!t.peer.startsWith("-"))return JSONObject().put("privateInvite",invitePending(t,model)).put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("cloudGranted",online.granted(s,t,"private",model)).toString()
+  return JSONObject().put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("enabled",s.flag("web_group_dialog",false))
    .put("members",JSONArray((members[t]?:emptySet<String>()).toList()))
    .put("cloudMembers",JSONArray((members[t]?:emptySet<String>()).filter{online.granted(s,t,it,model)}))
    .put("name",s.get("web_address_name","Иван Амен, Иван, Ваня, Вань, Ванёк"))

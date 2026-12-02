@@ -12,7 +12,7 @@ object PerformancePolicy{
   return base.copy(keepSeconds=if(keep)minOf(base.keepSeconds,30) else 0)
  }
  fun webInterval(interactive:Boolean,economy:Boolean,saver:Boolean,thermal:Int?):Long=
-  if(saver||(thermal?:0)>=2)12000L else if(!interactive&&economy)12000L else 3000L
+  if((thermal?:0)>=2)12000L else if(saver)6000L else if(!interactive&&economy)3000L else 1200L
  fun uiInterval(running:Boolean)=if(running)2000L else 5000L
  fun plan(mode:PerformanceMode,cores:Int,saver:Boolean,thermal:Int?,keep:Boolean):PerformancePlan{
   val reduced=saver||(thermal!=null&&thermal>=2)

@@ -111,6 +111,15 @@ function smoke(source, log) {
  const ci=fixture(),cit=ci.api.inspect();assert(ci.api.prepareNotice(cit,cloudNotice)==="prepared"&&ci.input.textContent===cloudNotice,"cloud notice inserted directly");assert(ci.api.commitNotice(cit,cloudNotice)==="submitted","cloud notice sends once");
  const newer=fixture();newer.head.dataset.peerId="123";newer.input.dataset.peerId="123";newer.bubble.dataset.peerId="123";newer.prior.dataset.peerId="123";newer.head.dataset.threadId="";newer.state.noticeKind="private";newer.state.customNotice="Что нового?";newer.prior.classList.contains=x=>x==="is-in";newer.bubble.classList.contains=x=>x==="is-out";
  const nt=newer.api.inspect();assert(newer.api.snapshot(nt,"10",armedAt-2000,true,true).command==="@text:Что нового?","earlier incoming processed before newer outgoing");
+ const delayed=fixture(),dt=delayed.api.inspect();delayed.state.groupName=true;delayed.state.message="Да";delayed.bubble.dataset.replyToMid="11";delayed.bubble.dataset.replyToPeerId="-123";
+ assert(delayed.api.snapshot(dt,"11",armedAt,true,false,false,{...cr,noticeRef:"11"}).command==="@joincloud:777","yes to previously verified unmounted invitation");
+ assert(delayed.api.snapshot(dt,"11",armedAt,true,false,false,{...cr,noticeRef:"10"}).command==="","unrelated reference cannot grant");
+ delayed.bubble.dataset.replyToPeerId="-456";assert(delayed.api.snapshot(dt,"11",armedAt,true,false,false,{...cr,noticeRef:"11"}).command==="","different peer cannot grant by stored ID");delayed.bubble.dataset.replyToPeerId="-123";
+ delayed.state.noticeKind="group";delayed.state.customNotice=cloudNotice.replace("Напиши","\u200b\nНапиши").replace("сообщения","сообщения\u00a0");
+ assert(delayed.api.snapshot(dt,"11",armedAt,true,false,false,cr).command==="@joincloud:777","invitation line wrapping and invisible characters");
+ assert(delayed.api.snapshot(dt,"11",armedAt,true,false,false,cr).noticeRef==="11","cache observed outgoing invitation reference");
+ delayed.state.groupName=false;const pending=delayed.api.snapshot(dt,"11",armedAt,true,false,false,cr);assert(pending.pending&&pending.mid==="11","hold cursor until sender DOM arrives");
+ delayed.state.groupName=true;assert(delayed.api.snapshot(dt,"11",armedAt,true,false,false,cr).command==="@joincloud:777","consent processed after sender is rendered");
  const granted={...cr,members:["777"],cloudMembers:["777"],conversation:true};cl.state.customNotice=cloudNotice;assert(cl.api.snapshot(ct,"11",armedAt,true,false,false,granted).command==="@group:777:Да","ordinary yes after consent stays conversation");
  const ordinary=cl.api.snapshot(ct,"11",armedAt,true,false,false,granted);cl.input.textContent="";cl.input.innerText="";assert(cl.api.prepare({...ct,...ordinary},"Да, конечно")==="prepared","ordinary yes verified after consent");
  const mobile=fixture(false,true),md=mobile.api.inspect();assert(mobile.api.prepareNotice(md)==="prepared","touch invitation prepared");assert(mobile.api.commitNotice(md)==="submitted"&&mobile.state.downs===1&&mobile.state.clicks===0,"touch sends mousedown once without click");
