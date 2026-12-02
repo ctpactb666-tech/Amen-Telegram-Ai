@@ -24,6 +24,14 @@ internal object WebModelChoice {
   val o=online(value)?:return ReplyModel.ready(context,value)
   return endpoint(s,o)!=null&&runCatching{s.secret("key_"+o.provider).trim().let{it.isNotBlank()&&it.none{c->c.isWhitespace()||c.isISOControl()}}}.getOrDefault(false)&&ModelPolicy.allowed(ModelPolicy.mode(s),o.provider,ModelPolicy.freeConfirmed(s,o.provider,o.model))
  }
+ fun cloudBody(s:Store,value:String):String? {
+  val o=online(value)?:return null
+  val endpoint=endpoint(s,o)?:return null
+  val host=URI(endpoint).host
+  return "Привет! Я ИИ-помощник. Можем общаться? Твои новые сообщения будут обрабатываться через "+o.provider+" ("+host+") без истории чата. Напиши «Да». Для отказа — «Отключить ответы ИИ»."
+ }
+ fun cloudNotice(s:Store,value:String):String=cloudBody(s,value)?.let{LocalReplyProtocol.disclose(it,s.get("personal_ai_name","Иван Амен AI"))}.orEmpty()
+ fun consentConfig(s:Store,value:String):String?=online(value)?.let{o->endpoint(s,o)?.let{value+"|"+it}}
  fun configured(s:Store)=providers.mapNotNull{p->s.get("model_"+p).trim().takeIf{it.isNotBlank()}?.let{encode(p,it)}?.takeIf{online(it)!=null}}
  fun options(context:Context,s:Store)=configured(s)+ReplyModel.installed(context).map{it.name}
  fun fallback(context:Context,s:Store):String=s.get("web_local_fallback").takeIf{ReplyModel.ready(context,it)}.orEmpty()
@@ -44,6 +52,12 @@ internal class WebOnlineSession {
  private fun key(t:WebReplyPolicy.Target,sender:String,config:String)=t.peer+"|"+t.topic+"|"+sender+"|"+config
  fun allowed(t:WebReplyPolicy.Target,sender:String,config:String)=key(t,sender,config) in grants
  fun grant(t:WebReplyPolicy.Target,sender:String,config:String){forget(t,sender);grants.add(key(t,sender,config))}
+ fun acceptNotice(s:Store,t:WebReplyPolicy.Target,sender:String,model:String,notice:String):Boolean {
+  val config=WebModelChoice.consentConfig(s,model)?:return false
+  if(notice.isBlank()||notice!=WebModelChoice.cloudNotice(s,model))return false
+  if(if(t.peer.startsWith("-"))!sender.matches(Regex("[1-9][0-9]{0,18}")) else sender!="private")return false
+  grant(t,sender,config);return true
+ }
  fun noticeOnce(t:WebReplyPolicy.Target,sender:String,config:String)=notices.add(key(t,sender,config))
  fun fallbackStatus(status:Int)=status==402||status==429
  fun answer(context:Context,s:Store,target:WebReplyPolicy.Target,command:String,query:String,model:String,conversation:String):String?{
@@ -62,7 +76,7 @@ internal class WebOnlineSession {
   // Local quick replies are permitted only after the existing local opt-in gate. Never send this text to a provider.
   DialoguePolicy.quick(query,java.time.LocalTime.now().hour,s.flag("reply_social_emoji",true),conversation.isNotBlank())?.let{return "Amen AI: "+it}
   if(!allowed(target,sender,config)){
-   if(noticeOnce(target,sender,config))return "Могу отвечать через облачный ИИ "+o.provider+". Новые сообщения будут передаваться на "+endpoint+" без истории переписки. Если согласен, напиши: "+phrase+". Для отказа напиши «Отключить ответы ИИ»."
+   if(noticeOnce(target,sender,config))return WebModelChoice.cloudBody(s,model)
    return local()
   }
   if(SystemClock.elapsedRealtime()<(blocked[config]?:0L))return local()

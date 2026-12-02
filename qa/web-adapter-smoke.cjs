@@ -18,7 +18,7 @@ function smoke(source, log) {
   const tr=Object.assign(el(),{closest:()=>null,getAttribute:k=>k==="aria-busy"&&state.transcriptPending?"true":"false",classList:{contains:k=>k==="is-error"&&state.transcriptError}});Object.defineProperty(tr,"textContent",{get:()=>state.transcript||""});
   const groupName=el({peerId:"777"});
   const bubble=Object.assign(el({mid:"12",peerId:"-123",timestamp:String(stamp)}),{classList:{contains:x=>x==="is-in"&&!state.outgoing},matches:()=>!!state.forwarded,querySelectorAll:s=>s===".name[data-peer-id]"&&state.groupName?[groupName]:s===".bubble-content > .message"?[body]:s===".audio-to-text-button"&&state.voice?[vb]:s===".audio-transcribed-text"&&state.transcript?[tr]:[]});
-  const priorBody=Object.assign(el(),{cloneNode:()=>({textContent:state.noticeKind==="group"?GROUP_NOTICE:PRIVATE_NOTICE,querySelectorAll:()=>[]})});
+  const priorBody=Object.assign(el(),{cloneNode:()=>({textContent:state.customNotice||(state.noticeKind==="group"?GROUP_NOTICE:PRIVATE_NOTICE),querySelectorAll:()=>[]})});
   const prior=Object.assign(el({mid:"11",peerId:"-123",timestamp:String(stamp-1)}),{classList:{contains:x=>x==="is-out"},matches:()=>false,querySelectorAll:s=>s===".bubble-content > .message"?[priorBody]:[]});
   const senderAvatar=el({peerId:"-456"});
   const sender=Object.assign(el(),{querySelectorAll:()=>[senderAvatar]});
@@ -100,6 +100,15 @@ function smoke(source, log) {
  gr.bubble.dataset.replyToMid="11";gr.state.message="Что думаешь";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,{...rules,nameEnabled:false,mention:false,question:false,reply:true}).command==="@group:777:Что думаешь","reply to own message without redundant reply peer attribute");
  gr.bubble.dataset.replyToPeerId="-456";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,{...rules,nameEnabled:false,mention:false,question:false,reply:true}).command==="","cross peer reply blocked");delete gr.bubble.dataset.replyToPeerId;
  pi.state.message="Да";pi.bubble.dataset.replyToMid="11";pi.bubble.dataset.replyToPeerId="123";assert(pi.api.snapshot(pid,"11",armedAt,true).command==="/amen_ai_chat","private quoted yes");
+ const cloudNotice="🤖 Amen AI · Автоответчик\nПривет! Твои новые сообщения обрабатывает Groq (api.groq.com). Напиши «Да».";
+ const cl=fixture(),ct=cl.api.inspect();cl.state.noticeKind="group";cl.state.groupName=true;cl.state.message="Да";cl.state.customNotice=cloudNotice;
+ const cr={...joining,cloudNotice};
+ const cs=cl.api.snapshot(ct,"11",armedAt,true,false,false,cr);assert(cs.command==="@joincloud:777","single cloud consent via plain yes");assert(cs.cloudNotice===cloudNotice,"notice bound to snapshot");
+ assert(cl.api.prepare({...ct,...cs,mid:"12",command:cs.command},"Отлично")==="prepared","cloud join verified before sending");
+ cl.state.customNotice="";assert(cl.api.snapshot(ct,"11",armedAt,true,false,false,cr).command==="@join:777","old local notice cannot grant cloud");
+ const cp=fixture();cp.head.dataset.peerId="123";cp.input.dataset.peerId="123";cp.bubble.dataset.peerId="123";cp.prior.dataset.peerId="123";cp.head.dataset.threadId="";cp.state.noticeKind="private";cp.state.customNotice=cloudNotice;cp.state.message="Да";
+ const cpt=cp.api.inspect();assert(cp.api.snapshot(cpt,"11",armedAt,true,false,false,{cloudNotice,privateInvite:true}).command==="/amen_cloud_chat","single private cloud consent");
+ const ci=fixture(),cit=ci.api.inspect();assert(ci.api.prepareNotice(cit,cloudNotice)==="prepared"&&ci.input.textContent===cloudNotice,"cloud notice inserted directly");assert(ci.api.commitNotice(cit,cloudNotice)==="submitted","cloud notice sends once");
  const mobile=fixture(false,true),md=mobile.api.inspect();assert(mobile.api.prepareNotice(md)==="prepared","touch invitation prepared");assert(mobile.api.commitNotice(md)==="submitted"&&mobile.state.downs===1&&mobile.state.clicks===0,"touch sends mousedown once without click");
  const confirmed=fixture(),cd={...confirmed.api.inspect(),mid:"11"};assert(confirmed.api.confirmSent(cd,"Ответ")==="pending","incoming message cannot confirm sending");
  confirmed.state.outgoing=true;confirmed.bubble.classList.contains=x=>x==="is-out";confirmed.state.message="Ответ";assert(confirmed.api.confirmSent(cd,"Ответ")==="observed","new matching outgoing message detected");assert(confirmed.api.confirmSent({...cd,mid:"12"},"Ответ")==="pending","old outgoing message does not confirm sending");

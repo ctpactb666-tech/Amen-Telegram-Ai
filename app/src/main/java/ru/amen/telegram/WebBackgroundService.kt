@@ -29,8 +29,8 @@ class WebBackgroundService:Service(){
  private var terminalHttp=false
  private class RetryConnection(message:String):Exception(message)
  private var wake:PowerManager.WakeLock?=null
- private data class Snap(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String){
-  fun expected()=JSONObject().put("peer",target.peer).put("topic",target.topic).put("route",target.route).put("title",title).put("mid",mid.toString()).put("command",command)
+ private data class Snap(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String,val cloudNotice:String=""){
+  fun expected()=JSONObject().put("peer",target.peer).put("topic",target.topic).put("route",target.route).put("title",title).put("mid",mid.toString()).put("command",command).put("cloudNotice",cloudNotice)
  }
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onCreate(){super.onCreate();s=Store(this);getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("amen_web_service","Amen · фоновый Web",NotificationManager.IMPORTANCE_LOW));getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("amen_web_failure","Amen · ошибки Web",NotificationManager.IMPORTANCE_DEFAULT))}
@@ -130,18 +130,18 @@ class WebBackgroundService:Service(){
     if(NetworkRecovery.snapshot(applicationContext).offline)throw RetryConnection("Нет сети Android")
     check(allowed(row)){"Разрешения или модель изменились. Перезапусти службу."}
     if(!ActivityGate.allowed(s)){publish("Пауза по расписанию");consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear();continue}
-    if(row.target.peer.startsWith("-")&&s.flag("web_group_dialog",false)&&groupDialogue.invitePending(row.target)){
-     groupDialogue.markAttempt(row.target)
+    if(row.target.peer.startsWith("-")&&s.flag("web_group_dialog",false)&&groupDialogue.invitePending(row.target,model(row))){
+     groupDialogue.markAttempt(row.target,model(row))
      val result=sendGroupNotice(current,row)
      if(!WebReplyPolicy.canContinueAfterSend(result))error(WebReplyPolicy.sendFailure(result))
-      if(result=="submitted"){groupDialogue.markSubmitted(row.target);publish("Приглашение к общению отправлено · "+row.title)}else {s.log(WebReplyPolicy.sendFailure(result));publish("Приглашение без подтверждения · без повтора · "+row.title,true)}
+      if(result=="submitted"){groupDialogue.markSubmitted(row.target,model(row));publish("Приглашение к общению отправлено · "+row.title)}else {s.log(WebReplyPolicy.sendFailure(result));publish("Приглашение без подтверждения · без повтора · "+row.title,true)}
      delay(1000)
      current=awaitTarget(row)
      baselines[row.target]=current.mid
      continue
     }
     val last=baselines[row.target]?:current.mid
-    val next=read(current,last,armed,true,row.target in consent,s.flag("web_voice_premium",true)&&(voiceConsent[row.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(row.target))
+    val next=read(current,last,armed,true,row.target in consent,s.flag("web_voice_premium",true)&&(voiceConsent[row.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(row.target,model(row)))
     if(next==null||next.target!=row.target||next.title!=row.title){
      consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear()
      publish("Web не подтверждает чат · ожидание")
@@ -153,16 +153,23 @@ class WebBackgroundService:Service(){
      val cmd=next.command
      if(cmd.startsWith("@leave:"))onlineSession.forget(row.target,cmd.substringAfter(":"))
      if(cmd=="/amen_revoke"){onlineSession.forget(row.target);consent.remove(row.target);voiceConsent.remove(row.target);dialogue.forget(row.target);contextual.remove(row.target)}
-     val control=groupDialogue.isControl(cmd)||cmd in listOf("/amen_ai_chat","/amen_ai_dialog","/amen_ai_voice","/amen_revoke")
+     val control=groupDialogue.isControl(cmd)||cmd in listOf("/amen_ai_chat","/amen_cloud_chat","/amen_ai_dialog","/amen_ai_voice","/amen_revoke")
      if(cmd.isNotBlank()){
       if(!control)delay((3000L-(System.currentTimeMillis()-lastSend)).coerceAtLeast(0L))
       if(!allowed(row)||!ActivityGate.allowed(s))continue
       val replyModel=model(row)
       var rememberedQuestion:String?=null
-      val answer=if(groupDialogue.isControl(cmd))groupDialogue.control(row.target,cmd)?:continue else when(cmd){
-       "@private-invite"->"🤖 Иван Амен AI · Автоответчик. Привет! Я автоматический помощник. Если разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения и отвечать без записи переписки в Amen, напиши «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ»."
+      val answer=if(groupDialogue.isControl(cmd)){
+        val sender=cmd.substringAfter(':')
+        if(cmd.startsWith("@joincloud:")&&next.cloudNotice!=WebModelChoice.cloudNotice(s,replyModel))continue
+        val response=groupDialogue.control(row.target,cmd)?:continue
+        if(cmd.startsWith("@joincloud:")&&groupDialogue.hasMember(row.target,sender))onlineSession.acceptNotice(s,row.target,sender,replyModel,next.cloudNotice)
+        response
+       }else when(cmd){
+       "@private-invite"->WebModelChoice.cloudNotice(s,replyModel).ifBlank{"🤖 Иван Амен AI · Автоответчик. Привет! Я автоматический помощник. Если разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения и отвечать без записи переписки в Amen, напиши «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ»."}
        LocalReplyProtocol.HELP->WebReplyPolicy.NOTICE
-       "/amen_ai_chat"->{consent.add(row.target);contextual.remove(row.target);dialogue.forget(row.target);"Спасибо! Теперь можешь писать обычным текстом. Для отказа напиши «Отключить ответы ИИ»."}
+       "/amen_cloud_chat"->{if(!onlineSession.acceptNotice(s,row.target,"private",replyModel,next.cloudNotice))continue;consent.add(row.target);contextual.remove(row.target);dialogue.forget(row.target);"Отлично, давай общаться! 😊"}
+       "/amen_ai_chat"->{consent.add(row.target);contextual.remove(row.target);dialogue.forget(row.target);"Отлично, давай общаться! 😊"}
         "/amen_ai_dialog"->{consent.add(row.target);contextual.add(row.target);dialogue.forget(row.target);"Диалог с памятью в ОЗУ до 5 минут включён. Отзыв: /amen_revoke."}
        "/amen_ai_voice"->{if(s.flag("web_voice_premium",true)){voiceConsent[row.target]=System.currentTimeMillis()+120000L;"Отправь одно голосовое в течение двух минут для расшифровки Telegram."}else "Расшифровка отключена."}
        "/amen_revoke"->"Согласие отозвано."
@@ -184,12 +191,12 @@ class WebBackgroundService:Service(){
       currentCoroutineContext().ensureActive()
       if(cmd.startsWith("@group:")&&groupDialogue.query(row.target,cmd)==null)continue
       if(!allowed(row)||!ActivityGate.allowed(s)||replyModel!=model(row)||System.currentTimeMillis()-next.stamp>WebReplyPolicy.MAX_RESPONSE_AGE_MS)continue
-      if(cmd=="@private-invite"){if(!groupDialogue.invitePending(row.target))continue;groupDialogue.markAttempt(row.target)}
+      if(cmd=="@private-invite"){if(!groupDialogue.invitePending(row.target,model(row)))continue;groupDialogue.markAttempt(row.target,model(row))}
       val result=send(next,if(cmd=="@private-invite")answer else LocalReplyProtocol.disclose(answer,s.get("personal_ai_name","Иван Амен AI")),row)
       if(!WebReplyPolicy.canContinueAfterSend(result))error(WebReplyPolicy.sendFailure(result))
        lastSend=System.currentTimeMillis()
        if(result=="submitted"){
-        if(cmd=="@private-invite")groupDialogue.markSubmitted(row.target)
+        if(cmd=="@private-invite")groupDialogue.markSubmitted(row.target,model(row))
         if(row.target in contextual)rememberedQuestion?.let{dialogue.record(row.target,it,answer,System.currentTimeMillis())}
         s.log("Web фон: исходящее сообщение обнаружено в чате");publish("Ответ появился в чате · "+row.title,true)
        }else{s.log(WebReplyPolicy.sendFailure(result));publish("Ответ без подтверждения · без повтора · "+row.title,true)}
@@ -241,7 +248,7 @@ class WebBackgroundService:Service(){
    val o=JSONObject(JSONTokener(raw).nextValue() as String);val t=o.getJSONObject("target")
    val target=WebReplyPolicy.Target(t.getString("peer"),t.getString("topic"),t.getString("route"))
    if(!target.valid())return null
-   Snap(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"))
+   Snap(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"),o.optString("cloudNotice"))
   }.getOrNull()
  }
  private fun closeClient(){
@@ -303,11 +310,11 @@ class WebBackgroundService:Service(){
   }
   throw RetryConnection(detail)
  }
- private suspend fun sendGroupNotice(next:Snap,row:WebBookmark):String?=sendChecked(next,"",row,true)
+ private suspend fun sendGroupNotice(next:Snap,row:WebBookmark):String?=sendChecked(next,WebModelChoice.cloudNotice(s,model(row)),row,true)
  private suspend fun send(next:Snap,text:String,row:WebBookmark):String?=sendChecked(next,text,row,false)
  private suspend fun sendChecked(next:Snap,text:String,row:WebBookmark,notice:Boolean):String?{
   val expected=next.expected().toString()
-  val args=if(notice)expected else expected+","+JSONObject.quote(text)+",false"
+  val args=if(notice)expected+","+JSONObject.quote(text) else expected+","+JSONObject.quote(text)+",false"
   val prepared=call(if(notice)"prepareNotice" else "prepare",args)
   if(prepared!="prepared")return prepared
   repeat(24){

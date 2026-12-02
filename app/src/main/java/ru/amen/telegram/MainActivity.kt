@@ -65,7 +65,7 @@ class MainActivity:ComponentActivity(){
  private var screenVisible by mutableStateOf(false)
  override fun onStart(){super.onStart();screenVisible=true}
  override fun onStop(){screenVisible=false;super.onStop()}
- override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{
+ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);Store(this).let{if(!it.flag("web_capture_v2")){it.setFlag("web_capture_allowed",true);it.setFlag("web_capture_configured",true);it.setFlag("web_capture_v2",true)}};setContent{
  MaterialTheme(colorScheme=darkColorScheme(primary=cyan,onPrimary=Color(0xFF071429),secondary=violet,secondaryContainer=Color(0xFF30234F),onSecondaryContainer=AmenWhite,background=bg,onBackground=AmenWhite,surface=panel,onSurface=AmenWhite,surfaceVariant=Color(0xFF1B2742),onSurfaceVariant=AmenMuted,outline=AmenBorder),typography=Typography(bodyLarge=TextStyle(fontSize=14.sp,lineHeight=19.sp),bodyMedium=TextStyle(fontSize=13.sp,lineHeight=17.sp),bodySmall=TextStyle(fontSize=11.sp,lineHeight=15.sp),labelLarge=TextStyle(fontSize=13.sp,lineHeight=17.sp),labelMedium=TextStyle(fontSize=12.sp,lineHeight=16.sp),titleMedium=TextStyle(fontSize=15.sp,lineHeight=19.sp))){Amen()}
  }}
  @OptIn(ExperimentalLayoutApi::class)
@@ -77,9 +77,11 @@ class MainActivity:ComponentActivity(){
  fun cabinetAllowed()=cabinetSession.allowed(android.os.SystemClock.elapsedRealtime(),keyguard.isDeviceLocked,keyguard.isDeviceSecure)
  fun requireCabinet(){check(cabinetAllowed()){"Сеанс кабинета закрыт. Подтверди вход снова."}}
  var page by rememberSaveable{mutableStateOf(if(s.flag("onboard"))"Главная" else "Добро пожаловать")}
- DisposableEffect(page){
+ var webCapture by remember{mutableStateOf(s.flag("web_capture_allowed",true))}
+ LaunchedEffect(screenVisible){if(screenVisible)webCapture=s.flag("web_capture_allowed",true)}
+ DisposableEffect(page,webCapture){
   val cabinetPage=page=="Лицензии Root PRO"
-  val secure=cabinetPage||page=="Root PRO"||page=="Рабочий Web"
+  val secure=cabinetPage||page=="Root PRO"||(page=="Рабочий Web"&&!webCapture)
   val already=(window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0
   if(secure&&!already)window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
   onDispose{if(secure&&!already)window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);if(cabinetPage)cabinetSession.lock()}
@@ -361,10 +363,11 @@ class MainActivity:ComponentActivity(){
  }
  LinkTile("Фоновая работа и диагностика","Статус, питание и ошибки"){nav("Фоновый Web")}
  LinkTile("Помощь","Инструкция по подключению"){nav("Помощь")}
- ChatToggle("Скриншоты в Web","Могут показать личные сообщения и коды входа.",s.flag("web_capture_allowed")){s.setFlag("web_capture_configured",true);s.setFlag("web_capture_allowed",it);revision++}
+ ChatToggle("Скриншоты в Web","Обычный и рабочий Telegram Web. Не публикуй личные данные и коды входа.",webCapture){webCapture=it;s.setFlag("web_capture_configured",true);s.setFlag("web_capture_allowed",it);revision++}
  }
  "Рабочий Web"->ScreenContent {
  AmenSection("Рабочий Web","Тот же WebView фоновой службы, а не новый вход")
+ ChatToggle("Скриншоты экрана","Разрешить снимки рабочего Web",webCapture){webCapture=it;s.setFlag("web_capture_configured",true);s.setFlag("web_capture_allowed",it);revision++}
  AmenWebState(webRunning,webFresh,webServiceStatus,webBookmarks.count{it.enabled},webBookmarks.size,stableLayout=true)
  val live by WebBackgroundService.preview.collectAsState()
  if(live!=null){
@@ -850,7 +853,7 @@ class MainActivity:ComponentActivity(){
  if(webSelected){
  AmenSection("Правила Telegram Web","Отдельный режим")
  Tile("Разрешённые чаты","Выбери чаты и запусти службу с главного экрана. Ответы только в выбранных чатах.")
- Tile("Обычные сообщения","После приглашения собеседник пишет «Да» в этом чате или отвечает на само приглашение. Затем обычный текст без команд. «Отключить ответы ИИ» — отзыв.")
+ Tile("Обычные сообщения","Одно приглашение для выбранного ИИ (локального или облачного). Собеседник пишет «Да», затем общается обычным текстом. «Отключить ответы ИИ» — отзыв.")
  Flag("Диалог в группах","Автоответы по правилам выбранных тем",s,"web_group_dialog")
  Flag("Автоматическое приглашение к общению","Один текстовый запрос в выбранной группе; в личке — при первом входящем сообщении. Ответ «Да» без команд.",s,"web_auto_invite",true)
  Tile("Согласие","«Да» после недавнего приглашения или прямой ответ на него принимаются в личке и выбранном топике. Ответ на чужое сообщение не считается согласием. Согласие действует в текущем сеансе.")

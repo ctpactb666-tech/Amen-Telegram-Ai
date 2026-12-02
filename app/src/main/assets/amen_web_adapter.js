@@ -165,8 +165,8 @@ function groupAddress(c,text,rules){
  return !!rules.conversation||!!rules.question&&(/\?$/.test(text)||/^(ребята[,! ]+)?(подскажите|как|почему|что делать|помогите)([\s,!:]|$)/iu.test(text));
 }
 const GROUP_NOTICE="🤖 Иван Амен AI · Автоответчик. Разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения в этом топике и отвечать здесь? Ответь на это сообщение «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ». Не отправляй чужие данные и секреты.",PRIVATE_NOTICE="🤖 Иван Амен AI · Автоответчик. Привет! Я автоматический помощник. Если разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения и отвечать без записи переписки в Amen, напиши «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ».";
-function exactNotice(c,kind){
- const notice=kind==='group'?GROUP_NOTICE:PRIVATE_NOTICE;
+function exactNotice(c,kind,custom=''){
+ const notice=custom||(kind==='group'?GROUP_NOTICE:PRIVATE_NOTICE);
  const linked=!!c.bubble?.dataset.replyToMid;
  if(linked){const original=replyOriginal(c);return !!original&&outgoing(original)&&messageText(original)===notice;}
  // An unquoted yes/no is valid only following a real, recent invitation in this exact chat.
@@ -187,6 +187,7 @@ function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
  const natural=text.toLowerCase().replace(/[.!…]+$/u,'').trim();
  if(allowAi&&privateChat&&['согласен на локальные ответы ии','согласна на локальные ответы ии','согласен на ответы ии','согласна на ответы ии'].includes(natural))return '/amen_ai_chat';
  if(allowAi&&privateChat&&natural==='отключить ответы ии')return '/amen_revoke';
+ if(allowAi&&privateChat&&group?.cloudNotice&&['да','нет'].includes(natural)&&exactNotice(c,'private',group.cloudNotice))return natural==='да'?'/amen_cloud_chat':'/amen_revoke';
  if(allowAi&&privateChat&&['да','нет'].includes(natural)&&exactNotice(c,'private'))return natural==='да'?'/amen_ai_chat':'/amen_revoke';
  if(allowAi&&privateChat&&!ordinary&&group?.privateInvite)return '@private-invite';
  if(allowAi&&!privateChat&&group){
@@ -194,6 +195,7 @@ function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
   if(sender){
    if(['согласен на локальные ответы ии','согласна на локальные ответы ии','согласен на ответы ии','согласна на ответы ии'].includes(natural))return '@join:'+sender;
    if(natural==='отключить ответы ии')return '@leave:'+sender;
+   if(group.enabled&&group.cloudNotice&&['да','нет'].includes(natural)&&exactNotice(c,'group',group.cloudNotice))return (natural==='да'?'@joincloud:':'@leave:')+sender;
    if(group.enabled&&['да','нет'].includes(natural)&&exactNotice(c,'group')&&(natural==='нет'||group.verify||!group.members?.includes(sender)))return (natural==='да'?'@join:':'@leave:')+sender;
    if(group.enabled&&Array.isArray(group.members)&&group.members.includes(sender)&&text&&!text.startsWith('/')&&text.length<=500&&(group.verify||natural.startsWith("разрешаю передавать мои новые сообщения в ")||groupAddress(c,text,group)))return '@group:'+sender+':'+text;
   }
@@ -211,7 +213,7 @@ function snapshot(expected,after,armedAt,allowAi,ordinary=false,allowVoice=false
  const fresh=expected&&c.target.peer===expected.peer&&c.target.topic===expected.topic&&c.target.route===expected.route&&c.target.title===expected.title&&
  positive(c.mid)&&(/^\d+$/.test(after))&&(c.mid.length>after.length||(c.mid.length===after.length&&c.mid>after))&&
  Number.isSafeInteger(stamp)&&stamp>=armedAt&&stamp<=now+1000&&now-stamp<=30000;
- return {target:c.target,mid:c.mid,stamp:c.stamp,command:fresh?command(c,allowAi,ordinary,allowVoice,group):''};
+ return {target:c.target,mid:c.mid,stamp:c.stamp,command:fresh?command(c,allowAi,ordinary,allowVoice,group):'',cloudNotice:group?.cloudNotice||''};
 }
 const TEST_TEXT='Amen AI · Проверка связи: автоответчик подключён.';
 function verified(expected,test){
@@ -219,8 +221,8 @@ function verified(expected,test){
  if(!c||!expected||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title)return null;
  if(!test){
   if(c.mid!==expected.mid||!expected.command)return null;
-  const groupMatch=expected.command.match(/^@(?:group|join|leave):([1-9][0-9]{0,18})(?::|$)/);
-  const group=groupMatch?{enabled:true,members:[groupMatch[1]],verify:true}:expected.command==='@private-invite'?{privateInvite:true}:null;
+  const groupMatch=expected.command.match(/^@(?:group|join|joincloud|leave):([1-9][0-9]{0,18})(?::|$)/);
+  const group=groupMatch?{enabled:true,members:[groupMatch[1]],verify:true,cloudNotice:expected.cloudNotice||''}:{privateInvite:expected.command==='@private-invite',cloudNotice:expected.cloudNotice||''};
   if(command(c,true,expected.command.startsWith('@text:'),expected.command==='@voice',group)!==expected.command)return null;
  }
  return c;
@@ -246,7 +248,7 @@ function confirmSent(expected,answer,notice=false){
   const c=destination();
  if(!c||!expected||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title)return 'changed';
  if(!expected.mid||!/^\d+$/.test(expected.mid))return 'unconfirmed';
- if(notice)answer=GROUP_NOTICE;
+ if(notice&&!answer)answer=GROUP_NOTICE;
  const later=b=>b.dataset.mid.length>expected.mid.length||(b.dataset.mid.length===expected.mid.length&&b.dataset.mid>expected.mid);
  const bubbles=Array.from(c.chat.querySelectorAll('.bubble[role="article"][data-mid][data-peer-id][data-timestamp]')).filter(b=>b.isConnected&&b.dataset.peerId===c.target.peer&&positive(b.dataset.mid)&&later(b)&&(b.classList.contains('is-out')||b.classList.contains('is-outgoing'))&&!b.matches('.is-error,.forwarded,.service'));
  for(const b of bubbles){
@@ -265,18 +267,21 @@ function afterSend(expected){
  if(composerGuard(c)||c.input.querySelector('img,video,svg,[data-document-id]')||normalize(c.input.innerText||c.input.textContent||''))return 'blocked';
  return 'ready';
 }
-function prepareNotice(expected){
+function prepareNotice(expected,answer=GROUP_NOTICE){
+ if(!answer)answer=GROUP_NOTICE;
+ if(typeof answer!=='string'||answer.length>1000)return 'invalid-answer';
  const c=destination();
  if(!c||!expected||!expected.peer.startsWith('-')||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title)return 'target-changed';
  const guard=composerGuard(c);if(guard)return guard;
  if(c.input.textContent.trim()||c.input.querySelector('img,video,svg,[data-document-id]'))return 'draft-exists';
  c.input.focus();
- return document.execCommand('insertText',false,GROUP_NOTICE)?'prepared':'draft-not-inserted';
+ return document.execCommand('insertText',false,answer)?'prepared':'draft-not-inserted';
 }
-function commitNotice(expected){
+function commitNotice(expected,answer=GROUP_NOTICE){
+ if(!answer)answer=GROUP_NOTICE;
  const c=destination();
  if(!c||!expected||!expected.peer.startsWith('-')||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title)return 'draft-only';
- if(composerGuard(c)||c.input.querySelector('img,video,svg,[data-document-id]')||normalize(c.input.innerText||c.input.textContent||'')!==GROUP_NOTICE)return 'draft-only';
+ if(composerGuard(c)||c.input.querySelector('img,video,svg,[data-document-id]')||normalize(c.input.innerText||c.input.textContent||'')!==normalize(answer))return 'draft-only';
  const button=one(c.chat,'.btn-send.send:not(.has-ai-send-style)');
  if(!button||button.disabled||button.getAttribute('aria-disabled')==='true')return 'send-not-ready';
  activateSend(button);return 'submitted';
