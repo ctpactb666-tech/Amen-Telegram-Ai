@@ -633,7 +633,7 @@ class TelegramWebActivity:Activity(){
      if(!active||!ActivityGate.allowed(s)||!allowedSaved(first.target,first.title))continue
      val replyModel=modelFor(first.target)
      var rememberedQuestion:String?=null
-     val answer=if(groupDialogue.isControl(next.command)){
+     val answer=if(next.command.startsWith("@scm:"))groupDialogue.scmAnswer(first.target,next.command)?:continue else if(groupDialogue.isControl(next.command)){
        val sender=next.command.substringAfter(':')
        if(next.command.startsWith("@joincloud:")&&next.cloudNotice!=WebModelChoice.cloudNotice(s,replyModel))continue
        val response=groupDialogue.control(first.target,next.command)?:continue

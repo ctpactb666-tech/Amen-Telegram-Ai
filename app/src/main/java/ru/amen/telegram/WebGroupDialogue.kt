@@ -5,7 +5,9 @@ import org.json.JSONObject
 /** Per-participant, per-topic consent, only for the current Web session. */
 internal class WebGroupDialogue(private val s:Store,private val run:String){
  private val members=mutableMapOf<WebReplyPolicy.Target,MutableSet<String>>()
- fun clear(){members.clear()}
+ private val declined=mutableMapOf<WebReplyPolicy.Target,MutableSet<String>>()
+ private val helpUntil=mutableMapOf<Pair<WebReplyPolicy.Target,String>,Long>()
+ fun clear(){members.clear();helpUntil.clear()}
  private fun noticeKey(t:WebReplyPolicy.Target,model:String):String {
   val config=WebModelChoice.consentConfig(s,model)?:return "web_notice_v3_local_"+t.peer+"_"+t.topic
   val digest=java.security.MessageDigest.getInstance("SHA-256").digest(config.toByteArray(Charsets.UTF_8)).joinToString(""){ "%02x".format(it.toInt() and 255) }
@@ -36,6 +38,9 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
   val cloud=WebModelChoice.cloudNotice(s,model)
   if(!t.peer.startsWith("-"))return JSONObject().put("privateInvite",invitePending(t,model)).put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("noticeStamp",noticeStamp(t,model)).put("noticeSince",WebInvitationRun.since(run)).put("cloudGranted",online.granted(s,t,"private",model)).toString()
   return JSONObject().put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("noticeStamp",noticeStamp(t,model)).put("noticeSince",WebInvitationRun.since(run)).put("enabled",s.flag("web_group_dialog",false))
+   .put("scmHelp",s.flag("web_scm_help",true))
+   .put("declined",JSONArray((declined[t]?:emptySet<String>()).toList()))
+   .put("scmFollowup",JSONArray(helpUntil.filter{it.key.first==t&&it.value>android.os.SystemClock.elapsedRealtime()}.keys.map{it.second}))
    .put("members",JSONArray((members[t]?:emptySet<String>()).toList()))
    .put("cloudMembers",JSONArray((members[t]?:emptySet<String>()).filter{online.granted(s,t,it,model)}))
    .put("name",s.get("web_address_name","Иван Амен, Иван, Ваня, Вань, Ванёк"))
@@ -52,12 +57,23 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
  fun control(t:WebReplyPolicy.Target,command:String):String?{
   if(!t.peer.startsWith("-"))return null
   val id=id(command)?:return null
-  if(command.startsWith("@leave:")){members[t]?.remove(id);return "Ответы AI для тебя отключены. Если захочешь вернуться, напиши «Да» в ответ на новое приглашение."}
+  if(command.startsWith("@leave:")){members[t]?.remove(id);declined.getOrPut(t){mutableSetOf()}.add(id);helpUntil.remove(t to id);return "Ответы AI для тебя отключены. Если захочешь вернуться, напиши «Да» в ответ на новое приглашение."}
   if(!s.flag("web_group_dialog",false))return "Обычные ответы в этой группе пока выключены."
   val set=members.getOrPut(t){mutableSetOf()}
   if(set.size>=200&&id !in set)return "Лимит участников текущего сеанса достигнут."
-  set.add(id)
+  set.add(id);declined[t]?.remove(id)
   return "Отлично, давай общаться! 😊"
+ }
+ fun scmAnswer(t:WebReplyPolicy.Target,command:String):String? {
+  if(!t.peer.startsWith("-")||!s.flag("web_scm_help",true)||!command.matches(Regex("@scm:[1-9][0-9]{0,18}:[a-z]+")))return null
+  val who=id(command)?:return null
+  if(who in (declined[t]?:emptySet<String>()))return null
+  val answer=ScmPublicHelp.answer(command)?:return null
+  val now=android.os.SystemClock.elapsedRealtime()
+  helpUntil.entries.removeAll{it.value<=now}
+  if(helpUntil.size>=200&&!helpUntil.containsKey(t to who))helpUntil.remove(helpUntil.keys.first())
+  if(command.endsWith(":admin"))helpUntil.remove(t to who) else helpUntil[t to who]=now+120000L
+  return answer
  }
  fun query(t:WebReplyPolicy.Target,command:String):String?{
   if(!command.startsWith("@group:")||!s.flag("web_group_dialog",false)||!t.peer.startsWith("-"))return null

@@ -146,6 +146,17 @@ function smoke(source, log) {
  assert(hourly.api.snapshot(ht,"11",armedAt,true,false,false,cr).command==="@joincloud:777","plain yes valid between hourly invitations");
  hourly.state.message="Отключить";assert(hourly.api.snapshot(ht,"11",armedAt,true,false,false,{...cr,members:["777"],cloudMembers:["777"]}).command==="@leave:777","short stop revokes participant");
  hourly.state.message="Отключить ИИ";assert(hourly.api.snapshot(ht,"11",armedAt,true,false,false,cr).command==="@leave:777","short AI stop alias");
+ const help=fixture(),hp=help.api.inspect();help.state.groupName=true;
+ const hr={...joining,scmHelp:true,members:[],cloudMembers:[]};
+ help.state.message="Ребята, помогите с ботом, как пользоваться им";
+ const hs=help.api.snapshot(hp,"11",armedAt,true,false,false,hr);
+ assert(hs.command==="@scm:777:start","public SCM help without consent");
+ assert(help.api.prepare({...hp,...hs},"AI: Что не получается?")==="prepared","public help send verification");
+ help.state.message="Как купить билеты на сбор?";assert(help.api.snapshot(hp,"11",armedAt,true,false,false,hr).command==="@scm:777:ticket","SCM ticket guide");
+ help.state.message="Билеты";assert(help.api.snapshot(hp,"11",armedAt,true,false,false,{...hr,scmFollowup:["777"]}).command==="@scm:777:ticket","SCM follow-up scoped to sender");
+ help.state.message="Почему админ не подтвердил чек?";assert(help.api.snapshot(hp,"11",armedAt,true,false,false,hr).command==="@scm:777:admin","admin action referred to humans");
+ assert(help.api.snapshot(hp,"11",armedAt,true,false,false,{...hr,declined:["777"]}).command==="","explicit opt-out respected");
+ assert(help.api.snapshot(hp,"11",armedAt,true,false,false,{...hr,scmHelp:false}).command==="","disabled help ignored");
  const granted={...cr,members:["777"],cloudMembers:["777"],conversation:true};cl.state.customNotice=cloudNotice;assert(cl.api.snapshot(ct,"11",armedAt,true,false,false,granted).command==="@group:777:Да","ordinary yes after consent stays conversation");
  const ordinary=cl.api.snapshot(ct,"11",armedAt,true,false,false,granted);cl.input.textContent="";cl.input.innerText="";assert(cl.api.prepare({...ct,...ordinary},"Да, конечно")==="prepared","ordinary yes verified after consent");
  const mobile=fixture(false,true),md=mobile.api.inspect();assert(mobile.api.prepareNotice(md)==="prepared","touch invitation prepared");assert(mobile.api.commitNotice(md)==="submitted"&&mobile.state.downs===1&&mobile.state.clicks===0,"touch sends mousedown once without click");

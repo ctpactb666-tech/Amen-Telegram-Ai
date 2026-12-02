@@ -162,7 +162,7 @@ class WebBackgroundService:Service(){
       if(cmd.startsWith("@join")||cmd=="/amen_cloud_chat"||cmd=="/amen_ai_chat"){publish("Согласие распознано · "+row.title,true);s.log("Web: получено согласие на диалог")}
       val replyModel=model(row)
       var rememberedQuestion:String?=null
-      val answer=if(groupDialogue.isControl(cmd)){
+      val answer=if(cmd.startsWith("@scm:"))groupDialogue.scmAnswer(row.target,cmd)?:continue else if(groupDialogue.isControl(cmd)){
         val sender=cmd.substringAfter(':')
         if(cmd.startsWith("@joincloud:")&&next.cloudNotice!=WebModelChoice.cloudNotice(s,replyModel))continue
         val response=groupDialogue.control(row.target,cmd)?:continue

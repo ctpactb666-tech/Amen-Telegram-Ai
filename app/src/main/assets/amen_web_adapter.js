@@ -203,6 +203,23 @@ function hasOwnAttachment(b){
  if(matches.length)return matches.some(e=>!e.closest?.('.reply,.quote-text,.reply-quote'));
  const node=b.querySelector(selector);return !!node&&!node.closest?.('.reply,.quote-text,.reply-quote');
 }
+function scmHelp(text,followup=false){
+ const t=text.toLowerCase().replace(/ё/g,'е').trim();
+ const question=/(как|помог|подскаж|не могу|не получ|не понима|не понял|не работает|где|почему|что делать|что нужно|сколько|можно ли|куда|кто знает|нужна помощь)/u.test(t);
+ const domain=/(scm|ссм|бот[а-ы]?|сбор[а-ы]?|ебал|гостев|гость|дилер|спонсор|чек|билет|админ|разбан|\/party|\/пати)/u.test(t);
+ const topic=/(чек|квитанц|оплат|гост|пропуск|ебал|регистрац|ник|тег|статус|билет|докуп|дилер|профил|отмен|баланс|запис|участ|сбор|спонсор|админ|разбан|бан|выговор)/u.test(t);
+ if(!(question&&domain)&&!(followup&&topic))return '';
+ if(/разбан|забан|блокиров|выговор|админ|модератор|возврат денег|вернуть деньги|начисл|снять штраф|подтвердите|не подтверд|проверить чек|перенесите|перенести меня/u.test(t))return 'admin';
+ if(/чек|квитанц|подтверждени.*оплат/u.test(t))return 'receipt';
+ if(/гост|пропуск|ебал/u.test(t))return 'guest';
+ if(/регистрац|ник|тег/u.test(t))return 'register';
+ if(/провер|статус|\/party|\/пати/u.test(t))return 'status';
+ if(/билет|докуп|дилер/u.test(t))return 'ticket';
+ if(/профил|отмен|баланс/u.test(t))return 'profile';
+ if(/запис|участ|сбор|спонсор/u.test(t))return 'party';
+ if(/поддержк|ошибк|сбой/u.test(t))return 'support';
+ return 'start';
+}
 function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
  const b=c.bubble;
  const privateChat=positive(c.target.peer)&&!c.target.topic;
@@ -225,6 +242,7 @@ function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
    if(['отключить ответы ии','отключить ии','отключить'].includes(natural)&&(natural!=='отключить'||group.members?.includes(sender)||group.verify||exactNotice(c,'group',group.cloudNotice||'',group.noticeRef,group.noticeStamp,group.noticeSince||0)))return '@leave:'+sender;
    if(group.enabled&&group.cloudNotice&&['да','нет'].includes(natural)&&(group.verifyJoin||!group.cloudMembers?.includes(sender)||!!b.dataset.replyToMid)&&exactNotice(c,'group',group.cloudNotice,group.noticeRef,group.noticeStamp,group.noticeSince||0))return (natural==='да'?'@joincloud:':'@leave:')+sender;
    if(group.enabled&&['да','нет'].includes(natural)&&exactNotice(c,'group','',group.cloudNotice?'':group.noticeRef,group.cloudNotice?0:group.noticeStamp,group.noticeSince||0)&&(group.verifyJoin||!group.members?.includes(sender)||!!b.dataset.replyToMid))return (natural==='да'?'@join:':'@leave:')+sender;
+   if(group.scmHelp&&!group.declined?.includes(sender)&&text.length<=500){const topic=scmHelp(text,group.scmFollowup?.includes(sender));if(topic)return '@scm:'+sender+':'+topic;}
    if(group.enabled&&Array.isArray(group.members)&&group.members.includes(sender)&&text&&!text.startsWith('/')&&text.length<=500&&(group.verify||natural.startsWith("разрешаю передавать мои новые сообщения в ")||groupAddress(c,text,group)))return '@group:'+sender+':'+text;
   }
  }
@@ -266,8 +284,8 @@ function verified(expected,test){
  if(!c||!expected||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title)return null;
  if(!test){
   if(c.mid!==expected.mid||!expected.command)return null;
-  const groupMatch=expected.command.match(/^@(?:group|join|joincloud|leave):([1-9][0-9]{0,18})(?::|$)/);
-  const group=groupMatch?{enabled:true,members:[groupMatch[1]],cloudMembers:[groupMatch[1]],verify:true,verifyJoin:!expected.command.startsWith('@group:'),cloudNotice:expected.cloudNotice||'',noticeRef:expected.noticeRef||'',noticeStamp:expected.noticeStamp||0,noticeSince:expected.noticeSince||0}:{privateInvite:expected.command==='@private-invite',cloudGranted:expected.command.startsWith('@text:'),cloudNotice:expected.cloudNotice||'',noticeRef:expected.noticeRef||'',noticeStamp:expected.noticeStamp||0,noticeSince:expected.noticeSince||0};
+  const groupMatch=expected.command.match(/^@(?:group|join|joincloud|leave|scm):([1-9][0-9]{0,18})(?::|$)/);
+  const group=groupMatch?{enabled:true,scmHelp:expected.command.startsWith('@scm:'),scmFollowup:expected.command.startsWith('@scm:')?[groupMatch[1]]:[],members:[groupMatch[1]],cloudMembers:[groupMatch[1]],verify:true,verifyJoin:!expected.command.startsWith('@group:'),cloudNotice:expected.cloudNotice||'',noticeRef:expected.noticeRef||'',noticeStamp:expected.noticeStamp||0,noticeSince:expected.noticeSince||0}:{privateInvite:expected.command==='@private-invite',cloudGranted:expected.command.startsWith('@text:'),cloudNotice:expected.cloudNotice||'',noticeRef:expected.noticeRef||'',noticeStamp:expected.noticeStamp||0,noticeSince:expected.noticeSince||0};
   if(command(c,true,expected.command.startsWith('@text:'),expected.command==='@voice',group)!==expected.command)return null;
  }
  return c;
