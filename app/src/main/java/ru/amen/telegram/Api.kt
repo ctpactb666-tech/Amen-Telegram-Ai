@@ -8,7 +8,7 @@ import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 import java.io.File
 object Api {
- class HttpFailure(val status:Int):IllegalStateException(httpMessage(status))
+ class HttpFailure(val status:Int,val retryAfterMs:Long=0L):IllegalStateException(httpMessage(status))
  private fun httpMessage(status:Int):String=when(status){
   400,422->"HTTP "+status+": API отклонил параметры запроса"
   401->"HTTP 401: API-ключ отклонён. Проверь ключ в кабинете провайдера"
@@ -45,7 +45,7 @@ object Api {
  c.instanceFollowRedirects=false;c.connectTimeout=12000;c.readTimeout=timeout;c.setRequestProperty("Accept","application/json")
  if(key.isNotBlank())c.setRequestProperty("Authorization","Bearer "+key)
  if(body!=null){c.requestMethod="POST";c.doOutput=true;c.setRequestProperty("Content-Type","application/json");c.outputStream.use{it.write(body.toString().toByteArray())}}
- val status=c.responseCode;if(status !in 200..299)throw HttpFailure(status)
+ val status=c.responseCode;if(status !in 200..299)throw HttpFailure(status,(c.getHeaderField("Retry-After")?.toLongOrNull()?.coerceIn(0L,86400L)?:0L)*1000L)
  return JSONObject(c.inputStream.bufferedReader().use{it.readText()})
  }finally{c.disconnect()}
  }
@@ -111,7 +111,7 @@ object Api {
    val content=response.getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content")
    val clean=TonePolicy.sanitize(content)
    success=clean!=null
-   return "Amen AI: "+(clean?.take(900)?:"Не удалось сформировать точный ответ.")
+   return "Amen AI: "+(clean?.take(2200)?:"Не удалось сформировать точный ответ.")
   }finally{if(s.flag("usage_metrics",true))runCatching{MetricsDb.get(context).record(o.provider,o.model,success,SystemClock.elapsedRealtime()-started,tokens)}}
  }
  fun draft(context:Context,s:Store,prompt:String,localOnly:Boolean=false):String{

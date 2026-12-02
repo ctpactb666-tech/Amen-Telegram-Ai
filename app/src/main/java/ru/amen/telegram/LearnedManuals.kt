@@ -16,7 +16,11 @@ internal object ManualMatch {
  fun outputLimit(question:String,economy:Boolean):Int=if(!economy)640 else if(question.length>160||Regex("(?iu)подроб|пошаг|инструкц|реферат|объясни|переустанов|настроить").containsMatchIn(question))640 else 256
 }
 internal class LearnedManuals(private val s:Store){
- companion object {private val lock=Any();const val SCM="scm"}
+ companion object {
+  private val lock=Any();const val SCM="scm"
+  private var cachedCipher:String?=null
+  private var cachedItems:List<LearnedManual> = emptyList()
+ }
  private fun seed():List<LearnedManual>{
   val aliases=mapOf(
    "start" to listOf("Как пользоваться SCM Bot","Помогите с ботом","Как пользоваться ботом"),
@@ -36,13 +40,19 @@ internal class LearnedManuals(private val s:Store){
   val a=JSONArray()
   items.forEach{m->a.put(JSONObject().put("id",m.id).put("title",m.title).put("enabled",m.enabled).put("public",m.publicUse).put("rules",JSONArray(m.rules.map{r->JSONObject().put("id",r.id).put("questions",JSONArray(r.questions)).put("answer",r.answer)})))}
   s.saveSecret("learned_manuals_v1",a.toString(),true)
+  cachedCipher=s.get("secret_learned_manuals_v1");cachedItems=items
  }
  private fun read():List<LearnedManual>{
+  val cipher=s.get("secret_learned_manuals_v1")
+  if(cipher.isNotBlank()&&cipher==cachedCipher)return cachedItems
   val raw=s.secret("learned_manuals_v1")
   if(raw.isBlank()){val initial=seed();write(initial);return initial}
   val a=JSONArray(raw)
-  return (0 until a.length()).map{i->val m=a.getJSONObject(i);val rs=m.getJSONArray("rules");LearnedManual(m.getString("id"),m.getString("title"),m.optBoolean("enabled"),m.optBoolean("public"),(0 until rs.length()).map{j->val r=rs.getJSONObject(j);val qs=r.getJSONArray("questions");ManualRule(r.getString("id"),(0 until qs.length()).map{qs.getString(it)},r.getString("answer"))})}
+  val items=(0 until a.length()).map{i->val m=a.getJSONObject(i);val rs=m.getJSONArray("rules");LearnedManual(m.getString("id"),m.getString("title"),m.optBoolean("enabled"),m.optBoolean("public"),(0 until rs.length()).map{j->val r=rs.getJSONObject(j);val qs=r.getJSONArray("questions");ManualRule(r.getString("id"),(0 until qs.length()).map{qs.getString(it)},r.getString("answer"))})}
+  cachedCipher=cipher;cachedItems=items
+  return items
  }
+ fun revision():Pair<String,String>{all();return s.get("secret_learned_manuals_v1") to s.get("secret_learning_examples")}
  fun all()=synchronized(lock){read()}
  fun active()=if(s.flag("learning",true))all().filter{it.enabled} else emptyList()
  fun remove(ids:Set<String>)=synchronized(lock){write(read().filterNot{it.id in ids})}
@@ -56,10 +66,19 @@ internal class LearnedManuals(private val s:Store){
   require(old.sumOf{it.rules.size}<200||ruleId!=null){"Удалите ненужный ответ"}
   val rule=ManualRule(ruleId?:UUID.randomUUID().toString(),qs,answer.trim())
   val new=LearnedManual(previous?.id?:UUID.randomUUID().toString(),name,previous?.enabled?:true,publicUse,(previous?.rules.orEmpty().filterNot{it.id==ruleId}+rule))
-  write(old.filterNot{it.id==new.id}+new)
+  val updated=old.filterNot{it.id==new.id}+new
+  require(updated.sumOf{m->m.rules.sumOf{r->r.questions.sumOf{it.length}}}<=50000){"Слишком много вариантов вопросов; сократи список"}
+  write(updated)
  }
  fun removeRule(pack:String,rule:String)=synchronized(lock){write(read().map{if(it.id==pack)it.copy(rules=it.rules.filterNot{r->r.id==rule}) else it}.filter{it.rules.isNotEmpty()})}
- fun direct(question:String):String?=active().firstNotNullOfOrNull{m->ManualMatch.match(question,m.rules)?.answer}
+ fun direct(question:String):String?{
+  if(!s.flag("learning",true))return null
+  active().firstNotNullOfOrNull{m->ManualMatch.match(question,m.rules)?.answer}?.let{return it}
+  if(!s.flag("learn_examples",true)||!s.flag("public_examples",false))return null
+  val norm=ManualMatch.normalize(question)
+  if(norm.isBlank())return null
+  return runCatching{LearningStore(s).examples().firstOrNull{it.enabled&&it.publicUse&&ManualMatch.normalize(it.prompt)==norm}?.answer}.getOrNull()
+ }
  fun publicRules():JSONArray=JSONArray(active().filter{it.publicUse}.flatMap{m->m.rules.map{r->JSONObject().put("id",m.id+"."+r.id).put("questions",JSONArray(r.questions.map{ManualMatch.normalize(it)}))}})
  fun publicAnswer(key:String,question:String):String?=active().filter{it.publicUse}.firstNotNullOfOrNull{m->m.rules.firstOrNull{m.id+"."+it.id==key&&ManualMatch.match(question,listOf(it))!=null}?.answer}
  fun scmAnswer(key:String,consented:Boolean):String?=active().firstOrNull{it.id==SCM&&(it.publicUse||consented)}?.rules?.firstOrNull{it.id==key}?.answer

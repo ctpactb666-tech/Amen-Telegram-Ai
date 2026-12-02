@@ -589,12 +589,15 @@ class TelegramWebActivity:Activity(){
     val groupDialogue=WebGroupDialogue(s,WebInvitationRun.create())
     val onlineSession=WebOnlineSession()
     val dialogue=WebDialogueMemory()
+    var manualVersion=LearnedManuals(s).revision()
     val contextual=mutableSetOf<WebReplyPolicy.Target>()
     val voiceConsent=mutableMapOf<WebReplyPolicy.Target,Long>()
     var switchedAt=android.os.SystemClock.elapsedRealtime()
     label.text="Работает: "+first.title+" · "+if(useAi)"ожидаю новые сообщения" else "локальный ИИ выключен"
     while(isActive&&active&&epoch==generation){
      delay(1200)
+     val version=LearnedManuals(s).revision()
+     if(version!=manualVersion){manualVersion=version;dialogue.clear();onlineSession.clearContext();groupDialogue.clearHelp()}
      if(AssistantService.running||ConnectionProfile.WEB !in ConnectionProfiles.selected(s))error("Web отключён или запущена другая служба Amen")
      if(!allowedSaved(first.target,first.title))error("Этот чат больше не разрешён в настройках.")
      if(rotation.isNotEmpty()&&android.os.SystemClock.elapsedRealtime()-switchedAt>=6500L){
@@ -672,6 +675,7 @@ class TelegramWebActivity:Activity(){
      if(next.command.startsWith("@group:")&&groupDialogue.query(first.target,next.command)==null)continue
      if(next.command=="@private-invite"){if(!groupDialogue.invitePending(first.target,modelFor(first.target)))continue;groupDialogue.markAttempt(first.target,modelFor(first.target))}
      val out=if(next.command=="@private-invite")answer else LocalReplyProtocol.webDisclose(answer)
+     if(LearnedManuals(s).revision()!=manualVersion)continue
      if(next.command.startsWith("@manual:")&&groupDialogue.manualAnswer(first.target,next.command)!=answer)continue
      if(next.command.startsWith("@scm:")&&groupDialogue.scmAnswer(first.target,next.command)!=answer)continue
      val state=submit(next.expected(),out,false)

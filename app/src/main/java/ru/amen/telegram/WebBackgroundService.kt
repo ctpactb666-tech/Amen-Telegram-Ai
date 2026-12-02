@@ -108,6 +108,7 @@ class WebBackgroundService:Service(){
   val groupDialogue=WebGroupDialogue(s,WebInvitationRun.current(s))
   val onlineSession=WebOnlineSession()
   val dialogue=WebDialogueMemory()
+  var manualVersion=LearnedManuals(s).revision()
   val contextual=mutableSetOf<WebReplyPolicy.Target>()
   val voiceConsent=mutableMapOf<WebReplyPolicy.Target,Long>()
   var row=selected.first()
@@ -118,6 +119,8 @@ class WebBackgroundService:Service(){
   var lastSend=0L
   while(currentCoroutineContext().isActive&&permitted()){
    delay(idleDelay())
+   val version=LearnedManuals(s).revision()
+   if(version!=manualVersion){manualVersion=version;dialogue.clear();onlineSession.clearContext();groupDialogue.clearHelp()}
    val clock=android.os.SystemClock.elapsedRealtime()
    if(clock-lastResourceCheck>=60000L){
     lastResourceCheck=clock
@@ -196,6 +199,7 @@ class WebBackgroundService:Service(){
       if(cmd.startsWith("@group:")&&groupDialogue.query(row.target,cmd)==null)continue
       if(!allowed(row)||!ActivityGate.allowed(s)||replyModel!=model(row)||System.currentTimeMillis()-next.stamp>WebReplyPolicy.MAX_RESPONSE_AGE_MS)continue
       if(cmd=="@private-invite"){if(!groupDialogue.invitePending(row.target,model(row)))continue;groupDialogue.markAttempt(row.target,model(row))}
+      if(LearnedManuals(s).revision()!=manualVersion)continue
       if(cmd.startsWith("@manual:")&&groupDialogue.manualAnswer(row.target,cmd)!=answer)continue
       if(cmd.startsWith("@scm:")&&groupDialogue.scmAnswer(row.target,cmd)!=answer)continue
       val result=send(next,if(cmd=="@private-invite")answer else LocalReplyProtocol.webDisclose(answer),row)

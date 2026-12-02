@@ -8,6 +8,7 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
  private val declined=mutableMapOf<WebReplyPolicy.Target,MutableSet<String>>()
  private val helpUntil=mutableMapOf<Pair<WebReplyPolicy.Target,String>,Long>()
  fun clear(){members.clear();helpUntil.clear()}
+ fun clearHelp(){helpUntil.clear()}
  private fun noticeKey(t:WebReplyPolicy.Target,model:String):String {
   val config=WebModelChoice.consentConfig(s,model)?:return "web_notice_v3_local_"+t.peer+"_"+t.topic
   val digest=java.security.MessageDigest.getInstance("SHA-256").digest(config.toByteArray(Charsets.UTF_8)).joinToString(""){ "%02x".format(it.toInt() and 255) }

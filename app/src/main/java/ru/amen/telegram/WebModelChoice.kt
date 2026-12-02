@@ -47,6 +47,7 @@ internal class WebOnlineSession {
  private val turns=mutableMapOf<String,Turn>()
  private val contextGrants=mutableSetOf<String>()
  fun clear(){grants.clear();notices.clear();turns.clear();contextGrants.clear()}
+ fun clearContext(){turns.clear()}
  fun forget(t:WebReplyPolicy.Target){val prefix=t.peer+"|"+t.topic+"|";grants.removeAll{it.startsWith(prefix)};notices.removeAll{it.startsWith(prefix)};contextGrants.removeAll{it.startsWith(prefix)};turns.keys.removeAll{it.startsWith(prefix)}}
  fun forget(t:WebReplyPolicy.Target,sender:String){val prefix=t.peer+"|"+t.topic+"|"+sender+"|";grants.removeAll{it.startsWith(prefix)};notices.removeAll{it.startsWith(prefix)};contextGrants.removeAll{it.startsWith(prefix)};turns.keys.removeAll{it.startsWith(prefix)}}
  fun sender(command:String):String?=when {
@@ -82,7 +83,10 @@ internal class WebOnlineSession {
   val config=model+"|"+endpoint
   val sender=sender(command)
   val fallback=WebModelChoice.fallback(context,s)
-  fun local()=if(fallback.isNotBlank())Api.localReply(context,s,query,conversation,fallback) else null
+  fun local():String?{
+   if(fallback.isBlank())return null
+   return try{Api.localReply(context,s,query,conversation,fallback)}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){s.log("Локальная резервная модель недоступна");null}
+  }
   if(sender==null)return local() // Voice and legacy local-only requests never go to cloud.
   val phrase=phrase(o.provider,endpoint)
   if(query.trim().equals(phrase,true)){
@@ -103,7 +107,9 @@ internal class WebOnlineSession {
   return try{Api.webCloudReply(context,s,o,endpoint,query,turn?.question.orEmpty(),turn?.answer.orEmpty())}
   catch(e:Api.HttpFailure){
    if(!fallbackStatus(e.status)&&e.status !in 500..599&&e.status!=408) return local()?: "Сейчас модель недоступна. Попробуй немного позже."
-   blocked[config]=SystemClock.elapsedRealtime()+if(e.status==402)900000L else 120000L
+   val pause=when(e.status){402->3600000L;429->maxOf(900000L,e.retryAfterMs);else->120000L}
+   blocked[config]=SystemClock.elapsedRealtime()+pause
+   s.log("Онлайн-модель на паузе (HTTP "+e.status+"); "+if(fallback.isBlank())"локальный резерв не настроен" else "включён локальный резерв")
    local()?: "Облачная модель временно недоступна ("+e.status+"). Попробуй позже."
   }catch(e:java.io.IOException){
    blocked[config]=SystemClock.elapsedRealtime()+120000L
