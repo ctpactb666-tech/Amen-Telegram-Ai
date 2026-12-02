@@ -18,8 +18,9 @@ require(manualSales != "true" || stableSigning) { "Paid builds must use persiste
 android {
  namespace = "ru.amen.telegram"
  compileSdk = 35
- defaultConfig { applicationId = "ru.amen.telegram"; minSdk = 28; targetSdk = 35; versionCode = 105; versionName = "0.35.52"; buildConfigField("boolean", "ROOT_MANUAL_SALES", manualSales); buildConfigField("String", "ROOT_LICENSE_URL", "\""+licenseUrl+"\""); buildConfigField("String", "ROOT_LICENSE_PUBLIC_KEY", "\""+licenseKey+"\""); ndk { abiFilters += "arm64-v8a" } }
- val tdEnabled = providers.gradleProperty("amenTdlib").orNull == "true"
+ defaultConfig { applicationId = "ru.amen.telegram"; minSdk = 28; targetSdk = 35; versionCode = 106; versionName = "0.35.53"; buildConfigField("boolean", "ROOT_MANUAL_SALES", manualSales); buildConfigField("String", "ROOT_LICENSE_URL", "\""+licenseUrl+"\""); buildConfigField("String", "ROOT_LICENSE_PUBLIC_KEY", "\""+licenseKey+"\""); ndk { abiFilters += "arm64-v8a" } }
+ val tdEnabled = false
+ packaging { jniLibs { excludes += setOf("**/libtdjson.so", "**/libamen_td.so") } }
  val ggufEnabled = providers.gradleProperty("amenGguf").orNull == "true"
  if(tdEnabled || ggufEnabled){
   ndkVersion = "28.2.13676358"

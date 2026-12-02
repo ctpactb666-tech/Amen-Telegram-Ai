@@ -8,6 +8,7 @@ import android.os.PowerManager
 class AmenApplication:Application(){
  override fun onCreate(){
   super.onCreate()
+  ConnectionProfiles.migrate(Store(applicationContext))
   Thread{runCatching{RootMaintenance.run(applicationContext,Store(applicationContext))}}.start()
   if(Build.VERSION.SDK_INT>=29){
    getSystemService(PowerManager::class.java).addThermalStatusListener{status->

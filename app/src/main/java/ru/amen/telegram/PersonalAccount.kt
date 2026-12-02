@@ -12,7 +12,7 @@ import java.io.File
 import java.security.SecureRandom
 
 internal object TdNative {
- val available:Boolean=try{System.loadLibrary("amen_td");nativeAvailable()}catch(_:UnsatisfiedLinkError){false}catch(_:SecurityException){false}
+ val available:Boolean=false
  private external fun nativeAvailable():Boolean
  external fun create():Int
  external fun send(client:Int,request:ByteArray)

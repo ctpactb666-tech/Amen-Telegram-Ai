@@ -9,7 +9,7 @@ object ProviderGuides {
   ProviderGuide("OpenAI","https://platform.openai.com/api-keys","https://platform.openai.com/docs/quickstart","https://openai.com/api/pricing/","","API с отдельной оплатой; подписка ChatGPT не покрывает API.",false),
   ProviderGuide("Mistral AI","https://console.mistral.ai/","https://docs.mistral.ai/","https://mistral.ai/pricing","","Проверь тариф и баланс API. Бесплатный ключ не гарантирует бесплатные ответы.",false),
   ProviderGuide("DeepSeek","https://platform.deepseek.com/api_keys","https://api-docs.deepseek.com/","https://api-docs.deepseek.com/quick_start/pricing","","API с отдельным балансом; проверь стоимость.",false),
-  ProviderGuide("Свой сервер","","","","","OpenAI-compatible HTTPS API. Оплата зависит от владельца сервера.",false)
+  ProviderGuide("Свой сервер","","","","","Свой AI-помощник через совместимый HTTPS API. Адрес, ключ, модель и проверка.",false)
  )
  fun find(name:String)=entries.firstOrNull{it.name==name}
 }

@@ -1,17 +1,18 @@
 "use strict";
-const REQUIRED=["lib/arm64-v8a/libtdjson.so","lib/arm64-v8a/libamen_td.so","lib/arm64-v8a/libamen_gguf.so"];
+const REQUIRED=["lib/arm64-v8a/libamen_gguf.so"];
 function buildManifest(meta,certs,entries,variant,expected,source,sha256,bytes,commit){
  if(!["basic","full-arm64"].includes(variant))throw new Error("Unknown build variant");
  if(meta.name!=="ru.amen.telegram"||meta.version!==source.version||String(meta.code)!==source.code)throw new Error("APK version/package differs from Gradle");
  if(!/^[0-9]+(?:\.[0-9]+){2}$/.test(meta.version))throw new Error("Unexpected version name");
  if(certs.length!==1||!/^[a-f0-9]{64}$/.test(certs[0]))throw new Error("Expected one verified signing certificate");
  if(expected&&expected!==certs[0])throw new Error("Configured update certificate mismatch");
+ if(entries.some(n=>/\/(libtdjson|libamen_td)\.so$/.test(n)))throw new Error("Retired Telegram native transport in APK");
  const native=REQUIRED.filter(name=>entries.includes(name));
  if(variant==="full-arm64"&&native.length!==REQUIRED.length)throw new Error("Full APK missing native bridges");
  if(variant==="basic"&&native.length!==0)throw new Error("Basic APK contains unexpected native bridges");
  if(!/^[a-f0-9]{64}$/.test(sha256)||!Number.isSafeInteger(bytes)||bytes<=0)throw new Error("Invalid APK digest or size");
  if(!/^[a-f0-9]{40}$/.test(commit))throw new Error("Missing source commit");
- return {packageId:meta.name,versionName:meta.version,versionCode:String(meta.code),variant,filename:"Amen-Telegram-AI-"+meta.version+"-"+source.code+"-"+variant+".apk",sha256,bytes,signingCertificateSha256:certs[0],persistentCertificateVerified:Boolean(expected),sourceCommit:commit,tdlib:variant==="full-arm64",gguf:variant==="full-arm64",deviceTested:false};
+ return {packageId:meta.name,versionName:meta.version,versionCode:String(meta.code),variant,filename:"Amen-Telegram-AI-"+meta.version+"-"+source.code+"-"+variant+".apk",sha256,bytes,signingCertificateSha256:certs[0],persistentCertificateVerified:Boolean(expected),sourceCommit:commit,tdlib:false,gguf:variant==="full-arm64",deviceTested:false};
 }
 function selfTest(log){
  let count=0;

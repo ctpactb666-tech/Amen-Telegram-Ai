@@ -37,8 +37,6 @@ jobs:
       ORG_GRADLE_PROJECT_amenLicensePublicKey: ${{ vars.AMEN_LICENSE_PUBLIC_KEY }}
       AMEN_TEST_SIGNING: ${{ github.event_name != 'workflow_dispatch' || inputs.signing_mode != 'permanent' }}
       ORG_GRADLE_PROJECT_amenRootSales: ${{ github.event_name == 'workflow_dispatch' && inputs.signing_mode == 'permanent' && vars.AMEN_ROOT_SALES || 'false' }}
-      TDLIB_COMMIT: fb93d53452290a7d3baa471e0e527e2a81e3411d
-      OPENSSL_TAG: openssl-3.5.9
       LLAMA_COMMIT: 115deee8ecfbbacb1ab8a6137b62aac1f2f0724d
       CMAKE_BUILD_PARALLEL_LEVEL: '2'
     steps:
@@ -90,8 +88,6 @@ jobs:
       # Preflight v0.33.1: do not extract old Web messages; check consent and target before sending.
       - name: Verify Kotlin, unit tests and lint before native compilation
         run: gradle --no-daemon --stacktrace :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug
-      - name: Fetch and build pinned official TDLib
-        run: bash scripts/build-tdlib.sh "$TDLIB_COMMIT" "$OPENSSL_TAG"
       - name: Fetch pinned llama.cpp
         run: |
           git init app/src/main/cpp/llama.cpp
@@ -122,7 +118,6 @@ jobs:
           name: ${{ env.AMEN_TEST_SIGNING == 'true' && 'amen-test-full-arm64' || 'amen-debug-full-arm64' }}
           path: |
             dist-apk/
-            app/src/main/jniLibs/arm64-v8a/tdlib-build-info.txt
           if-no-files-found: error
           retention-days: 7
       - name: Upload test and lint reports

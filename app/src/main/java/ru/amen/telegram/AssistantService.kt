@@ -30,10 +30,10 @@ class AssistantService:Service(){
  if(job?.isActive!=true){scanOnly=intent?.action=="DISCOVER";botDiscoveryOnly=scanOnly;botStatus="Подключение…";businessStatus=""}
  val stop=PendingIntent.getService(this,2,Intent(this,AssistantService::class.java).setAction("STOP"),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
  val open=PendingIntent.getActivity(this,1,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
- val usePersonal=s.flag("personal_transport")&&SenderPolicy.mode(s)==SenderMode.PERSONAL
+ val usePersonal=false
   val n=Notification.Builder(this,"assistant").setSmallIcon(R.drawable.ic_amen).setContentTitle("Amen Telegram AI").setContentText(if(usePersonal)"Личный аккаунт: автоматизация" else if(scanOnly)"Telegram: поиск чатов без ответов" else "Telegram Business: фоновый режим").setOngoing(true).setContentIntent(open).addAction(Notification.Action.Builder(null,"Остановить",stop).build()).build()
  startForeground(10,n)
- val required=if(usePersonal)ConnectionProfile.TDLIB else ConnectionProfile.BOT
+ val required=ConnectionProfile.BOT
  if(WebBackgroundService.running||s.flag("web_mode_selected")||required !in ConnectionProfiles.selected(s)){ServiceRecovery.clear(s);stopSelf();return START_NOT_STICKY}
  if((usePersonal&&PersonalAccount.state.value.phase!="ready")||(!usePersonal&&SenderPolicy.mode(s)==SenderMode.PERSONAL)){ServiceRecovery.clear(s);stopSelf();return START_NOT_STICKY}
  if(job?.isActive!=true&&intent!=null){ServiceRecovery.rememberStart(s,scanOnly);ServiceRecovery.clearFailure(s)}

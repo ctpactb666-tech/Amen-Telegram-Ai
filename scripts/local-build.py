@@ -16,7 +16,7 @@ CMAKE = "3.22.1"
 TOOLS = "35.0.0"
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--full", action="store_true", help="Require TDLib and GGUF sources")
+    parser.add_argument("--full", action="store_true", help="Require GGUF sources")
     parser.add_argument("--build", action="store_true", help="Run unit tests, lint, debug assembly and APK verification")
     parser.add_argument("--test-signing", action="store_true", help="Explicitly allow temporary debug signature for Full tests; paid sales disabled")
     args = parser.parse_args()
@@ -55,7 +55,6 @@ def main():
         check(sdk is not None and (sdk / "platforms/android-34/android.jar").is_file(), "Android SDK platform 34")
         check(sdk is not None and (sdk / "ndk" / NDK / "source.properties").is_file(), "NDK r28c")
         check(sdk is not None and (sdk / "cmake" / CMAKE).is_dir(), "CMake 3.22.1")
-        check((ROOT / "app/src/main/jniLibs/arm64-v8a/libtdjson.so").is_file(), "Native TDLib (docs/TDLIB.md)")
         check((ROOT / "app/src/main/cpp/llama.cpp/CMakeLists.txt").is_file(), "llama.cpp (docs/GGUF.md)")
     if errors:
         print("\nPreflight blocked: " + ", ".join(errors))
@@ -63,7 +62,7 @@ def main():
     if not args.build:
         print("\nPreflight passed; no compilation requested.")
         return 0
-    flags = ["-PamenTdlib=true", "-PamenGguf=true"] if args.full else []
+    flags = ["-PamenGguf=true"] if args.full else []
     if args.test_signing:
         flags.append("-PamenRootSales=false")
     subprocess.run([gradle, "--no-daemon", *flags, ":app:testDebugUnitTest", ":app:lintDebug", ":app:assembleDebug"], cwd=ROOT, check=True)
@@ -81,7 +80,7 @@ def main():
             except ValueError as e:
                 raise RuntimeError(name + ": " + str(e)) from e
         if args.full:
-            expected = {"lib/arm64-v8a/" + n for n in ("libtdjson.so", "libamen_td.so", "libamen_gguf.so")}
+            expected = {"lib/arm64-v8a/" + n for n in ("libamen_gguf.so",)}
             if not expected.issubset(native):
                 raise RuntimeError("Missing native libraries: " + str(expected - set(native)))
     suffix = ".exe" if os.name == "nt" else ""
