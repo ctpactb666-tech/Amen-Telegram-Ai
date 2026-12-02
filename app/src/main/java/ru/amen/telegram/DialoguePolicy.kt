@@ -6,7 +6,7 @@ import java.util.Locale
 internal object DialoguePolicy {
  fun greeting(message:String):String?=social(message,java.time.LocalTime.now().hour,false)
  fun social(message:String,hour:Int,emoji:Boolean):String?{
-  val t=message.trim().lowercase(Locale.ROOT).replace(Regex("""[!.,\s😊☺🙂🌙✨👋❤️]+$"""),"")
+  val t=message.trim().lowercase(Locale.ROOT).replace(Regex("""[!?.,\s😊☺🙂🌙✨👋❤️]+$"""),"")
   val suffix=if(emoji)" 😊" else ""
   return when(t){
    "доброе утро","с добрым утром"->"Доброе утро! Хорошего дня!"+suffix
@@ -20,6 +20,8 @@ internal object DialoguePolicy {
     else->"Привет! Чем могу помочь?"+suffix
    }
    "спасибо","большое спасибо","благодарю"->"Пожалуйста!"+suffix
+   "как дела","как ты","как жизнь"->"Всё нормально, на связи! А у тебя как?"+suffix
+   "что нового","что интересного","что нового, что интересного","что нового что интересного","чем занимаешься"->"Пока всё спокойно, общаюсь и отвечаю на вопросы. А у тебя что нового?"+suffix
    "пока","до свидания","до встречи"->"До встречи!"+if(emoji)" 👋" else ""
    else->null
   }
@@ -29,9 +31,10 @@ internal object DialoguePolicy {
   if(t !in setOf("как создать бота","как создать телеграм бота","как создать бота в телеграм","как создать бота в telegram","как сделать телеграм бота","как сделать бота в телеграм","как зарегистрировать бота","как создать простого бота в телеграм"))return null
   return "1. Открой @BotFather в Telegram.\n2. Отправь /newbot, придумай имя и уникальный username, оканчивающийся на bot.\n3. Сохрани токен в защищённом месте, никому его не отправляй.\n4. Подключи бота к своей программе через Bot API (например, на Python) и запусти обработчик /start.\n5. Открой бота и проверь /start.\nИнструкция: https://core.telegram.org/bots/tutorial"
  }
+ fun acknowledgment(message:String)=message.trim().lowercase(Locale.ROOT).trimEnd('.','!',' ').let{it in setOf("пон","понял","поняла","понятно","ок","окей","ясно","ага","👍")}
  fun quick(message:String,hour:Int,emoji:Boolean,hasContext:Boolean=false):String?=
   if(TonePolicy.classify(message)!=Situation.NORMAL)null else quickHelp(message)?:if(hasContext)null else social(message,hour,emoji)
- fun instruction(hour:Int,emoji:Boolean):String="Местное время устройства владельца: "+hour+":00 (час). На обычное приветствие отвечай естественно с учётом времени, не повторяй приветствие без причины. "+(if(emoji)"Уместны 1–2 доброжелательных эмодзи, без фамильярности." else "Не добавляй эмодзи без необходимости.")+" На технический вопрос дай конкретные шаги; для Telegram-бота различай регистрацию через BotFather и запуск программы, токен не запрашивай. Не выдумывай команды, ссылки или результат действий."
+ fun instruction(hour:Int,emoji:Boolean):String="Местное время устройства владельца: "+hour+":00 (час). Отвечай на конкретный смысл текущей реплики, а не шаблонным приветствием. Не здоровайся без приветствия собеседника и не начинай каждый ответ с представления. На «что нового?» отвечай обычной разговорной репликой, на «как дела?» — кратко и естественно. Не повторяй «чем могу помочь». Владелец занимается программированием и разработкой приложений, но не выдумывай, чем он занят прямо сейчас. На вопросы о погоде и новостях не выдумывай актуальные данные без источника. "+(if(emoji)"Уместны 1–2 доброжелательных эмодзи, без фамильярности." else "Не добавляй эмодзи без необходимости.")+" На технический вопрос дай конкретные шаги; для Telegram-бота различай регистрацию через BotFather и запуск программы, токен не запрашивай. Не выдумывай команды, ссылки или результат действий."
 
 }
 internal class WebDialogueMemory {

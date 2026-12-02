@@ -6,6 +6,10 @@ object LocalReplyProtocol{
   val label=name.trim().replace(Regex("[\\r\\n]+")," ").take(48).ifBlank{"Amen AI"}
   return ("🤖 "+label+" · Автоответчик\n"+body).take(3500)
  }
+ fun webDisclose(text:String):String{
+  val body=text.trim().removePrefix(DISCLOSURE).trimStart().removePrefix("Amen AI: ").removePrefix("AI: ").removePrefix("AI:").trimStart()
+  return ("AI: "+body).take(3500)
+ }
  const val HELP="/amen_ai"
  const val PREFIX="/amen_ai_local "
  const val NOTICE="Это автоматический помощник Amen AI. Для добровольной обработки одного твоего вопроса локальной моделью на телефоне владельца отправь /amen_ai_local и свой вопрос. Вопрос не передаётся облачному ИИ и не используется для обучения; приложение не сохраняет его текст. Без этой команды ИИ не отвечает. В любой момент можно не пользоваться командой. Ответ может быть неточным."

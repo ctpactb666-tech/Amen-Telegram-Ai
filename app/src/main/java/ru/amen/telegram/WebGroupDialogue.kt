@@ -7,20 +7,21 @@ internal class WebGroupDialogue(private val s:Store){
  private val members=mutableMapOf<WebReplyPolicy.Target,MutableSet<String>>()
  fun clear(){members.clear()}
  private fun noticeKey(t:WebReplyPolicy.Target,model:String):String {
-  val config=WebModelChoice.consentConfig(s,model)?:return "web_notice_v1_"+t.peer+"_"+t.topic
+  val config=WebModelChoice.consentConfig(s,model)?:return "web_notice_v3_local_"+t.peer+"_"+t.topic
   val digest=java.security.MessageDigest.getInstance("SHA-256").digest(config.toByteArray(Charsets.UTF_8)).joinToString(""){ "%02x".format(it.toInt() and 255) }
-  return "web_notice_v2_"+t.peer+"_"+t.topic+"_"+digest
+  return "web_notice_v3_"+t.peer+"_"+t.topic+"_"+digest
  }
  fun invitePending(t:WebReplyPolicy.Target,model:String)=t.valid()&&s.get(noticeKey(t,model)).isBlank()&&s.flag("web_auto_invite",true)
  fun markAttempt(t:WebReplyPolicy.Target,model:String){s.putDurable(noticeKey(t,model),"attempted")}
  fun markSubmitted(t:WebReplyPolicy.Target,model:String){s.putDurable(noticeKey(t,model),"submitted")}
  fun hasMember(t:WebReplyPolicy.Target,sender:String)=sender in (members[t]?:emptySet<String>())
- fun settings(t:WebReplyPolicy.Target?,model:String):String{
+ fun settings(t:WebReplyPolicy.Target?,model:String,online:WebOnlineSession):String{
   if(t==null)return "null"
   val cloud=WebModelChoice.cloudNotice(s,model)
-  if(!t.peer.startsWith("-"))return JSONObject().put("privateInvite",invitePending(t,model)).put("cloudNotice",cloud).toString()
+  if(!t.peer.startsWith("-"))return JSONObject().put("privateInvite",invitePending(t,model)).put("cloudNotice",cloud).put("cloudGranted",online.granted(s,t,"private",model)).toString()
   return JSONObject().put("cloudNotice",cloud).put("enabled",s.flag("web_group_dialog",false))
    .put("members",JSONArray((members[t]?:emptySet<String>()).toList()))
+   .put("cloudMembers",JSONArray((members[t]?:emptySet<String>()).filter{online.granted(s,t,it,model)}))
    .put("name",s.get("web_address_name","Иван Амен, Иван, Ваня, Вань, Ванёк"))
    .put("username",s.get("web_address_username",""))
    .put("nameEnabled",s.flag("web_address_name_enabled",true))
@@ -28,7 +29,7 @@ internal class WebGroupDialogue(private val s:Store){
    .put("reply",s.flag("web_address_reply",true))
    .put("question",s.flag("web_address_question",false))
    .put("greeting",s.flag("web_address_greeting",false))
-   .put("conversation",s.flag("web_address_conversation",false)).toString()
+   .put("conversation",s.flag("web_address_conversation",true)).toString()
  }
  private fun id(command:String)=command.substringAfter(':').substringBefore(':').takeIf{it.matches(Regex("[1-9][0-9]{0,18}"))}
  fun isControl(command:String)=command.startsWith("@join:")||command.startsWith("@joincloud:")||command.startsWith("@leave:")

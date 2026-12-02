@@ -79,7 +79,7 @@ function personalSender(chat){
 function current(mid=null){
  const d=destination();if(!d)return null;
  const {input,chat,target}=d;
- const bubbles=Array.from(chat.querySelectorAll('.bubble[role="article"][data-mid][data-peer-id][data-timestamp]')).filter(b=>visible(b)&&b.dataset.peerId===target.peer&&positive(b.dataset.mid));
+ const bubbles=Array.from(chat.querySelectorAll('.bubble[role="article"][data-mid][data-peer-id][data-timestamp]')).filter(b=>(mid===null?visible(b):b.isConnected)&&b.dataset.peerId===target.peer&&positive(b.dataset.mid));
  if(mid!==null){const matches=bubbles.filter(b=>b.dataset.mid===mid);if(matches.length!==1)return null;const bubble=matches[0];return {input,chat,target,bubble,mid:bubble.dataset.mid,stamp:bubble.dataset.timestamp};}
  if(!bubbles.length)return {input,chat,target,bubble:null,mid:'0',stamp:'0'};
  // A later DOM mutation is never interpreted as a new message unless its ID is newer.
@@ -164,16 +164,18 @@ function groupAddress(c,text,rules){
  if(rules.greeting&&/^(привет|здравствуйте|доброе утро|добрый день|добрый вечер|всем привет|привет всем|спокойной ночи|доброй ночи|сладких снов|спасибо|благодарю|до встречи|до свидания)([!,.\s]|$)/iu.test(text))return true;
  return !!rules.conversation||!!rules.question&&(/\?$/.test(text)||/^(ребята[,! ]+)?(подскажите|как|почему|что делать|помогите)([\s,!:]|$)/iu.test(text));
 }
+const SHORT_LOCAL_NOTICE="AI: Привет! Можем пообщаться? Я ИИ на телефоне владельца. Напиши «Да» или «Нет». Для остановки — «Отключить ответы ИИ».";
 const GROUP_NOTICE="🤖 Иван Амен AI · Автоответчик. Разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения в этом топике и отвечать здесь? Ответь на это сообщение «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ». Не отправляй чужие данные и секреты.",PRIVATE_NOTICE="🤖 Иван Амен AI · Автоответчик. Привет! Я автоматический помощник. Если разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения и отвечать без записи переписки в Amen, напиши «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ».";
 function exactNotice(c,kind,custom=''){
  const notice=custom||(kind==='group'?GROUP_NOTICE:PRIVATE_NOTICE);
+ const matches=b=>{const text=messageText(b);return text===notice||(!custom&&text===SHORT_LOCAL_NOTICE);};
  const linked=!!c.bubble?.dataset.replyToMid;
- if(linked){const original=replyOriginal(c);return !!original&&outgoing(original)&&messageText(original)===notice;}
+ if(linked){const original=replyOriginal(c);return !!original&&outgoing(original)&&matches(original);}
  // An unquoted yes/no is valid only following a real, recent invitation in this exact chat.
  const stamp=Number(c.stamp);
  const previous=chatBubbles(c).filter(b=>outgoing(b)&&before(b.dataset.mid,c.mid)&&Number(b.dataset.timestamp)<=stamp&&stamp-Number(b.dataset.timestamp)<=900)
   .sort((a,b)=>a.dataset.mid.length-b.dataset.mid.length||a.dataset.mid.localeCompare(b.dataset.mid)).reverse();
- return kind==='private'?!!previous[0]&&messageText(previous[0])===notice:previous.some(b=>messageText(b)===notice);
+ return kind==='private'?!!previous[0]&&matches(previous[0]):previous.some(matches);
 }
 function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
  const b=c.bubble;
@@ -187,16 +189,16 @@ function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
  const natural=text.toLowerCase().replace(/[.!…]+$/u,'').trim();
  if(allowAi&&privateChat&&['согласен на локальные ответы ии','согласна на локальные ответы ии','согласен на ответы ии','согласна на ответы ии'].includes(natural))return '/amen_ai_chat';
  if(allowAi&&privateChat&&natural==='отключить ответы ии')return '/amen_revoke';
- if(allowAi&&privateChat&&group?.cloudNotice&&['да','нет'].includes(natural)&&exactNotice(c,'private',group.cloudNotice))return natural==='да'?'/amen_cloud_chat':'/amen_revoke';
- if(allowAi&&privateChat&&['да','нет'].includes(natural)&&exactNotice(c,'private'))return natural==='да'?'/amen_ai_chat':'/amen_revoke';
+ if(allowAi&&privateChat&&group?.cloudNotice&&['да','нет'].includes(natural)&&(!group.cloudGranted||!!b.dataset.replyToMid)&&exactNotice(c,'private',group.cloudNotice))return natural==='да'?'/amen_cloud_chat':'/amen_revoke';
+ if(allowAi&&privateChat&&['да','нет'].includes(natural)&&(!ordinary||!!b.dataset.replyToMid)&&exactNotice(c,'private'))return natural==='да'?'/amen_ai_chat':'/amen_revoke';
  if(allowAi&&privateChat&&!ordinary&&group?.privateInvite)return '@private-invite';
  if(allowAi&&!privateChat&&group){
   const sender=groupSender(c);
   if(sender){
    if(['согласен на локальные ответы ии','согласна на локальные ответы ии','согласен на ответы ии','согласна на ответы ии'].includes(natural))return '@join:'+sender;
    if(natural==='отключить ответы ии')return '@leave:'+sender;
-   if(group.enabled&&group.cloudNotice&&['да','нет'].includes(natural)&&exactNotice(c,'group',group.cloudNotice))return (natural==='да'?'@joincloud:':'@leave:')+sender;
-   if(group.enabled&&['да','нет'].includes(natural)&&exactNotice(c,'group')&&(natural==='нет'||group.verify||!group.members?.includes(sender)))return (natural==='да'?'@join:':'@leave:')+sender;
+   if(group.enabled&&group.cloudNotice&&['да','нет'].includes(natural)&&(group.verifyJoin||!group.cloudMembers?.includes(sender)||!!b.dataset.replyToMid)&&exactNotice(c,'group',group.cloudNotice))return (natural==='да'?'@joincloud:':'@leave:')+sender;
+   if(group.enabled&&['да','нет'].includes(natural)&&exactNotice(c,'group')&&(group.verifyJoin||!group.members?.includes(sender)||!!b.dataset.replyToMid))return (natural==='да'?'@join:':'@leave:')+sender;
    if(group.enabled&&Array.isArray(group.members)&&group.members.includes(sender)&&text&&!text.startsWith('/')&&text.length<=500&&(group.verify||natural.startsWith("разрешаю передавать мои новые сообщения в ")||groupAddress(c,text,group)))return '@group:'+sender+':'+text;
   }
  }
@@ -209,11 +211,20 @@ function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
 function snapshot(expected,after,armedAt,allowAi,ordinary=false,allowVoice=false,group=null){
  const c=current();
  if(!c)return null;
- const now=Date.now(),stamp=Number(c.stamp)*1000;
- const fresh=expected&&c.target.peer===expected.peer&&c.target.topic===expected.topic&&c.target.route===expected.route&&c.target.title===expected.title&&
- positive(c.mid)&&(/^\d+$/.test(after))&&(c.mid.length>after.length||(c.mid.length===after.length&&c.mid>after))&&
- Number.isSafeInteger(stamp)&&stamp>=armedAt&&stamp<=now+1000&&now-stamp<=30000;
- return {target:c.target,mid:c.mid,stamp:c.stamp,command:fresh?command(c,allowAi,ordinary,allowVoice,group):'',cloudNotice:group?.cloudNotice||''};
+ const result=(row,cmd)=>({target:row.target,mid:row.mid,stamp:row.stamp,command:cmd,cloudNotice:group?.cloudNotice||''});
+ if(!expected||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title||!/^\d+$/.test(after))return result(c,'');
+ const now=Date.now();
+ const candidates=chatBubbles(c).filter(b=>{
+  const stamp=Number(b.dataset.timestamp)*1000;
+  return before(after,b.dataset.mid)&&Number.isSafeInteger(stamp)&&stamp>=armedAt&&stamp<=now+1000&&now-stamp<=30000;
+ }).sort((a,b)=>a.dataset.mid.length-b.dataset.mid.length||a.dataset.mid.localeCompare(b.dataset.mid));
+ let last=c;
+ for(const bubble of candidates){
+  const row={...c,bubble,mid:bubble.dataset.mid,stamp:bubble.dataset.timestamp};last=row;
+  const cmd=command(row,allowAi,ordinary,allowVoice,group);
+  if(cmd)return result(row,cmd);
+ }
+ return result(last,'');
 }
 const TEST_TEXT='Amen AI · Проверка связи: автоответчик подключён.';
 function verified(expected,test){
@@ -222,7 +233,7 @@ function verified(expected,test){
  if(!test){
   if(c.mid!==expected.mid||!expected.command)return null;
   const groupMatch=expected.command.match(/^@(?:group|join|joincloud|leave):([1-9][0-9]{0,18})(?::|$)/);
-  const group=groupMatch?{enabled:true,members:[groupMatch[1]],verify:true,cloudNotice:expected.cloudNotice||''}:{privateInvite:expected.command==='@private-invite',cloudNotice:expected.cloudNotice||''};
+  const group=groupMatch?{enabled:true,members:[groupMatch[1]],cloudMembers:[groupMatch[1]],verify:true,verifyJoin:!expected.command.startsWith('@group:'),cloudNotice:expected.cloudNotice||''}:{privateInvite:expected.command==='@private-invite',cloudGranted:expected.command.startsWith('@text:'),cloudNotice:expected.cloudNotice||''};
   if(command(c,true,expected.command.startsWith('@text:'),expected.command==='@voice',group)!==expected.command)return null;
  }
  return c;
@@ -248,7 +259,7 @@ function confirmSent(expected,answer,notice=false){
   const c=destination();
  if(!c||!expected||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title)return 'changed';
  if(!expected.mid||!/^\d+$/.test(expected.mid))return 'unconfirmed';
- if(notice&&!answer)answer=GROUP_NOTICE;
+ if(notice&&!answer)answer=SHORT_LOCAL_NOTICE;
  const later=b=>b.dataset.mid.length>expected.mid.length||(b.dataset.mid.length===expected.mid.length&&b.dataset.mid>expected.mid);
  const bubbles=Array.from(c.chat.querySelectorAll('.bubble[role="article"][data-mid][data-peer-id][data-timestamp]')).filter(b=>b.isConnected&&b.dataset.peerId===c.target.peer&&positive(b.dataset.mid)&&later(b)&&(b.classList.contains('is-out')||b.classList.contains('is-outgoing'))&&!b.matches('.is-error,.forwarded,.service'));
  for(const b of bubbles){
@@ -267,8 +278,8 @@ function afterSend(expected){
  if(composerGuard(c)||c.input.querySelector('img,video,svg,[data-document-id]')||normalize(c.input.innerText||c.input.textContent||''))return 'blocked';
  return 'ready';
 }
-function prepareNotice(expected,answer=GROUP_NOTICE){
- if(!answer)answer=GROUP_NOTICE;
+function prepareNotice(expected,answer=SHORT_LOCAL_NOTICE){
+ if(!answer)answer=SHORT_LOCAL_NOTICE;
  if(typeof answer!=='string'||answer.length>1000)return 'invalid-answer';
  const c=destination();
  if(!c||!expected||!expected.peer.startsWith('-')||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title)return 'target-changed';
@@ -277,8 +288,8 @@ function prepareNotice(expected,answer=GROUP_NOTICE){
  c.input.focus();
  return document.execCommand('insertText',false,answer)?'prepared':'draft-not-inserted';
 }
-function commitNotice(expected,answer=GROUP_NOTICE){
- if(!answer)answer=GROUP_NOTICE;
+function commitNotice(expected,answer=SHORT_LOCAL_NOTICE){
+ if(!answer)answer=SHORT_LOCAL_NOTICE;
  const c=destination();
  if(!c||!expected||!expected.peer.startsWith('-')||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title)return 'draft-only';
  if(composerGuard(c)||c.input.querySelector('img,video,svg,[data-document-id]')||normalize(c.input.innerText||c.input.textContent||'')!==normalize(answer))return 'draft-only';

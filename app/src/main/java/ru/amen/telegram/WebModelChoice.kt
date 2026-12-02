@@ -28,9 +28,9 @@ internal object WebModelChoice {
   val o=online(value)?:return null
   val endpoint=endpoint(s,o)?:return null
   val host=URI(endpoint).host
-  return "Привет! Я ИИ-помощник. Можем общаться? Твои новые сообщения будут обрабатываться через "+o.provider+" ("+host+") без истории чата. Напиши «Да». Для отказа — «Отключить ответы ИИ»."
+  return "Привет! Можем пообщаться? Я ИИ, новые сообщения и контекст нашей беседы обрабатывает "+o.provider+(if(o.provider=="Свой сервер")" ("+host+")" else "")+". Напиши «Да» или «Нет». Для остановки — «Отключить ответы ИИ»."
  }
- fun cloudNotice(s:Store,value:String):String=cloudBody(s,value)?.let{LocalReplyProtocol.disclose(it,s.get("personal_ai_name","Иван Амен AI"))}.orEmpty()
+ fun cloudNotice(s:Store,value:String):String=cloudBody(s,value)?.let{LocalReplyProtocol.webDisclose(it)}.orEmpty()
  fun consentConfig(s:Store,value:String):String?=online(value)?.let{o->endpoint(s,o)?.let{value+"|"+it}}
  fun configured(s:Store)=providers.mapNotNull{p->s.get("model_"+p).trim().takeIf{it.isNotBlank()}?.let{encode(p,it)}?.takeIf{online(it)!=null}}
  fun options(context:Context,s:Store)=configured(s)+ReplyModel.installed(context).map{it.name}
@@ -40,9 +40,12 @@ internal class WebOnlineSession {
  private val grants=mutableSetOf<String>()
  private val notices=mutableSetOf<String>()
  private val blocked=mutableMapOf<String,Long>()
- fun clear(){grants.clear();notices.clear()}
- fun forget(t:WebReplyPolicy.Target){val prefix=t.peer+"|"+t.topic+"|";grants.removeAll{it.startsWith(prefix)};notices.removeAll{it.startsWith(prefix)}}
- fun forget(t:WebReplyPolicy.Target,sender:String){val prefix=t.peer+"|"+t.topic+"|"+sender+"|";grants.removeAll{it.startsWith(prefix)};notices.removeAll{it.startsWith(prefix)}}
+ private data class Turn(val question:String,val answer:String,val at:Long)
+ private val turns=mutableMapOf<String,Turn>()
+ private val contextGrants=mutableSetOf<String>()
+ fun clear(){grants.clear();notices.clear();turns.clear();contextGrants.clear()}
+ fun forget(t:WebReplyPolicy.Target){val prefix=t.peer+"|"+t.topic+"|";grants.removeAll{it.startsWith(prefix)};notices.removeAll{it.startsWith(prefix)};contextGrants.removeAll{it.startsWith(prefix)};turns.keys.removeAll{it.startsWith(prefix)}}
+ fun forget(t:WebReplyPolicy.Target,sender:String){val prefix=t.peer+"|"+t.topic+"|"+sender+"|";grants.removeAll{it.startsWith(prefix)};notices.removeAll{it.startsWith(prefix)};contextGrants.removeAll{it.startsWith(prefix)};turns.keys.removeAll{it.startsWith(prefix)}}
  fun sender(command:String):String?=when {
   command.startsWith("@text:")->"private"
   command.startsWith("@group:")->command.substringAfter(':').substringBefore(':').takeIf{it.matches(Regex("[1-9][0-9]{0,18}"))}
@@ -56,12 +59,21 @@ internal class WebOnlineSession {
   val config=WebModelChoice.consentConfig(s,model)?:return false
   if(notice.isBlank()||notice!=WebModelChoice.cloudNotice(s,model))return false
   if(if(t.peer.startsWith("-"))!sender.matches(Regex("[1-9][0-9]{0,18}")) else sender!="private")return false
-  grant(t,sender,config);return true
+  grant(t,sender,config);contextGrants.add(key(t,sender,config));return true
+ }
+ fun granted(s:Store,t:WebReplyPolicy.Target,sender:String,model:String):Boolean=WebModelChoice.consentConfig(s,model)?.let{allowed(t,sender,it)}?:false
+ fun recordAnswer(s:Store,t:WebReplyPolicy.Target,command:String,model:String,question:String,answer:String){
+  val who=sender(command)?:return
+  val config=WebModelChoice.consentConfig(s,model)?:return
+  val k=key(t,who,config)
+  if(k !in contextGrants||k !in grants)return
+  if(turns.size>=200&&!turns.containsKey(k))turns.remove(turns.keys.first())
+  turns[k]=Turn(question.take(500),answer.removePrefix("Amen AI: ").take(900),SystemClock.elapsedRealtime())
  }
  fun noticeOnce(t:WebReplyPolicy.Target,sender:String,config:String)=notices.add(key(t,sender,config))
  fun fallbackStatus(status:Int)=status==402||status==429
  fun answer(context:Context,s:Store,target:WebReplyPolicy.Target,command:String,query:String,model:String,conversation:String):String?{
-  val o=WebModelChoice.online(model)?:return Api.localReply(context,s,query,conversation,model)
+  val o=WebModelChoice.online(model)?:return WeatherReply.answer(s,query)?:Api.localReply(context,s,query,conversation,model)
   val endpoint=WebModelChoice.endpoint(s,o)?:return null
   val config=model+"|"+endpoint
   val sender=sender(command)
@@ -80,9 +92,13 @@ internal class WebOnlineSession {
    return local()
   }
   if(SystemClock.elapsedRealtime()<(blocked[config]?:0L))return local()
-  return try{Api.webCloudReply(context,s,o,endpoint,query)}
+  val k=key(target,sender,config)
+  val turn=turns[k]?.takeIf{ k in contextGrants && SystemClock.elapsedRealtime()-it.at in 0L..300000L }
+  val weather=WeatherReply.answer(s,query)
+  if(weather!=null)return weather
+  return try{Api.webCloudReply(context,s,o,endpoint,query,turn?.question.orEmpty(),turn?.answer.orEmpty())}
   catch(e:Api.HttpFailure){
-   if(!fallbackStatus(e.status))throw e
+   if(!fallbackStatus(e.status)&&e.status !in 500..599&&e.status!=408) return local()?: "Сейчас модель недоступна. Попробуй немного позже."
    blocked[config]=SystemClock.elapsedRealtime()+if(e.status==402)900000L else 120000L
    local()?: "Облачная модель временно недоступна ("+e.status+"). Попробуй позже."
   }

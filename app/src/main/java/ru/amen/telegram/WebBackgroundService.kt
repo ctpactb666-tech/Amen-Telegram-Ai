@@ -141,7 +141,7 @@ class WebBackgroundService:Service(){
      continue
     }
     val last=baselines[row.target]?:current.mid
-    val next=read(current,last,armed,true,row.target in consent,s.flag("web_voice_premium",true)&&(voiceConsent[row.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(row.target,model(row)))
+    val next=read(current,last,armed,true,row.target in consent,s.flag("web_voice_premium",true)&&(voiceConsent[row.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(row.target,model(row),onlineSession))
     if(next==null||next.target!=row.target||next.title!=row.title){
      consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear()
      publish("Web не подтверждает чат · ожидание")
@@ -166,7 +166,7 @@ class WebBackgroundService:Service(){
         if(cmd.startsWith("@joincloud:")&&groupDialogue.hasMember(row.target,sender))onlineSession.acceptNotice(s,row.target,sender,replyModel,next.cloudNotice)
         response
        }else when(cmd){
-       "@private-invite"->WebModelChoice.cloudNotice(s,replyModel).ifBlank{"🤖 Иван Амен AI · Автоответчик. Привет! Я автоматический помощник. Если разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения и отвечать без записи переписки в Amen, напиши «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ»."}
+       "@private-invite"->WebModelChoice.cloudNotice(s,replyModel).ifBlank{"AI: Привет! Можем пообщаться? Я ИИ на телефоне владельца. Напиши «Да» или «Нет». Для остановки — «Отключить ответы ИИ»."}
        LocalReplyProtocol.HELP->WebReplyPolicy.NOTICE
        "/amen_cloud_chat"->{if(!onlineSession.acceptNotice(s,row.target,"private",replyModel,next.cloudNotice))continue;consent.add(row.target);contextual.remove(row.target);dialogue.forget(row.target);"Отлично, давай общаться! 😊"}
        "/amen_ai_chat"->{consent.add(row.target);contextual.remove(row.target);dialogue.forget(row.target);"Отлично, давай общаться! 😊"}
@@ -183,7 +183,8 @@ class WebBackgroundService:Service(){
         else{
            val conversational=cmd.startsWith("@text:")&&row.target in contextual
            val context=if(conversational)dialogue.context(row.target,System.currentTimeMillis()) else ""
-           if(conversational)rememberedQuestion=query
+           if(DialoguePolicy.acknowledgment(query))continue
+           rememberedQuestion=query
            publish("ИИ готовит ответ · "+WebModelChoice.label(replyModel));withContext(Dispatchers.IO){onlineSession.answer(applicationContext,s,row.target,cmd,query,replyModel,context)}?:continue
           }
        }
@@ -192,12 +193,12 @@ class WebBackgroundService:Service(){
       if(cmd.startsWith("@group:")&&groupDialogue.query(row.target,cmd)==null)continue
       if(!allowed(row)||!ActivityGate.allowed(s)||replyModel!=model(row)||System.currentTimeMillis()-next.stamp>WebReplyPolicy.MAX_RESPONSE_AGE_MS)continue
       if(cmd=="@private-invite"){if(!groupDialogue.invitePending(row.target,model(row)))continue;groupDialogue.markAttempt(row.target,model(row))}
-      val result=send(next,if(cmd=="@private-invite")answer else LocalReplyProtocol.disclose(answer,s.get("personal_ai_name","Иван Амен AI")),row)
+      val result=send(next,if(cmd=="@private-invite")answer else LocalReplyProtocol.webDisclose(answer),row)
       if(!WebReplyPolicy.canContinueAfterSend(result))error(WebReplyPolicy.sendFailure(result))
        lastSend=System.currentTimeMillis()
        if(result=="submitted"){
         if(cmd=="@private-invite")groupDialogue.markSubmitted(row.target,model(row))
-        if(row.target in contextual)rememberedQuestion?.let{dialogue.record(row.target,it,answer,System.currentTimeMillis())}
+        rememberedQuestion?.let{q->if(row.target in contextual)dialogue.record(row.target,q,answer,System.currentTimeMillis());onlineSession.recordAnswer(s,row.target,cmd,replyModel,q,answer)}
         s.log("Web фон: исходящее сообщение обнаружено в чате");publish("Ответ появился в чате · "+row.title,true)
        }else{s.log(WebReplyPolicy.sendFailure(result));publish("Ответ без подтверждения · без повтора · "+row.title,true)}
      }

@@ -65,7 +65,7 @@ class MainActivity:ComponentActivity(){
  private var screenVisible by mutableStateOf(false)
  override fun onStart(){super.onStart();screenVisible=true}
  override fun onStop(){screenVisible=false;super.onStop()}
- override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);Store(this).let{if(!it.flag("web_capture_v2")){it.setFlag("web_capture_allowed",true);it.setFlag("web_capture_configured",true);it.setFlag("web_capture_v2",true)}};setContent{
+ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);Store(this).let{if(!it.flag("web_capture_v2")){it.setFlag("web_capture_allowed",true);it.setFlag("web_capture_configured",true);it.setFlag("web_capture_v2",true)};if(!it.flag("web_dialog_v3")){it.setFlag("web_address_conversation",true);it.setFlag("web_dialog_v3",true)}};setContent{
  MaterialTheme(colorScheme=darkColorScheme(primary=cyan,onPrimary=Color(0xFF071429),secondary=violet,secondaryContainer=Color(0xFF30234F),onSecondaryContainer=AmenWhite,background=bg,onBackground=AmenWhite,surface=panel,onSurface=AmenWhite,surfaceVariant=Color(0xFF1B2742),onSurfaceVariant=AmenMuted,outline=AmenBorder),typography=Typography(bodyLarge=TextStyle(fontSize=14.sp,lineHeight=19.sp),bodyMedium=TextStyle(fontSize=13.sp,lineHeight=17.sp),bodySmall=TextStyle(fontSize=11.sp,lineHeight=15.sp),labelLarge=TextStyle(fontSize=13.sp,lineHeight=17.sp),labelMedium=TextStyle(fontSize=12.sp,lineHeight=16.sp),titleMedium=TextStyle(fontSize=15.sp,lineHeight=19.sp))){Amen()}
  }}
  @OptIn(ExperimentalLayoutApi::class)
@@ -330,7 +330,7 @@ class MainActivity:ComponentActivity(){
     Flag("Дружелюбные эмодзи","Уместные улыбки и ночные пожелания; без лишней фамильярности",s,"reply_social_emoji",true)
     Tile("Быстрые ответы","Простые приветствия и базовая инструкция по созданию Telegram-бота обрабатываются на телефоне без вызова модели.")
     Flag("Общие вопросы","Отвечать на вопросы в выбранных группах",s,"web_address_question")
-    Flag("Поддерживать беседу","Реагировать и на обычные реплики",s,"web_address_conversation")
+    Flag("Поддерживать беседу","Реагировать и на обычные реплики",s,"web_address_conversation",true)
     Flag("Автоматическое приглашение","Не отправлять запрос повторно; обычный диалог после согласия",s,"web_auto_invite",true)
     Flag("Расшифровка Premium","Голосовые после согласия собеседника",s,"web_voice_premium",true)
     Flag("Разрешение платформы подтверждено","Только при наличии необходимого разрешения Telegram",s,"consent_platform_permission")
@@ -366,19 +366,23 @@ class MainActivity:ComponentActivity(){
  ChatToggle("Скриншоты в Web","Обычный и рабочий Telegram Web. Не публикуй личные данные и коды входа.",webCapture){webCapture=it;s.setFlag("web_capture_configured",true);s.setFlag("web_capture_allowed",it);revision++}
  }
  "Рабочий Web"->ScreenContent {
- AmenSection("Рабочий Web","Тот же WebView фоновой службы, а не новый вход")
- ChatToggle("Скриншоты экрана","Разрешить снимки рабочего Web",webCapture){webCapture=it;s.setFlag("web_capture_configured",true);s.setFlag("web_capture_allowed",it);revision++}
- AmenWebState(webRunning,webFresh,webServiceStatus,webBookmarks.count{it.enabled},webBookmarks.size,stableLayout=true)
+ Surface(color=panel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(webFresh)AmenGreen.copy(alpha=.45f) else AmenBorder),modifier=Modifier.fillMaxWidth()){
+  Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
+   Box(Modifier.size(9.dp).background(if(webFresh)AmenGreen else AmenMuted,RoundedCornerShape(50)))
+   Column(Modifier.weight(1f)){Text(if(webRunning)(if(webFresh)"AI · На связи" else "AI · Подключение") else "AI · Остановлен",fontWeight=FontWeight.Bold,fontSize=14.sp);Text(webServiceStatus,fontSize=12.sp,color=AmenMuted,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis)}
+   IconButton(onClick={webCapture=!webCapture;s.setFlag("web_capture_configured",true);s.setFlag("web_capture_allowed",webCapture);revision++}){Icon(if(webCapture)Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,contentDescription=if(webCapture)"Скриншоты разрешены" else "Скриншоты запрещены",tint=if(webCapture)AmenGreen else AmenMuted)}
+  }
+ }
  val live by WebBackgroundService.preview.collectAsState()
  if(live!=null){
-  Text("Здесь можно увидеть, что реально открыл Telegram. Если появился вход, авторизуйся; не меняй чат и не пиши в поле ввода во время автоответов.",color=AmenMuted,fontSize=12.sp)
+  Text("Живой чат · "+webBookmarks.count{it.enabled}+" разрешено",color=AmenMuted,fontSize=11.sp)
   LiveWebPreview(live)
  }else Tile("WebView","Служба ещё создаёт клиент или ожидает повторного подключения.")
  if(webRunning)Action("Остановить и открыть обычный Web"){
   stopWeb()
   scope.launch{repeat(30){if(!WebBackgroundService.running){openWeb();return@launch};delay(100)};status="Служба ещё останавливается"}
  }else Action("Открыть обычный Web",!running){openWeb()}
- LinkTile("Правила ответов","Что обрабатывает локальный ИИ"){nav("Правила ответов")}
+ LinkTile("Правила общения","Подпись AI · согласие · стиль"){nav("Правила ответов")}
  }
  "Фоновый Web"->ScreenContent {
  AmenSection("Фоновый Web","Независимая служба · без API ID и Hash")
@@ -865,7 +869,9 @@ class MainActivity:ComponentActivity(){
  Flag("Приветствия и пожелания","Привет, добрый вечер, спокойной ночи, спасибо",s,"web_address_greeting")
  Flag("Дружелюбные эмодзи","Улыбки и пожелания в обычном разговоре",s,"reply_social_emoji",true)
  Flag("Общие вопросы в группе","Вопросы участников с согласием; не все сообщения подряд",s,"web_address_question")
- Flag("Поддерживать беседу","Обычные сообщения участников, давших согласие; учитывай частоту ответов",s,"web_address_conversation")
+ Flag("Поддерживать беседу","Обычные сообщения участников, давших согласие",s,"web_address_conversation",true)
+ Flag("Актуальная погода","Open-Meteo: только координаты выбранного города; бесплатный API для личного некоммерческого использования",s,"web_weather",false)
+ Tile("Подпись сообщения","AI: обычный ответ без повторного представления.")
  LinkTile("Выбранные чаты и топики","Разрешения и модели"){nav("Чаты")}
  LinkTile("Локальная модель","Выбор модели на устройстве"){nav("Модели")}
  LinkTile("Манера общения",TonePolicy.selected(s).label){nav("Манера общения")}
@@ -1976,7 +1982,10 @@ class MainActivity:ComponentActivity(){
    if(view!=null){(view.parent as? ViewGroup)?.removeView(view);container.addView(view,FrameLayout.LayoutParams(-1,-1))}
    onDispose{if(view?.parent===container)container.removeView(view)}
   }
-  AndroidView(factory={container},modifier=Modifier.fillMaxWidth().height(480.dp))
+  val height=(androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp*.66f).coerceIn(320f,760f).dp
+  Surface(shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,AmenBorder),modifier=Modifier.fillMaxWidth()){
+   AndroidView(factory={container},modifier=Modifier.fillMaxWidth().height(height))
+  }
  }
  @Composable private fun ChatToggle(title:String,desc:String,on:Boolean,avatar:Boolean=false,group:Boolean=false,enabled:Boolean=true,photoOwner:Long=0,photoId:Int=0,change:(Boolean)->Unit){
  Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp),border=BorderStroke(1.dp,if(on&&enabled)AmenGreen.copy(alpha=.45f) else AmenBorder)){

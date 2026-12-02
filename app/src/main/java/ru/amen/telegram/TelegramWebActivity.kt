@@ -617,7 +617,7 @@ class TelegramWebActivity:Activity(){
       if(!WebReplyPolicy.canContinueAfterSend(noticeState))error(WebReplyPolicy.sendFailure(noticeState))
       if(noticeState=="submitted"){groupDialogue.markSubmitted(first.target,modelFor(first.target));label.text="Приглашение появилось в чате · "+first.title}else{s.log(WebReplyPolicy.sendFailure(noticeState));label.text="Приглашение без подтверждения · без повтора · "+first.title}
      }
-     val next=withTimeoutOrNull(3000){snapshot(first,last,armedAt,useAi,first.target in privateConsent,s.flag("web_voice_premium",true)&&(voiceConsent[first.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(first.target,modelFor(first.target)))}?:error("Web-интерфейс изменился или чат закрыт")
+     val next=withTimeoutOrNull(3000){snapshot(first,last,armedAt,useAi,first.target in privateConsent,s.flag("web_voice_premium",true)&&(voiceConsent[first.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(first.target,modelFor(first.target),onlineSession))}?:error("Web-интерфейс изменился или чат закрыт")
      if(next.target!=first.target||next.title!=first.title)error("Выбран другой чат или топик. Запусти снова.")
      val now=System.currentTimeMillis()
      if(!WebReplyPolicy.eligible(first.target,next.target,next.mid,last,next.stamp,armedAt,now))continue
@@ -637,7 +637,7 @@ class TelegramWebActivity:Activity(){
        if(next.command.startsWith("@joincloud:")&&groupDialogue.hasMember(first.target,sender))onlineSession.acceptNotice(s,first.target,sender,replyModel,next.cloudNotice)
        response
       }else when(next.command){
-      "@private-invite"->WebModelChoice.cloudNotice(s,replyModel).ifBlank{"🤖 Иван Амен AI · Автоответчик. Привет! Я автоматический помощник. Если разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения и отвечать без записи переписки в Amen, напиши «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ»."}
+      "@private-invite"->WebModelChoice.cloudNotice(s,replyModel).ifBlank{"AI: Привет! Можем пообщаться? Я ИИ на телефоне владельца. Напиши «Да» или «Нет». Для остановки — «Отключить ответы ИИ»."}
       LocalReplyProtocol.HELP->if(useAi)WebReplyPolicy.NOTICE else "Это автоматический помощник Amen AI. Сейчас включены только служебные ответы, локальный ИИ отключён."
       "/amen_cloud_chat"->{if(!onlineSession.acceptNotice(s,first.target,"private",replyModel,next.cloudNotice))continue;privateConsent.add(first.target);contextual.remove(first.target);dialogue.forget(first.target);"Отлично, давай общаться! 😊"}
       "/amen_ai_chat"->{privateConsent.add(first.target);contextual.remove(first.target);dialogue.forget(first.target);"Отлично, давай общаться! 😊"}
@@ -657,7 +657,8 @@ class TelegramWebActivity:Activity(){
         label.text="Локальный ИИ готовит ответ · "+first.title
         val conversational=next.command.startsWith("@text:")&&first.target in contextual
         val context=if(conversational)dialogue.context(first.target,System.currentTimeMillis()) else ""
-        if(conversational)rememberedQuestion=query
+        if(DialoguePolicy.acknowledgment(query))continue
+        rememberedQuestion=query
         withContext(Dispatchers.IO){onlineSession.answer(applicationContext,s,first.target,next.command,query,replyModel,context)}?:continue
        }
       }
@@ -667,13 +668,13 @@ class TelegramWebActivity:Activity(){
      if(next.command!=LocalReplyProtocol.HELP&&(!useAi||!localReady(first.target)||modelFor(first.target)!=replyModel))continue
      if(next.command.startsWith("@group:")&&groupDialogue.query(first.target,next.command)==null)continue
      if(next.command=="@private-invite"){if(!groupDialogue.invitePending(first.target,modelFor(first.target)))continue;groupDialogue.markAttempt(first.target,modelFor(first.target))}
-     val out=if(next.command=="@private-invite")answer else LocalReplyProtocol.disclose(answer,s.get("personal_ai_name","Иван Амен AI"))
+     val out=if(next.command=="@private-invite")answer else LocalReplyProtocol.webDisclose(answer)
      val state=submit(next.expected(),out,false)
      if(!WebReplyPolicy.canContinueAfterSend(state))error(WebReplyPolicy.sendFailure(state))
      sentAt=System.currentTimeMillis()
      if(state=="submitted"){
       if(next.command=="@private-invite")groupDialogue.markSubmitted(first.target,modelFor(first.target))
-      if(first.target in privateConsent)rememberedQuestion?.let{dialogue.record(first.target,it,answer,System.currentTimeMillis())}
+      rememberedQuestion?.let{q->if(first.target in contextual)dialogue.record(first.target,q,answer,System.currentTimeMillis());onlineSession.recordAnswer(s,first.target,next.command,replyModel,q,answer)}
       label.text="Ответ появился в чате · "+first.title+" · ожидаю новое сообщение";s.log("Telegram Web: исходящее сообщение обнаружено в чате")
      }else{s.log(WebReplyPolicy.sendFailure(state));label.text="Ответ без подтверждения · без повтора · ожидаю новые сообщения"}
     }
