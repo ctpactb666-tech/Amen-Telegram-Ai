@@ -120,6 +120,16 @@ function smoke(source, log) {
  assert(delayed.api.snapshot(dt,"11",armedAt,true,false,false,cr).noticeRef==="11","cache observed outgoing invitation reference");
  delayed.state.groupName=false;const pending=delayed.api.snapshot(dt,"11",armedAt,true,false,false,cr);assert(pending.pending&&pending.mid==="11","hold cursor until sender DOM arrives");
  delayed.state.groupName=true;assert(delayed.api.snapshot(dt,"11",armedAt,true,false,false,cr).command==="@joincloud:777","consent processed after sender is rendered");
+ const plain=fixture(),pt=plain.api.inspect();plain.state.groupName=true;plain.state.message="Да";
+ const pr={...cr,noticeRef:"11",noticeStamp:stamp-20};
+ const plainYes=plain.api.snapshot(pt,"11",armedAt,true,false,false,pr);
+ assert(plainYes.command==="@joincloud:777","single yes without quote after verified unmounted invitation");
+ assert(plain.api.prepare({...pt,...plainYes},"AI: Отлично, давай общаться!")==="prepared","plain yes acknowledgement passes send verification");
+ assert(plain.api.snapshot(pt,"11",armedAt,true,false,false,{...pr,noticeStamp:stamp-901}).command==="","expired unmounted invitation cannot authorize plain yes");
+ plain.state.message="Нет";assert(plain.api.snapshot(pt,"11",armedAt,true,false,false,pr).command==="@leave:777","single no declines invitation");
+ plain.state.message="Да";plain.bubble.dataset.replyToMid="10";assert(plain.api.snapshot(pt,"11",armedAt,true,false,false,pr).command==="","reply to different message cannot authorize");
+ const priv=fixture();priv.head.dataset.peerId="123";priv.input.dataset.peerId="123";priv.bubble.dataset.peerId="123";priv.head.dataset.threadId="";priv.state.message="Да";const privTarget=priv.api.inspect();
+ assert(priv.api.snapshot(privTarget,"11",armedAt,true,false,false,{cloudNotice,noticeRef:"11",noticeStamp:stamp-20,privateInvite:true}).command==="/amen_cloud_chat","plain private yes does not trigger another invitation");
  const granted={...cr,members:["777"],cloudMembers:["777"],conversation:true};cl.state.customNotice=cloudNotice;assert(cl.api.snapshot(ct,"11",armedAt,true,false,false,granted).command==="@group:777:Да","ordinary yes after consent stays conversation");
  const ordinary=cl.api.snapshot(ct,"11",armedAt,true,false,false,granted);cl.input.textContent="";cl.input.innerText="";assert(cl.api.prepare({...ct,...ordinary},"Да, конечно")==="prepared","ordinary yes verified after consent");
  const mobile=fixture(false,true),md=mobile.api.inspect();assert(mobile.api.prepareNotice(md)==="prepared","touch invitation prepared");assert(mobile.api.commitNotice(md)==="submitted"&&mobile.state.downs===1&&mobile.state.clicks===0,"touch sends mousedown once without click");

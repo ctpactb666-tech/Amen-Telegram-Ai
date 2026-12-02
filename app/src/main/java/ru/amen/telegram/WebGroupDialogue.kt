@@ -15,16 +15,26 @@ internal class WebGroupDialogue(private val s:Store){
  fun markAttempt(t:WebReplyPolicy.Target,model:String){s.putDurable(noticeKey(t,model),"attempted")}
  fun markSubmitted(t:WebReplyPolicy.Target,model:String){s.putDurable(noticeKey(t,model),"submitted")}
  private fun referenceKey(t:WebReplyPolicy.Target,model:String)=noticeKey(t,model)+"_mid"
- fun rememberNotice(t:WebReplyPolicy.Target,model:String,mid:String){
-  if(t.valid()&&mid.matches(Regex("[1-9][0-9]{0,18}"))&&s.get(referenceKey(t,model))!=mid)s.putDurable(referenceKey(t,model),mid)
+ fun rememberNotice(t:WebReplyPolicy.Target,model:String,mid:String,stamp:Long){
+  if(!t.valid()||!mid.matches(Regex("[1-9][0-9]{0,18}")))return
+  val key=referenceKey(t,model)
+  if(stamp>0L&&stamp<=System.currentTimeMillis()/1000L+1L){
+   val value=mid+":"+stamp
+   if(s.get(key+"_observed")!=value)s.putDurable(key+"_observed",value)
+  }
+  if(s.get(key)!=mid)s.putDurable(key,mid)
+ }
+ private fun noticeStamp(t:WebReplyPolicy.Target,model:String):Long{
+  val pair=s.get(referenceKey(t,model)+"_observed").split(':',limit=2)
+  return if(pair.size==2&&pair[0]==noticeRef(t,model))pair[1].toLongOrNull()?:0L else 0L
  }
  private fun noticeRef(t:WebReplyPolicy.Target,model:String)=s.get(referenceKey(t,model)).takeIf{it.matches(Regex("[1-9][0-9]{0,18}"))}.orEmpty()
  fun hasMember(t:WebReplyPolicy.Target,sender:String)=sender in (members[t]?:emptySet<String>())
  fun settings(t:WebReplyPolicy.Target?,model:String,online:WebOnlineSession):String{
   if(t==null)return "null"
   val cloud=WebModelChoice.cloudNotice(s,model)
-  if(!t.peer.startsWith("-"))return JSONObject().put("privateInvite",invitePending(t,model)).put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("cloudGranted",online.granted(s,t,"private",model)).toString()
-  return JSONObject().put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("enabled",s.flag("web_group_dialog",false))
+  if(!t.peer.startsWith("-"))return JSONObject().put("privateInvite",invitePending(t,model)).put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("noticeStamp",noticeStamp(t,model)).put("cloudGranted",online.granted(s,t,"private",model)).toString()
+  return JSONObject().put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("noticeStamp",noticeStamp(t,model)).put("enabled",s.flag("web_group_dialog",false))
    .put("members",JSONArray((members[t]?:emptySet<String>()).toList()))
    .put("cloudMembers",JSONArray((members[t]?:emptySet<String>()).filter{online.granted(s,t,it,model)}))
    .put("name",s.get("web_address_name","Иван Амен, Иван, Ваня, Вань, Ванёк"))
