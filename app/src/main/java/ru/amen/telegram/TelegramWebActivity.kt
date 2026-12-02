@@ -625,7 +625,9 @@ class TelegramWebActivity:Activity(){
      if(next.command.startsWith("@leave:"))onlineSession.forget(first.target,next.command.substringAfter(":"))
      if(next.command=="/amen_revoke"){onlineSession.forget(first.target);privateConsent.remove(first.target);voiceConsent.remove(first.target);dialogue.forget(first.target);contextual.remove(first.target)}
      val control=groupDialogue.isControl(next.command)||next.command in listOf("/amen_ai_chat","/amen_ai_dialog","/amen_ai_voice","/amen_revoke")
-     if(next.command.isBlank()||!ActivityGate.allowed(s)||(!control&&next.command!="@voice"&&now-sentAt<3000L))continue
+     if(next.command.isBlank()||!ActivityGate.allowed(s))continue
+     if(!control&&next.command!="@voice")delay((3000L-(now-sentAt)).coerceAtLeast(0L))
+     if(!active||!ActivityGate.allowed(s)||!allowedSaved(first.target,first.title))continue
      val replyModel=modelFor(first.target)
      var rememberedQuestion:String?=null
      val answer=if(groupDialogue.isControl(next.command))groupDialogue.control(first.target,next.command)?:continue else when(next.command){

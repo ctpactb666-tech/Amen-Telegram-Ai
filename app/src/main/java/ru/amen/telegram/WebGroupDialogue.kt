@@ -34,7 +34,7 @@ internal class WebGroupDialogue(private val s:Store){
   val set=members.getOrPut(t){mutableSetOf()}
   if(set.size>=200&&id !in set)return "Лимит участников текущего сеанса достигнут."
   set.add(id)
-  return "Согласие принято для этого топика на текущий сеанс. Пиши обычным текстом. Для отказа напиши «Отключить ответы ИИ»."
+  return "Спасибо, согласие принято! Теперь могу отвечать на твои сообщения в этом топике. Для отказа напиши «Отключить ответы ИИ»."
  }
  fun query(t:WebReplyPolicy.Target,command:String):String?{
   if(!command.startsWith("@group:")||!s.flag("web_group_dialog",false)||!t.peer.startsWith("-"))return null

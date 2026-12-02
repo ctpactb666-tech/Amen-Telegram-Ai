@@ -76,10 +76,11 @@ function personalSender(chat){
  const avatars=Array.from(controls[0].querySelectorAll('.new-message-send-as-avatar[data-peer-id]')).filter(visible);
  return avatars.length===1&&positive(avatars[0].dataset.peerId);
 }
-function current(){
+function current(mid=null){
  const d=destination();if(!d)return null;
  const {input,chat,target}=d;
  const bubbles=Array.from(chat.querySelectorAll('.bubble[role="article"][data-mid][data-peer-id][data-timestamp]')).filter(b=>visible(b)&&b.dataset.peerId===target.peer&&positive(b.dataset.mid));
+ if(mid!==null){const matches=bubbles.filter(b=>b.dataset.mid===mid);if(matches.length!==1)return null;const bubble=matches[0];return {input,chat,target,bubble,mid:bubble.dataset.mid,stamp:bubble.dataset.timestamp};}
  if(!bubbles.length)return {input,chat,target,bubble:null,mid:'0',stamp:'0'};
  // A later DOM mutation is never interpreted as a new message unless its ID is newer.
  bubbles.sort((a,b)=>a.dataset.mid.length-b.dataset.mid.length||a.dataset.mid.localeCompare(b.dataset.mid));
@@ -113,8 +114,34 @@ function voiceRead(expected,request=false){
 }
 function groupSender(c){
  const b=c.bubble;if(!b||b.querySelector('.is-via,.bubble-name-forwarded'))return '';
- const ids=Array.from(b.querySelectorAll('.name[data-peer-id]')).map(e=>e.dataset.peerId);
- return ids.length===1&&positive(ids[0])?ids[0]:'';
+ const ids=[...new Set(Array.from(b.querySelectorAll('.name[data-peer-id]')).filter(e=>!e.closest?.('.reply,.quote-text')).map(e=>e.dataset.peerId))];
+ if(ids.length)return ids.length===1&&positive(ids[0])?ids[0]:'';
+ // Web K groups consecutive messages from the same sender; later bubbles often omit the name.
+ const cluster=b.closest?.('.bubbles-group');
+ if(!cluster||!c.chat.contains?.(cluster))return '';
+ const avatars=Array.from(cluster.querySelectorAll('.bubbles-group-avatar[data-peer-id]'));
+ const peers=[...new Set(avatars.map(e=>e.dataset.peerId))];
+ return peers.length===1&&positive(peers[0])?peers[0]:'';
+}
+function outgoing(b){return b.classList.contains('is-out')&&!b.matches('.is-error,.forwarded,.service')&&!b.querySelector('.bubble-name-forwarded');}
+function chatBubbles(c){return Array.from(c.chat.querySelectorAll('.bubble[role="article"][data-mid][data-peer-id][data-timestamp]')).filter(b=>b.isConnected&&b.dataset.peerId===c.target.peer&&positive(b.dataset.mid));}
+function before(a,b){return a.length<b.length||(a.length===b.length&&a<b);}
+function replyOriginal(c){
+ const b=c.bubble;if(!b||!positive(b.dataset.replyToMid))return null;
+ const peer=b.dataset.replyToPeerId;
+ if(peer&&peer!==c.target.peer)return null;
+ const ref=b.dataset.replyToMid;
+ const sameId=mid=>mid===ref||(c.target.peer.startsWith('-')&&topicRoute(mid)!==null&&topicRoute(mid)===topicRoute(ref));
+ const matches=chatBubbles(c).filter(e=>sameId(e.dataset.mid)&&before(e.dataset.mid,c.mid));
+ return matches.length===1?matches[0]:null;
+}
+function messageText(b){
+ const bodies=Array.from(b.querySelectorAll('.bubble-content > .message'));
+ if(bodies.length!==1)return '';
+ const copy=bodies[0].cloneNode(true);
+ copy.querySelectorAll('.time,.clearfix,reactions-element,.message-time,.spoiler-overlay,.reply,.quote-text').forEach(e=>e.remove());
+ copy.querySelectorAll('img[alt]').forEach(e=>e.replaceWith(e.alt));
+ return (copy.textContent||'').replace(/\u00a0/g,' ').trim();
 }
 function groupAddress(c,text,rules){
  const names=String(rules.name||'').split(/[,;\n]+/u).map(n=>n.trim().toLowerCase().replace(/\s+/gu,' ')).filter(n=>n.length>0&&n.length<=80).slice(0,30);
@@ -133,26 +160,20 @@ function groupAddress(c,text,rules){
    }
   }
  }
- if(rules.reply&&positive(c.bubble.dataset.replyToMid)&&c.bubble.dataset.replyToPeerId===c.target.peer){
-  const originals=Array.from(c.chat.querySelectorAll('.bubble[role="article"][data-mid][data-peer-id][data-timestamp]')).filter(b=>b.dataset.mid===c.bubble.dataset.replyToMid&&b.dataset.peerId===c.target.peer);
-  if(originals.length===1&&originals[0].classList.contains('is-out'))return true;
- }
+ if(rules.reply){const original=replyOriginal(c);if(original&&outgoing(original))return true;}
  if(rules.greeting&&/^(привет|здравствуйте|доброе утро|добрый день|добрый вечер|всем привет|привет всем|спокойной ночи|доброй ночи|сладких снов|спасибо|благодарю|до встречи|до свидания)([!,.\s]|$)/iu.test(text))return true;
  return !!rules.conversation||!!rules.question&&(/\?$/.test(text)||/^(ребята[,! ]+)?(подскажите|как|почему|что делать|помогите)([\s,!:]|$)/iu.test(text));
 }
 const GROUP_NOTICE="🤖 Иван Амен AI · Автоответчик. Разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения в этом топике и отвечать здесь? Ответь на это сообщение «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ». Не отправляй чужие данные и секреты.",PRIVATE_NOTICE="🤖 Иван Амен AI · Автоответчик. Привет! Я автоматический помощник. Если разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения и отвечать без записи переписки в Amen, напиши «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ».";
 function exactNotice(c,kind){
- const bubbles=Array.from(c.chat.querySelectorAll('.bubble[role="article"][data-mid][data-peer-id][data-timestamp]')).filter(b=>visible(b)&&b.dataset.peerId===c.target.peer&&positive(b.dataset.mid));
- const out=bubbles.filter(b=>b.classList.contains('is-out')&&!b.matches('.forwarded,.service,.is-error')&&!b.querySelector('.bubble-name-forwarded'));
  const notice=kind==='group'?GROUP_NOTICE:PRIVATE_NOTICE;
- const read=b=>{const body=one(b,'.bubble-content > .message');if(!body)return '';const copy=body.cloneNode(true);copy.querySelectorAll('.time,.clearfix,reactions-element,.message-time,.spoiler-overlay,.reply,.quote-text').forEach(e=>e.remove());return (copy.textContent||'').trim();};
- if(kind==='group'){
-  const original=out.filter(b=>b.dataset.mid===c.bubble?.dataset.replyToMid&&c.bubble.dataset.replyToPeerId===c.target.peer);
-  return original.length===1&&read(original[0])===notice;
- }
- out.sort((a,b)=>a.dataset.mid.length-b.dataset.mid.length||a.dataset.mid.localeCompare(b.dataset.mid));
- const previous=out.filter(b=>b.dataset.mid.length<c.mid.length||(b.dataset.mid.length===c.mid.length&&b.dataset.mid<c.mid)).pop();
- return !!previous&&read(previous)===notice;
+ const linked=!!c.bubble?.dataset.replyToMid;
+ if(linked){const original=replyOriginal(c);return !!original&&outgoing(original)&&messageText(original)===notice;}
+ // An unquoted yes/no is valid only following a real, recent invitation in this exact chat.
+ const stamp=Number(c.stamp);
+ const previous=chatBubbles(c).filter(b=>outgoing(b)&&before(b.dataset.mid,c.mid)&&Number(b.dataset.timestamp)<=stamp&&stamp-Number(b.dataset.timestamp)<=900)
+  .sort((a,b)=>a.dataset.mid.length-b.dataset.mid.length||a.dataset.mid.localeCompare(b.dataset.mid)).reverse();
+ return kind==='private'?!!previous[0]&&messageText(previous[0])===notice:previous.some(b=>messageText(b)===notice);
 }
 function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
  const b=c.bubble;
@@ -160,23 +181,20 @@ function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
  if(allowAi&&allowVoice&&privateChat&&voiceRow(c))return '@voice';
  if(!b||!b.classList.contains('is-in')||b.matches('.forwarded,.service,.is-out,.is-outgoing,.is-error')||
  b.querySelector('.bubble-name-forwarded,.attachment,.media-container,.poll,.document,.webpage'))return '';
- if(!((ordinary&&privateChat)||(!privateChat&&group))&&(b.matches('.is-reply')||b.querySelector('.reply')))return '';
- if(allowAi&&privateChat&&!ordinary&&group?.privateInvite)return '@private-invite';
- const body=one(b,'.bubble-content > .message');
- if(!body)return '';
- const copy=body.cloneNode(true);
- copy.querySelectorAll('.time,.clearfix,reactions-element,.message-time,.spoiler-overlay,.reply,.quote-text').forEach(e=>e.remove());
- const text=(copy.textContent||'').trim();
- const natural=text.toLowerCase().replace(/[.!]+$/,'').trim();
+ if(!privateChat&&!group&&(b.matches('.is-reply')||b.querySelector('.reply')))return '';
+ if(allowAi&&privateChat&&!ordinary&&group?.privateInvite&&!chatBubbles(c).some(e=>outgoing(e)&&before(e.dataset.mid,c.mid)))return '@private-invite';
+ const text=messageText(b);
+ const natural=text.toLowerCase().replace(/[.!…]+$/u,'').trim();
  if(allowAi&&privateChat&&['согласен на локальные ответы ии','согласна на локальные ответы ии','согласен на ответы ии','согласна на ответы ии'].includes(natural))return '/amen_ai_chat';
  if(allowAi&&privateChat&&natural==='отключить ответы ии')return '/amen_revoke';
  if(allowAi&&privateChat&&['да','нет'].includes(natural)&&exactNotice(c,'private'))return natural==='да'?'/amen_ai_chat':'/amen_revoke';
+ if(allowAi&&privateChat&&!ordinary&&group?.privateInvite)return '@private-invite';
  if(allowAi&&!privateChat&&group){
   const sender=groupSender(c);
   if(sender){
    if(['согласен на локальные ответы ии','согласна на локальные ответы ии','согласен на ответы ии','согласна на ответы ии'].includes(natural))return '@join:'+sender;
    if(natural==='отключить ответы ии')return '@leave:'+sender;
-   if(['да','нет'].includes(natural)&&exactNotice(c,'group'))return (natural==='да'?'@join:':'@leave:')+sender;
+   if(group.enabled&&['да','нет'].includes(natural)&&exactNotice(c,'group')&&(natural==='нет'||group.verify||!group.members?.includes(sender)))return (natural==='да'?'@join:':'@leave:')+sender;
    if(group.enabled&&Array.isArray(group.members)&&group.members.includes(sender)&&text&&!text.startsWith('/')&&text.length<=500&&(group.verify||natural.startsWith("разрешаю передавать мои новые сообщения в ")||groupAddress(c,text,group)))return '@group:'+sender+':'+text;
   }
  }
@@ -197,7 +215,7 @@ function snapshot(expected,after,armedAt,allowAi,ordinary=false,allowVoice=false
 }
 const TEST_TEXT='Amen AI · Проверка связи: автоответчик подключён.';
 function verified(expected,test){
- const c=test?destination():current();
+ const c=test?destination():current(expected?.mid);
  if(!c||!expected||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title)return null;
  if(!test){
   if(c.mid!==expected.mid||!expected.command)return null;

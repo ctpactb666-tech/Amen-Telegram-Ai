@@ -154,7 +154,9 @@ class WebBackgroundService:Service(){
      if(cmd.startsWith("@leave:"))onlineSession.forget(row.target,cmd.substringAfter(":"))
      if(cmd=="/amen_revoke"){onlineSession.forget(row.target);consent.remove(row.target);voiceConsent.remove(row.target);dialogue.forget(row.target);contextual.remove(row.target)}
      val control=groupDialogue.isControl(cmd)||cmd in listOf("/amen_ai_chat","/amen_ai_dialog","/amen_ai_voice","/amen_revoke")
-     if(cmd.isNotBlank()&&(control||System.currentTimeMillis()-lastSend>=3000L)){
+     if(cmd.isNotBlank()){
+      if(!control)delay((3000L-(System.currentTimeMillis()-lastSend)).coerceAtLeast(0L))
+      if(!allowed(row)||!ActivityGate.allowed(s))continue
       val replyModel=model(row)
       var rememberedQuestion:String?=null
       val answer=if(groupDialogue.isControl(cmd))groupDialogue.control(row.target,cmd)?:continue else when(cmd){
