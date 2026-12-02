@@ -96,7 +96,7 @@ function smoke(source, log) {
  gr.state.message="Нет";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="@leave:777","group decline");gr.state.message="Да";gr.bubble.dataset.replyToMid="10";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="","yes to unrelated message ignored");
  delete gr.bubble.dataset.replyToMid;delete gr.bubble.dataset.replyToPeerId;
  assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,joining).command==="@join:777","plain yes after real invitation");
- gr.prior.dataset.timestamp=String(stamp-901);assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,joining).command==="","unquoted yes after expired invitation ignored");gr.prior.dataset.timestamp=String(stamp-1);
+ gr.prior.dataset.timestamp=String(stamp-3601);assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,joining).command==="","unquoted yes after expired invitation ignored");gr.prior.dataset.timestamp=String(stamp-1);
  gr.bubble.dataset.replyToMid="11";gr.state.message="Что думаешь";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,{...rules,nameEnabled:false,mention:false,question:false,reply:true}).command==="@group:777:Что думаешь","reply to own message without redundant reply peer attribute");
  gr.bubble.dataset.replyToPeerId="-456";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,{...rules,nameEnabled:false,mention:false,question:false,reply:true}).command==="","cross peer reply blocked");delete gr.bubble.dataset.replyToPeerId;
  pi.state.message="Да";pi.bubble.dataset.replyToMid="11";pi.bubble.dataset.replyToPeerId="123";assert(pi.api.snapshot(pid,"11",armedAt,true).command==="/amen_ai_chat","private quoted yes");
@@ -125,7 +125,7 @@ function smoke(source, log) {
  const plainYes=plain.api.snapshot(pt,"11",armedAt,true,false,false,pr);
  assert(plainYes.command==="@joincloud:777","single yes without quote after verified unmounted invitation");
  assert(plain.api.prepare({...pt,...plainYes},"AI: Отлично, давай общаться!")==="prepared","plain yes acknowledgement passes send verification");
- assert(plain.api.snapshot(pt,"11",armedAt,true,false,false,{...pr,noticeStamp:stamp-901}).command==="","expired unmounted invitation cannot authorize plain yes");
+ assert(plain.api.snapshot(pt,"11",armedAt,true,false,false,{...pr,noticeStamp:stamp-3601}).command==="","expired unmounted invitation cannot authorize plain yes");
  plain.state.message="Нет";assert(plain.api.snapshot(pt,"11",armedAt,true,false,false,pr).command==="@leave:777","single no declines invitation");
  plain.state.message="Да";plain.bubble.dataset.replyToMid="10";assert(plain.api.snapshot(pt,"11",armedAt,true,false,false,pr).command==="","reply to different message cannot authorize");
  const priv=fixture();priv.head.dataset.peerId="123";priv.input.dataset.peerId="123";priv.bubble.dataset.peerId="123";priv.head.dataset.threadId="";priv.state.message="Да";const privTarget=priv.api.inspect();
@@ -141,6 +141,11 @@ function smoke(source, log) {
  assert(freshYes.command==="@joincloud:777","new run quoted yes activates dialogue");
  delete restarted.bubble.dataset.replyToMid;
  assert(restarted.api.snapshot(rt,"11",armedAt,true,false,false,freshRun).command==="@joincloud:777","new run plain yes activates dialogue");
+ const hourly=fixture(),ht=hourly.api.inspect();hourly.state.groupName=true;hourly.state.message="Да";hourly.state.noticeKind="group";hourly.state.customNotice=cloudNotice;
+ hourly.prior.dataset.timestamp=String(stamp-3500);
+ assert(hourly.api.snapshot(ht,"11",armedAt,true,false,false,cr).command==="@joincloud:777","plain yes valid between hourly invitations");
+ hourly.state.message="Отключить";assert(hourly.api.snapshot(ht,"11",armedAt,true,false,false,{...cr,members:["777"],cloudMembers:["777"]}).command==="@leave:777","short stop revokes participant");
+ hourly.state.message="Отключить ИИ";assert(hourly.api.snapshot(ht,"11",armedAt,true,false,false,cr).command==="@leave:777","short AI stop alias");
  const granted={...cr,members:["777"],cloudMembers:["777"],conversation:true};cl.state.customNotice=cloudNotice;assert(cl.api.snapshot(ct,"11",armedAt,true,false,false,granted).command==="@group:777:Да","ordinary yes after consent stays conversation");
  const ordinary=cl.api.snapshot(ct,"11",armedAt,true,false,false,granted);cl.input.textContent="";cl.input.innerText="";assert(cl.api.prepare({...ct,...ordinary},"Да, конечно")==="prepared","ordinary yes verified after consent");
  const mobile=fixture(false,true),md=mobile.api.inspect();assert(mobile.api.prepareNotice(md)==="prepared","touch invitation prepared");assert(mobile.api.commitNotice(md)==="submitted"&&mobile.state.downs===1&&mobile.state.clicks===0,"touch sends mousedown once without click");

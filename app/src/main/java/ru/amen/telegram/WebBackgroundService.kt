@@ -169,7 +169,7 @@ class WebBackgroundService:Service(){
         if(cmd.startsWith("@joincloud:")&&groupDialogue.hasMember(row.target,sender))onlineSession.acceptNotice(s,row.target,sender,replyModel,next.cloudNotice)
         response
        }else when(cmd){
-       "@private-invite"->WebModelChoice.cloudNotice(s,replyModel).ifBlank{"AI: Привет! Можем пообщаться? Я ИИ на телефоне владельца. Напиши «Да» или «Нет». Для остановки — «Отключить ответы ИИ»."}
+       "@private-invite"->WebModelChoice.cloudNotice(s,replyModel).ifBlank{"AI: Хочешь пообщаться? Я ИИ на телефоне владельца. Напиши «Да» в чат или ответом на это сообщение. Для остановки напиши «Отключить»."}
        LocalReplyProtocol.HELP->WebReplyPolicy.NOTICE
        "/amen_cloud_chat"->{if(!onlineSession.acceptNotice(s,row.target,"private",replyModel,next.cloudNotice))continue;consent.add(row.target);contextual.remove(row.target);dialogue.forget(row.target);"Отлично, давай общаться! 😊"}
        "/amen_ai_chat"->{consent.add(row.target);contextual.remove(row.target);dialogue.forget(row.target);"Отлично, давай общаться! 😊"}

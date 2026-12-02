@@ -167,7 +167,7 @@ function groupAddress(c,text,rules){
  if(rules.greeting&&/^(привет|здравствуйте|доброе утро|добрый день|добрый вечер|всем привет|привет всем|спокойной ночи|доброй ночи|сладких снов|спасибо|благодарю|до встречи|до свидания)([!,.\s]|$)/iu.test(text))return true;
  return !!rules.conversation||!!rules.question&&(/\?$/.test(text)||/^(ребята[,! ]+)?(подскажите|как|почему|что делать|помогите)([\s,!:]|$)/iu.test(text));
 }
-const SHORT_LOCAL_NOTICE="AI: Привет! Можем пообщаться? Я ИИ на телефоне владельца. Напиши «Да» или «Нет». Для остановки — «Отключить ответы ИИ».";
+const SHORT_LOCAL_NOTICE="AI: Хочешь пообщаться? Я ИИ на телефоне владельца. Напиши «Да» в чат или ответом на это сообщение. Для остановки напиши «Отключить».";
 const GROUP_NOTICE="🤖 Иван Амен AI · Автоответчик. Разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения в этом топике и отвечать здесь? Ответь на это сообщение «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ». Не отправляй чужие данные и секреты.",PRIVATE_NOTICE="🤖 Иван Амен AI · Автоответчик. Привет! Я автоматический помощник. Если разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения и отвечать без записи переписки в Amen, напиши «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ».";
 function noticeKeyText(s){return String(s||'').normalize('NFC').replace(/[\s\u200b-\u200f\u2060\ufeff]/gu,'');}
 function matchesNotice(b,kind,custom=''){
@@ -189,13 +189,13 @@ function exactNotice(c,kind,custom='',noticeRef='',noticeStamp=0,since=0){
  }
  // An unquoted yes/no is valid only following a real, recent invitation in this exact chat.
  const stamp=Number(c.stamp);
- const previous=chatBubbles(c).filter(b=>outgoing(b)&&before(b.dataset.mid,c.mid)&&Number(b.dataset.timestamp)<=stamp&&stamp-Number(b.dataset.timestamp)<=900)
+ const previous=chatBubbles(c).filter(b=>outgoing(b)&&before(b.dataset.mid,c.mid)&&Number(b.dataset.timestamp)<=stamp&&stamp-Number(b.dataset.timestamp)<=3600)
   .sort((a,b)=>a.dataset.mid.length-b.dataset.mid.length||a.dataset.mid.localeCompare(b.dataset.mid)).reverse();
  if(kind==='private'&&previous.length)return matches(previous[0]);
  if(previous.some(matches))return true;
  // A plain yes can refer to an observed invitation that Telegram has scrolled out of its DOM.
  const sent=Number(noticeStamp);
- return positive(noticeRef)&&before(noticeRef,c.mid)&&Number.isSafeInteger(sent)&&sent>0&&sent>=since&&stamp>=sent&&stamp-sent<=900;
+ return positive(noticeRef)&&before(noticeRef,c.mid)&&Number.isSafeInteger(sent)&&sent>0&&sent>=since&&stamp>=sent&&stamp-sent<=3600;
 }
 function hasOwnAttachment(b){
  const selector='.bubble-name-forwarded,.attachment,.media-container,.poll,.document,.webpage';
@@ -214,7 +214,7 @@ function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
  const text=messageText(b);
  const natural=text.toLowerCase().replace(/[.!…]+$/u,'').trim();
  if(allowAi&&privateChat&&['согласен на локальные ответы ии','согласна на локальные ответы ии','согласен на ответы ии','согласна на ответы ии'].includes(natural))return '/amen_ai_chat';
- if(allowAi&&privateChat&&natural==='отключить ответы ии')return '/amen_revoke';
+ if(allowAi&&privateChat&&['отключить ответы ии','отключить ии','отключить'].includes(natural)&&(ordinary||group?.cloudGranted||natural!=='отключить'||exactNotice(c,'private',group?.cloudNotice||'',group?.noticeRef,group?.noticeStamp,group?.noticeSince||0)))return '/amen_revoke';
  if(allowAi&&privateChat&&group?.cloudNotice&&['да','нет'].includes(natural)&&(!group.cloudGranted||!!b.dataset.replyToMid)&&exactNotice(c,'private',group.cloudNotice,group.noticeRef,group.noticeStamp,group.noticeSince||0))return natural==='да'?'/amen_cloud_chat':'/amen_revoke';
  if(allowAi&&privateChat&&['да','нет'].includes(natural)&&(!ordinary||!!b.dataset.replyToMid)&&exactNotice(c,'private','',group?.cloudNotice?'':group?.noticeRef,group?.cloudNotice?0:group?.noticeStamp,group?.noticeSince||0))return natural==='да'?'/amen_ai_chat':'/amen_revoke';
  if(allowAi&&privateChat&&!ordinary&&group?.privateInvite)return '@private-invite';
@@ -222,7 +222,7 @@ function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
   const sender=groupSender(c);
   if(sender){
    if(['согласен на локальные ответы ии','согласна на локальные ответы ии','согласен на ответы ии','согласна на ответы ии'].includes(natural))return '@join:'+sender;
-   if(natural==='отключить ответы ии')return '@leave:'+sender;
+   if(['отключить ответы ии','отключить ии','отключить'].includes(natural)&&(natural!=='отключить'||group.members?.includes(sender)||group.verify||exactNotice(c,'group',group.cloudNotice||'',group.noticeRef,group.noticeStamp,group.noticeSince||0)))return '@leave:'+sender;
    if(group.enabled&&group.cloudNotice&&['да','нет'].includes(natural)&&(group.verifyJoin||!group.cloudMembers?.includes(sender)||!!b.dataset.replyToMid)&&exactNotice(c,'group',group.cloudNotice,group.noticeRef,group.noticeStamp,group.noticeSince||0))return (natural==='да'?'@joincloud:':'@leave:')+sender;
    if(group.enabled&&['да','нет'].includes(natural)&&exactNotice(c,'group','',group.cloudNotice?'':group.noticeRef,group.cloudNotice?0:group.noticeStamp,group.noticeSince||0)&&(group.verifyJoin||!group.members?.includes(sender)||!!b.dataset.replyToMid))return (natural==='да'?'@join:':'@leave:')+sender;
    if(group.enabled&&Array.isArray(group.members)&&group.members.includes(sender)&&text&&!text.startsWith('/')&&text.length<=500&&(group.verify||natural.startsWith("разрешаю передавать мои новые сообщения в ")||groupAddress(c,text,group)))return '@group:'+sender+':'+text;
@@ -238,8 +238,8 @@ function snapshot(expected,after,armedAt,allowAi,ordinary=false,allowVoice=false
  const c=current();
  if(!c)return null;
  const kind=c.target.peer.startsWith('-')?'group':'private';
- const observed=group&&(!group.noticeRef||!group.noticeStamp)?findNotice(c,kind,group.cloudNotice||'',group.noticeSince||0):null;
- if(observed)group={...group,noticeRef:observed.mid,noticeStamp:observed.stamp};
+ const observed=group?findNotice(c,kind,group.cloudNotice||'',group.noticeSince||0):null;
+ if(observed&&(!group.noticeRef||before(group.noticeRef,observed.mid)||observed.mid===group.noticeRef&&!group.noticeStamp))group={...group,noticeRef:observed.mid,noticeStamp:observed.stamp};
  const result=(row,cmd,pending=false)=>({target:row.target,mid:row.mid,stamp:row.stamp,command:cmd,cloudNotice:group?.cloudNotice||'',noticeRef:group?.noticeRef||'',noticeStamp:group?.noticeStamp||0,noticeSince:group?.noticeSince||0,pending});
  if(!expected||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title||!/^\d+$/.test(after))return result(c,'');
  const now=Date.now();

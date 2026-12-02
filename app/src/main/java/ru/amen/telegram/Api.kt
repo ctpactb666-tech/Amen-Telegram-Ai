@@ -82,7 +82,7 @@ object Api {
  val answer=LocalEngine.generate(context,f,safe,s.flag("keep_model",true))
  val clean=TonePolicy.sanitize(answer)
  success=clean!=null
- return "Amen AI: "+(clean?.take(900)?:"Давай обсудим вопрос спокойно и по существу. Если требуется точный ответ, лучше дождаться владельца.")
+ return "Amen AI: "+(clean?.take(2200)?:"Давай обсудим вопрос спокойно и по существу. Если требуется точный ответ, лучше дождаться владельца.")
  }finally{if(s.flag("usage_metrics",true))runCatching{MetricsDb.get(context).record(p,m,success,SystemClock.elapsedRealtime()-started)}}
  }
  internal fun testCloudModel(s:Store,o:WebModelChoice.Online,endpoint:String):String{
@@ -104,7 +104,7 @@ object Api {
     messages.put(JSONObject().put("role","assistant").put("content",previousAnswer.take(900)))
    }
    messages.put(JSONObject().put("role","user").put("content",prompt.take(500)))
-   val response=request(endpoint+"/chat/completions",JSONObject().put("model",o.model).put("messages",messages).put("max_tokens",384),providerKey(o.provider,s),45000)
+   val response=request(endpoint+"/chat/completions",JSONObject().put("model",o.model).put("messages",messages).put("max_tokens",640),providerKey(o.provider,s),45000)
    tokens=UsageMath.tokens(response.optJSONObject("usage"))
    val content=response.getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content")
    val clean=TonePolicy.sanitize(content)

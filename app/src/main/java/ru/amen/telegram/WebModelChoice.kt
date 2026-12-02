@@ -28,7 +28,7 @@ internal object WebModelChoice {
   val o=online(value)?:return null
   val endpoint=endpoint(s,o)?:return null
   val host=URI(endpoint).host
-  return "Привет! Можем пообщаться? Я ИИ, новые сообщения и контекст нашей беседы обрабатывает "+o.provider+(if(o.provider=="Свой сервер")" ("+host+")" else "")+". Напиши «Да» или «Нет». Для остановки — «Отключить ответы ИИ»."
+  return "Хочешь пообщаться? Я ИИ, новые сообщения и контекст беседы обрабатывает "+o.provider+(if(o.provider=="Свой сервер")" ("+host+")" else "")+". Напиши «Да» в чат или ответом на это сообщение. Для остановки напиши «Отключить»."
  }
  fun cloudNotice(s:Store,value:String):String=cloudBody(s,value)?.let{LocalReplyProtocol.webDisclose(it)}.orEmpty()
  fun consentConfig(s:Store,value:String):String?=online(value)?.let{o->endpoint(s,o)?.let{value+"|"+it}}

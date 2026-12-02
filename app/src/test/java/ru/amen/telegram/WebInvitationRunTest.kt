@@ -2,6 +2,14 @@ package ru.amen.telegram
 import org.junit.Test
 import org.junit.Assert.*
 class WebInvitationRunTest{
+ @Test fun hourlyGroupOnly(){
+  val run=WebInvitationRun.create(10000L)
+  val sent=WebInvitationRun.state(run,"submitted:10000")
+  assertFalse(WebInvitationRun.due(run,sent,true,3609999L))
+  assertTrue(WebInvitationRun.due(run,sent,true,3610000L))
+  assertFalse(WebInvitationRun.due(run,sent,false,99999999L))
+  assertTrue(WebInvitationRun.due(WebInvitationRun.create(20000L),sent,false,20000L))
+ }
  @Test fun explicitRestartResendsButReconnectDoesNot(){
   val first=WebInvitationRun.create(10000L)
   val second=WebInvitationRun.create(20000L)

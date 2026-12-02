@@ -293,7 +293,10 @@ class MainActivity:ComponentActivity(){
   Text("ШАГ "+(webSetupStep+1)+" ИЗ "+stages.size,color=AmenBlue,fontSize=12.sp,fontWeight=FontWeight.Bold)
   LinearProgressIndicator(progress={(webSetupStep+1)/stages.size.toFloat()},modifier=Modifier.fillMaxWidth(),color=AmenBlue,trackColor=AmenBorder)
   Text(stages[webSetupStep],fontSize=20.sp,fontWeight=FontWeight.Bold)
-  FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){stages.forEachIndexed{i,title->TextButton(onClick={webStep(i)}){Text((i+1).toString()+". "+title,color=if(i==webSetupStep)AmenBlue else AmenMuted,fontSize=11.sp)}}}
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+   stages.forEachIndexed{i,title->Box(Modifier.weight(1f).height(32.dp).background(if(i==webSetupStep)Brush.horizontalGradient(listOf(Color(0xFF0875DC),Color(0xFF8733DD))) else Brush.horizontalGradient(listOf(panel,panel)),RoundedCornerShape(9.dp)).border(1.dp,if(i==webSetupStep)cyan else AmenBorder,RoundedCornerShape(9.dp)).clickable{webStep(i)},contentAlignment=Alignment.Center){Text((i+1).toString(),color=if(i==webSetupStep)Color.White else AmenMuted,fontWeight=FontWeight.Bold,fontSize=12.sp)}}
+  }
+  var advanced by rememberSaveable(webSetupStep){mutableStateOf(false)}
   when(webSetupStep){
    0->{
     Tile("Вход в личный аккаунт","Открой официальный Telegram Web, войди по номеру телефона или QR-коду. Если уже входил, сессия может сохраниться.")
@@ -308,38 +311,43 @@ class MainActivity:ComponentActivity(){
     Action("Настройки батареи"){startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))}
     TextButton(onClick={runCatching{startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))}}){Text("Проверить исключения Android")}
     Text("Samsung: Батарея → Без ограничений. Также проверь список спящих приложений.",color=AmenMuted,fontSize=12.sp)
-    Flag("Экономия при выключенном экране","Более редкая проверка в фоне",s,"web_background_economy",true)
-    Flag("Удержание CPU","Ограниченное удержание процессора во время проверки",s,"web_background_wake",false)
+    TextButton(onClick={advanced=!advanced}){Text(if(advanced)"Скрыть дополнительные параметры" else "Дополнительные параметры")}
+    if(advanced){Flag("Экономия при выключенном экране","Более редкая проверка в фоне",s,"web_background_economy",true)
+    Flag("Удержание CPU","Ограниченное удержание процессора во время проверки",s,"web_background_wake",false)}
    }
    2->{
     Tile("Модель ответов",if(modelReady)"Готова: "+WebModelChoice.label(webModel) else "Настрой онлайн-провайдера или скачай локальную модель")
     WebModelPicker(s,"Модель Telegram Web",s.get("web_reply_model"),webModel){s.putDurable("web_reply_model",it);revision++}
     LinkTile("Онлайн-модели","Groq, OpenRouter, Gemini и другие · пошаговое подключение"){s.put("model_tab","online");nav("Модели")}
     LinkTile("Локальные модели","Скачать компактную модель на телефон"){s.put("model_tab","local");nav("Модели")}
-    ReplyModelPicker("Локальный резерв",s.get("web_local_fallback"),s.get("web_local_fallback")){s.putDurable("web_local_fallback",it);revision++}
-    Tile("Онлайн-режим","Только новые сообщения после отдельного согласия на выбранного провайдера. При 402/429 используется выбранный локальный резерв. Без резерва — пауза API.")
+    TextButton(onClick={advanced=!advanced}){Text(if(advanced)"Скрыть резервную модель" else "Дополнительно: резервная модель")}
+    if(advanced){ReplyModelPicker("Локальный резерв",s.get("web_local_fallback"),s.get("web_local_fallback")){s.putDurable("web_local_fallback",it);revision++}
+    Tile("Онлайн-режим","Обработка только после согласия на выбранного провайдера. При 402/429 используется локальный резерв, если он настроен.")}
    }
    3->{
-    Field("Имена через запятую",s,"web_address_name","Иван Амен, Иван, Ваня, Вань, Ванёк")
-    Text("Например: Иван, Ваня, Вань. Совпадают целые слова, в любом месте сообщения.",color=AmenMuted,fontSize=12.sp)
-    Field("Мой @username",s,"web_address_username")
-    Flag("Диалог в группах","Автоответы по правилам выбранных тем",s,"web_group_dialog")
-    Flag("При обращении по имени","Распознавать все указанные варианты",s,"web_address_name_enabled",true)
-    Flag("При упоминании","Реагировать на @username",s,"web_address_mention",true)
+    Flag("Диалог в группах","Общаться с участниками после «Да»",s,"web_group_dialog")
     Flag("При ответе на моё сообщение","Продолжать адресованную беседу",s,"web_address_reply",true)
-    Flag("Приветствия и пожелания","Привет, добрый вечер, спокойной ночи, спасибо",s,"web_address_greeting")
-    Flag("Дружелюбные эмодзи","Уместные улыбки и ночные пожелания; без лишней фамильярности",s,"reply_social_emoji",true)
-    Tile("Быстрые ответы","Простые приветствия и базовая инструкция по созданию Telegram-бота обрабатываются на телефоне без вызова модели.")
-    Flag("Общие вопросы","Отвечать на вопросы в выбранных группах",s,"web_address_question")
-    Flag("Поддерживать беседу","Реагировать и на обычные реплики",s,"web_address_conversation",true)
-    Flag("Автоматическое приглашение","Не отправлять запрос повторно; обычный диалог после согласия",s,"web_auto_invite",true)
-    Flag("Расшифровка Premium","Голосовые после согласия собеседника",s,"web_voice_premium",true)
+    Flag("Поддерживать беседу","Обычные сообщения после согласия",s,"web_address_conversation",true)
+    Flag("Автоматическое приглашение","Одно «Да» для начала общения",s,"web_auto_invite",true)
+    Flag("Повторять приглашение раз в час","Только в разрешённых группах и топиках",s,"web_repeat_invite",true)
+    TextButton(onClick={advanced=!advanced}){Text(if(advanced)"Скрыть дополнительные правила" else "Дополнительные правила")}
+    if(advanced){
+     Field("Имена через запятую",s,"web_address_name","Иван Амен, Иван, Ваня, Вань, Ванёк")
+     Field("Мой @username",s,"web_address_username")
+     Flag("При обращении по имени","Распознавать указанные варианты",s,"web_address_name_enabled",true)
+     Flag("При упоминании","Реагировать на @username",s,"web_address_mention",true)
+     Flag("Приветствия и пожелания","Обычные приветствия",s,"web_address_greeting")
+     Flag("Дружелюбные эмодзи","Уместные улыбки",s,"reply_social_emoji",true)
+     Flag("Общие вопросы","Вопросы согласившихся участников",s,"web_address_question")
+     Flag("Расшифровка Premium","Голосовые после согласия собеседника",s,"web_voice_premium",true)
+    }
     Flag("Разрешение платформы подтверждено","Только при наличии необходимого разрешения Telegram",s,"consent_platform_permission")
    }
    4->{
     Tile("Выбранные чаты",selected.size.toString()+" из "+webBookmarks.size+" · максимум "+WebReplyPolicy.MAX_ROTATION_CHATS+" активных")
-    selected.forEach{row->Tile(row.title,(if(row.target.topic.isBlank())"Чат" else "Топик "+row.target.topic)+" · "+WebModelChoice.label(row.model.ifBlank{webModel}))
-     WebModelPicker(s,"Модель: "+row.title,row.model,row.model.ifBlank{webModel}){name->runCatching{WebBookmarks(s).updateModel(row.target.peer,row.target.topic,name)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить модель"}}}
+    selected.forEach{row->Tile(row.title,(if(row.target.topic.isBlank())"Чат" else "Топик "+row.target.topic)+" · "+WebModelChoice.label(row.model.ifBlank{webModel}))}
+    TextButton(onClick={advanced=!advanced}){Text(if(advanced)"Скрыть модели чатов" else "Отдельные модели для чатов")}
+    if(advanced)selected.forEach{row->WebModelPicker(s,"Модель: "+row.title,row.model,row.model.ifBlank{webModel}){name->runCatching{WebBookmarks(s).updateModel(row.target.peer,row.target.topic,name)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить модель"}}}
     Action("Добавить чат / топик",!running){openWeb()}
     LinkTile("Управление списком","Включение, отключение и отдельные модели"){nav("Чаты")}
    }
@@ -359,7 +367,7 @@ class MainActivity:ComponentActivity(){
   }
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
    if(webSetupStep>0)OutlinedButton(onClick={webStep(webSetupStep-1)},modifier=Modifier.weight(1f)){Text("Назад")}
-   if(webSetupStep<5)Button(onClick={webStep(webSetupStep+1)},modifier=Modifier.weight(1f)){Text("Далее")}
+   if(webSetupStep<5)Box(Modifier.weight(1f)){AmenGradientButton("Далее →"){webStep(webSetupStep+1)}}
   }
  }
  LinkTile("Фоновая работа и диагностика","Статус, питание и ошибки"){nav("Фоновый Web")}
@@ -860,7 +868,8 @@ class MainActivity:ComponentActivity(){
  Tile("Разрешённые чаты","Выбери чаты и запусти службу с главного экрана. Ответы только в выбранных чатах.")
  Tile("Обычные сообщения","Одно приглашение для выбранного ИИ (локального или облачного). Собеседник пишет «Да», затем общается обычным текстом. «Отключить ответы ИИ» — отзыв.")
  Flag("Диалог в группах","Автоответы по правилам выбранных тем",s,"web_group_dialog")
- Flag("Автоматическое приглашение к общению","Один текстовый запрос в выбранной группе; в личке — при первом входящем сообщении. Ответ «Да» без команд.",s,"web_auto_invite",true)
+ Flag("Автоматическое приглашение к общению","После запуска в группе; в личке — при входящем сообщении. Ответ «Да» без команд.",s,"web_auto_invite",true)
+ Flag("Повторять приглашение раз в час","Только в разрешённых группах и топиках. Без повторов в личке.",s,"web_repeat_invite",true)
  Tile("Согласие","«Да» после недавнего приглашения или прямой ответ на него принимаются в личке и выбранном топике. Ответ на чужое сообщение не считается согласием. Согласие действует в текущем сеансе.")
  Flag("При упоминании","Обращение по @username",s,"web_address_mention",true)
  Field("Мой @username",s,"web_address_username")

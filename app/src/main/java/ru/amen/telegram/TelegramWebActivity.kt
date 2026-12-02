@@ -640,7 +640,7 @@ class TelegramWebActivity:Activity(){
        if(next.command.startsWith("@joincloud:")&&groupDialogue.hasMember(first.target,sender))onlineSession.acceptNotice(s,first.target,sender,replyModel,next.cloudNotice)
        response
       }else when(next.command){
-      "@private-invite"->WebModelChoice.cloudNotice(s,replyModel).ifBlank{"AI: Привет! Можем пообщаться? Я ИИ на телефоне владельца. Напиши «Да» или «Нет». Для остановки — «Отключить ответы ИИ»."}
+      "@private-invite"->WebModelChoice.cloudNotice(s,replyModel).ifBlank{"AI: Хочешь пообщаться? Я ИИ на телефоне владельца. Напиши «Да» в чат или ответом на это сообщение. Для остановки напиши «Отключить»."}
       LocalReplyProtocol.HELP->if(useAi)WebReplyPolicy.NOTICE else "Это автоматический помощник Amen AI. Сейчас включены только служебные ответы, локальный ИИ отключён."
       "/amen_cloud_chat"->{if(!onlineSession.acceptNotice(s,first.target,"private",replyModel,next.cloudNotice))continue;privateConsent.add(first.target);contextual.remove(first.target);dialogue.forget(first.target);"Отлично, давай общаться! 😊"}
       "/amen_ai_chat"->{privateConsent.add(first.target);contextual.remove(first.target);dialogue.forget(first.target);"Отлично, давай общаться! 😊"}

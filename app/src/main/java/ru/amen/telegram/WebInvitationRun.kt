@@ -7,6 +7,14 @@ internal object WebInvitationRun {
  fun state(run:String,value:String)=run+"|"+value
  fun read(run:String,value:String)=value.takeIf{it.startsWith(run+"|")}?.substringAfter('|').orEmpty()
  fun pending(run:String,value:String)=read(run,value).isBlank()
+ const val REPEAT_MS=3600000L
+ fun due(run:String,value:String,repeat:Boolean,now:Long):Boolean{
+  val current=read(run,value)
+  if(current.isBlank())return true
+  if(!repeat)return false
+  val at=current.substringAfter(':',"").toLongOrNull()?:return false
+  return now>=at&&now-at>=REPEAT_MS
+ }
  fun begin(s:Store):String=create().also{s.putDurable("web_invitation_run",it)}
  fun current(s:Store):String=s.get("web_invitation_run").ifBlank{begin(s)}
 }

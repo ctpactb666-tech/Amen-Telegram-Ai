@@ -11,9 +11,9 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
   val digest=java.security.MessageDigest.getInstance("SHA-256").digest(config.toByteArray(Charsets.UTF_8)).joinToString(""){ "%02x".format(it.toInt() and 255) }
   return "web_notice_v3_"+t.peer+"_"+t.topic+"_"+digest
  }
- fun invitePending(t:WebReplyPolicy.Target,model:String)=t.valid()&&WebInvitationRun.pending(run,s.get(noticeKey(t,model)))&&s.flag("web_auto_invite",true)
- fun markAttempt(t:WebReplyPolicy.Target,model:String){s.putDurable(noticeKey(t,model),WebInvitationRun.state(run,"attempted"))}
- fun markSubmitted(t:WebReplyPolicy.Target,model:String){s.putDurable(noticeKey(t,model),WebInvitationRun.state(run,"submitted"))}
+ fun invitePending(t:WebReplyPolicy.Target,model:String)=t.valid()&&WebInvitationRun.due(run,s.get(noticeKey(t,model)),t.peer.startsWith("-")&&s.flag("web_repeat_invite",true),System.currentTimeMillis())&&s.flag("web_auto_invite",true)
+ fun markAttempt(t:WebReplyPolicy.Target,model:String){s.putDurable(noticeKey(t,model),WebInvitationRun.state(run,"attempted:"+System.currentTimeMillis()))}
+ fun markSubmitted(t:WebReplyPolicy.Target,model:String){s.putDurable(noticeKey(t,model),WebInvitationRun.state(run,"submitted:"+System.currentTimeMillis()))}
  private fun referenceKey(t:WebReplyPolicy.Target,model:String)=noticeKey(t,model)+"_mid"
  fun rememberNotice(t:WebReplyPolicy.Target,model:String,mid:String,stamp:Long){
   if(!t.valid()||!mid.matches(Regex("[1-9][0-9]{0,18}"))||stamp<WebInvitationRun.since(run))return
@@ -52,7 +52,7 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
  fun control(t:WebReplyPolicy.Target,command:String):String?{
   if(!t.peer.startsWith("-"))return null
   val id=id(command)?:return null
-  if(command.startsWith("@leave:")){members[t]?.remove(id);return "Локальные ответы на твои сообщения отключены."}
+  if(command.startsWith("@leave:")){members[t]?.remove(id);return "Ответы AI для тебя отключены. Если захочешь вернуться, напиши «Да» в ответ на новое приглашение."}
   if(!s.flag("web_group_dialog",false))return "Обычные ответы в этой группе пока выключены."
   val set=members.getOrPut(t){mutableSetOf()}
   if(set.size>=200&&id !in set)return "Лимит участников текущего сеанса достигнут."
