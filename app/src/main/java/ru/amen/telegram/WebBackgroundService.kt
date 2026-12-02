@@ -29,8 +29,8 @@ class WebBackgroundService:Service(){
  private var terminalHttp=false
  private class RetryConnection(message:String):Exception(message)
  private var wake:PowerManager.WakeLock?=null
- private data class Snap(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String,val cloudNotice:String="",val noticeRef:String="",val noticeStamp:Long=0L,val pending:Boolean=false){
-  fun expected()=JSONObject().put("peer",target.peer).put("topic",target.topic).put("route",target.route).put("title",title).put("mid",mid.toString()).put("command",command).put("cloudNotice",cloudNotice).put("noticeRef",noticeRef).put("noticeStamp",noticeStamp)
+ private data class Snap(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String,val cloudNotice:String="",val noticeRef:String="",val noticeStamp:Long=0L,val noticeSince:Long=0L,val pending:Boolean=false){
+  fun expected()=JSONObject().put("peer",target.peer).put("topic",target.topic).put("route",target.route).put("title",title).put("mid",mid.toString()).put("command",command).put("cloudNotice",cloudNotice).put("noticeRef",noticeRef).put("noticeStamp",noticeStamp).put("noticeSince",noticeSince)
  }
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onCreate(){super.onCreate();s=Store(this);getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("amen_web_service","Amen · фоновый Web",NotificationManager.IMPORTANCE_LOW));getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("amen_web_failure","Amen · ошибки Web",NotificationManager.IMPORTANCE_DEFAULT))}
@@ -105,7 +105,7 @@ class WebBackgroundService:Service(){
   val armed=System.currentTimeMillis()
   val baselines=mutableMapOf<WebReplyPolicy.Target,Long>()
   val consent=mutableSetOf<WebReplyPolicy.Target>()
-  val groupDialogue=WebGroupDialogue(s)
+  val groupDialogue=WebGroupDialogue(s,WebInvitationRun.current(s))
   val onlineSession=WebOnlineSession()
   val dialogue=WebDialogueMemory()
   val contextual=mutableSetOf<WebReplyPolicy.Target>()
@@ -252,7 +252,7 @@ class WebBackgroundService:Service(){
    val o=JSONObject(JSONTokener(raw).nextValue() as String);val t=o.getJSONObject("target")
    val target=WebReplyPolicy.Target(t.getString("peer"),t.getString("topic"),t.getString("route"))
    if(!target.valid())return null
-   Snap(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"),o.optString("cloudNotice"),o.optString("noticeRef"),o.optLong("noticeStamp"),o.optBoolean("pending"))
+   Snap(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"),o.optString("cloudNotice"),o.optString("noticeRef"),o.optLong("noticeStamp"),o.optLong("noticeSince"),o.optBoolean("pending"))
   }.getOrNull()
  }
  private fun closeClient(){

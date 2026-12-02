@@ -187,6 +187,7 @@ class MainActivity:ComponentActivity(){
   if(!s.flag("web_background_start_confirmed")){webStep(0);nav("Telegram Web без API");return}
   runCatching{
    ConnectionProfiles.activate(s,ConnectionProfile.WEB)
+   WebInvitationRun.begin(s)
    s.setFlag("web_background_requested",true)
    startForegroundService(Intent(this@MainActivity,WebBackgroundService::class.java));revision++
   }.onFailure{s.setFlag("web_background_requested",false);status="Не удалось запустить службу Web"}

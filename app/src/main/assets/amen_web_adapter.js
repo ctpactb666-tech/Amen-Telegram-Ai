@@ -174,18 +174,18 @@ function matchesNotice(b,kind,custom=''){
  const text=noticeKeyText(messageText(b));
  return !!text&&(text===noticeKeyText(custom||(kind==='group'?GROUP_NOTICE:PRIVATE_NOTICE))||(!custom&&text===noticeKeyText(SHORT_LOCAL_NOTICE)));
 }
-function findNotice(c,kind,custom=''){
- const found=chatBubbles(c).filter(b=>outgoing(b)&&matchesNotice(b,kind,custom)).sort((a,b)=>a.dataset.mid.length-b.dataset.mid.length||a.dataset.mid.localeCompare(b.dataset.mid)).pop();
+function findNotice(c,kind,custom='',since=0){
+ const found=chatBubbles(c).filter(b=>outgoing(b)&&Number(b.dataset.timestamp)>=since&&matchesNotice(b,kind,custom)).sort((a,b)=>a.dataset.mid.length-b.dataset.mid.length||a.dataset.mid.localeCompare(b.dataset.mid)).pop();
  return found?{mid:found.dataset.mid,stamp:Number(found.dataset.timestamp)}:null;
 }
-function exactNotice(c,kind,custom='',noticeRef='',noticeStamp=0){
- const matches=b=>matchesNotice(b,kind,custom);
+function exactNotice(c,kind,custom='',noticeRef='',noticeStamp=0,since=0){
+ const matches=b=>Number(b.dataset.timestamp)>=since&&matchesNotice(b,kind,custom);
  const linked=!!c.bubble?.dataset.replyToMid;
  if(linked){
   const peer=c.bubble.dataset.replyToPeerId;if(peer&&peer!==c.target.peer)return false;
   const original=replyOriginal(c);
   if(original)return outgoing(original)&&matches(original);
-  return sameMessageId(c,noticeRef,c.bubble.dataset.replyToMid)&&before(noticeRef,c.mid);
+  return (!since||noticeStamp>=since)&&sameMessageId(c,noticeRef,c.bubble.dataset.replyToMid)&&before(noticeRef,c.mid);
  }
  // An unquoted yes/no is valid only following a real, recent invitation in this exact chat.
  const stamp=Number(c.stamp);
@@ -195,7 +195,7 @@ function exactNotice(c,kind,custom='',noticeRef='',noticeStamp=0){
  if(previous.some(matches))return true;
  // A plain yes can refer to an observed invitation that Telegram has scrolled out of its DOM.
  const sent=Number(noticeStamp);
- return positive(noticeRef)&&before(noticeRef,c.mid)&&Number.isSafeInteger(sent)&&sent>0&&stamp>=sent&&stamp-sent<=900;
+ return positive(noticeRef)&&before(noticeRef,c.mid)&&Number.isSafeInteger(sent)&&sent>0&&sent>=since&&stamp>=sent&&stamp-sent<=900;
 }
 function hasOwnAttachment(b){
  const selector='.bubble-name-forwarded,.attachment,.media-container,.poll,.document,.webpage';
@@ -215,16 +215,16 @@ function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
  const natural=text.toLowerCase().replace(/[.!…]+$/u,'').trim();
  if(allowAi&&privateChat&&['согласен на локальные ответы ии','согласна на локальные ответы ии','согласен на ответы ии','согласна на ответы ии'].includes(natural))return '/amen_ai_chat';
  if(allowAi&&privateChat&&natural==='отключить ответы ии')return '/amen_revoke';
- if(allowAi&&privateChat&&group?.cloudNotice&&['да','нет'].includes(natural)&&(!group.cloudGranted||!!b.dataset.replyToMid)&&exactNotice(c,'private',group.cloudNotice,group.noticeRef,group.noticeStamp))return natural==='да'?'/amen_cloud_chat':'/amen_revoke';
- if(allowAi&&privateChat&&['да','нет'].includes(natural)&&(!ordinary||!!b.dataset.replyToMid)&&exactNotice(c,'private','',group?.cloudNotice?'':group?.noticeRef,group?.cloudNotice?0:group?.noticeStamp))return natural==='да'?'/amen_ai_chat':'/amen_revoke';
+ if(allowAi&&privateChat&&group?.cloudNotice&&['да','нет'].includes(natural)&&(!group.cloudGranted||!!b.dataset.replyToMid)&&exactNotice(c,'private',group.cloudNotice,group.noticeRef,group.noticeStamp,group.noticeSince||0))return natural==='да'?'/amen_cloud_chat':'/amen_revoke';
+ if(allowAi&&privateChat&&['да','нет'].includes(natural)&&(!ordinary||!!b.dataset.replyToMid)&&exactNotice(c,'private','',group?.cloudNotice?'':group?.noticeRef,group?.cloudNotice?0:group?.noticeStamp,group?.noticeSince||0))return natural==='да'?'/amen_ai_chat':'/amen_revoke';
  if(allowAi&&privateChat&&!ordinary&&group?.privateInvite)return '@private-invite';
  if(allowAi&&!privateChat&&group){
   const sender=groupSender(c);
   if(sender){
    if(['согласен на локальные ответы ии','согласна на локальные ответы ии','согласен на ответы ии','согласна на ответы ии'].includes(natural))return '@join:'+sender;
    if(natural==='отключить ответы ии')return '@leave:'+sender;
-   if(group.enabled&&group.cloudNotice&&['да','нет'].includes(natural)&&(group.verifyJoin||!group.cloudMembers?.includes(sender)||!!b.dataset.replyToMid)&&exactNotice(c,'group',group.cloudNotice,group.noticeRef,group.noticeStamp))return (natural==='да'?'@joincloud:':'@leave:')+sender;
-   if(group.enabled&&['да','нет'].includes(natural)&&exactNotice(c,'group','',group.cloudNotice?'':group.noticeRef,group.cloudNotice?0:group.noticeStamp)&&(group.verifyJoin||!group.members?.includes(sender)||!!b.dataset.replyToMid))return (natural==='да'?'@join:':'@leave:')+sender;
+   if(group.enabled&&group.cloudNotice&&['да','нет'].includes(natural)&&(group.verifyJoin||!group.cloudMembers?.includes(sender)||!!b.dataset.replyToMid)&&exactNotice(c,'group',group.cloudNotice,group.noticeRef,group.noticeStamp,group.noticeSince||0))return (natural==='да'?'@joincloud:':'@leave:')+sender;
+   if(group.enabled&&['да','нет'].includes(natural)&&exactNotice(c,'group','',group.cloudNotice?'':group.noticeRef,group.cloudNotice?0:group.noticeStamp,group.noticeSince||0)&&(group.verifyJoin||!group.members?.includes(sender)||!!b.dataset.replyToMid))return (natural==='да'?'@join:':'@leave:')+sender;
    if(group.enabled&&Array.isArray(group.members)&&group.members.includes(sender)&&text&&!text.startsWith('/')&&text.length<=500&&(group.verify||natural.startsWith("разрешаю передавать мои новые сообщения в ")||groupAddress(c,text,group)))return '@group:'+sender+':'+text;
   }
  }
@@ -238,9 +238,9 @@ function snapshot(expected,after,armedAt,allowAi,ordinary=false,allowVoice=false
  const c=current();
  if(!c)return null;
  const kind=c.target.peer.startsWith('-')?'group':'private';
- const observed=group&&(!group.noticeRef||!group.noticeStamp)?findNotice(c,kind,group.cloudNotice||''):null;
+ const observed=group&&(!group.noticeRef||!group.noticeStamp)?findNotice(c,kind,group.cloudNotice||'',group.noticeSince||0):null;
  if(observed)group={...group,noticeRef:observed.mid,noticeStamp:observed.stamp};
- const result=(row,cmd,pending=false)=>({target:row.target,mid:row.mid,stamp:row.stamp,command:cmd,cloudNotice:group?.cloudNotice||'',noticeRef:group?.noticeRef||'',noticeStamp:group?.noticeStamp||0,pending});
+ const result=(row,cmd,pending=false)=>({target:row.target,mid:row.mid,stamp:row.stamp,command:cmd,cloudNotice:group?.cloudNotice||'',noticeRef:group?.noticeRef||'',noticeStamp:group?.noticeStamp||0,noticeSince:group?.noticeSince||0,pending});
  if(!expected||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title||!/^\d+$/.test(after))return result(c,'');
  const now=Date.now();
  const candidates=chatBubbles(c).filter(b=>{
@@ -255,7 +255,7 @@ function snapshot(expected,after,armedAt,allowAi,ordinary=false,allowVoice=false
   const text=messageText(bubble).toLowerCase().replace(/[.!…]+$/u,'').trim();
   const linked=bubble.dataset.replyToMid;
   const candidate=allowAi&&group&&bubble.classList.contains('is-in')&&!bubble.matches('.forwarded,.service,.is-error')&&['да','нет'].includes(text)&&
-   (group.noticeRef&&(linked?sameMessageId(c,group.noticeRef,linked):!group.cloudGranted)||exactNotice(row,kind,group.cloudNotice||'',group.noticeRef,group.noticeStamp));
+   (group.noticeRef&&(linked?sameMessageId(c,group.noticeRef,linked):!group.cloudGranted)||exactNotice(row,kind,group.cloudNotice||'',group.noticeRef,group.noticeStamp,group.noticeSince||0));
   if(candidate&&now-Number(row.stamp)*1000<12000)return result({...row,mid:after,stamp:'0'},'',true);
  }
  return result(last,'');
@@ -267,7 +267,7 @@ function verified(expected,test){
  if(!test){
   if(c.mid!==expected.mid||!expected.command)return null;
   const groupMatch=expected.command.match(/^@(?:group|join|joincloud|leave):([1-9][0-9]{0,18})(?::|$)/);
-  const group=groupMatch?{enabled:true,members:[groupMatch[1]],cloudMembers:[groupMatch[1]],verify:true,verifyJoin:!expected.command.startsWith('@group:'),cloudNotice:expected.cloudNotice||'',noticeRef:expected.noticeRef||'',noticeStamp:expected.noticeStamp||0}:{privateInvite:expected.command==='@private-invite',cloudGranted:expected.command.startsWith('@text:'),cloudNotice:expected.cloudNotice||'',noticeRef:expected.noticeRef||'',noticeStamp:expected.noticeStamp||0};
+  const group=groupMatch?{enabled:true,members:[groupMatch[1]],cloudMembers:[groupMatch[1]],verify:true,verifyJoin:!expected.command.startsWith('@group:'),cloudNotice:expected.cloudNotice||'',noticeRef:expected.noticeRef||'',noticeStamp:expected.noticeStamp||0,noticeSince:expected.noticeSince||0}:{privateInvite:expected.command==='@private-invite',cloudGranted:expected.command.startsWith('@text:'),cloudNotice:expected.cloudNotice||'',noticeRef:expected.noticeRef||'',noticeStamp:expected.noticeStamp||0,noticeSince:expected.noticeSince||0};
   if(command(c,true,expected.command.startsWith('@text:'),expected.command==='@voice',group)!==expected.command)return null;
  }
  return c;

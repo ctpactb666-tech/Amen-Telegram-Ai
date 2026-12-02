@@ -71,8 +71,8 @@ class TelegramWebActivity:Activity(){
  private var job:Job?=null
  private var active=false
  private var generation=0L
- private data class Snapshot(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String,val cloudNotice:String="",val noticeRef:String="",val noticeStamp:Long=0L,val pending:Boolean=false){
-  fun expected()=JSONObject().put("peer",target.peer).put("topic",target.topic).put("route",target.route).put("title",title).put("mid",mid.toString()).put("command",command).put("cloudNotice",cloudNotice).put("noticeRef",noticeRef).put("noticeStamp",noticeStamp)
+ private data class Snapshot(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String,val cloudNotice:String="",val noticeRef:String="",val noticeStamp:Long=0L,val noticeSince:Long=0L,val pending:Boolean=false){
+  fun expected()=JSONObject().put("peer",target.peer).put("topic",target.topic).put("route",target.route).put("title",title).put("mid",mid.toString()).put("command",command).put("cloudNotice",cloudNotice).put("noticeRef",noticeRef).put("noticeStamp",noticeStamp).put("noticeSince",noticeSince)
  }
  @SuppressLint("SetJavaScriptEnabled")
  override fun onCreate(savedInstanceState:Bundle?){
@@ -495,7 +495,7 @@ class TelegramWebActivity:Activity(){
    val o=JSONObject(value);val t=o.getJSONObject("target")
    val target=WebReplyPolicy.Target(t.getString("peer"),t.getString("topic"),t.getString("route"))
    if(!target.valid())return null
-   Snapshot(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"),o.optString("cloudNotice"),o.optString("noticeRef"),o.optLong("noticeStamp"),o.optBoolean("pending"))
+   Snapshot(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"),o.optString("cloudNotice"),o.optString("noticeRef"),o.optLong("noticeStamp"),o.optLong("noticeSince"),o.optBoolean("pending"))
   }.getOrNull()
  }
  private suspend fun transcribeVoice(next:Snapshot):String?{
@@ -553,6 +553,7 @@ class TelegramWebActivity:Activity(){
       CookieManager.getInstance().flush()
       ConnectionProfiles.activate(s,ConnectionProfile.WEB)
       s.setFlag("web_background_start_confirmed",true)
+      WebInvitationRun.begin(s)
       s.setFlag("web_background_requested",true)
       startForegroundService(android.content.Intent(this,WebBackgroundService::class.java))
       finish()
@@ -585,7 +586,7 @@ class TelegramWebActivity:Activity(){
     var last=first.mid;var sentAt=0L
     val baselines=mutableMapOf(first.target to first.mid)
     val privateConsent=mutableSetOf<WebReplyPolicy.Target>()
-    val groupDialogue=WebGroupDialogue(s)
+    val groupDialogue=WebGroupDialogue(s,WebInvitationRun.create())
     val onlineSession=WebOnlineSession()
     val dialogue=WebDialogueMemory()
     val contextual=mutableSetOf<WebReplyPolicy.Target>()

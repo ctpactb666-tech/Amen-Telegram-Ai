@@ -130,6 +130,17 @@ function smoke(source, log) {
  plain.state.message="Да";plain.bubble.dataset.replyToMid="10";assert(plain.api.snapshot(pt,"11",armedAt,true,false,false,pr).command==="","reply to different message cannot authorize");
  const priv=fixture();priv.head.dataset.peerId="123";priv.input.dataset.peerId="123";priv.bubble.dataset.peerId="123";priv.head.dataset.threadId="";priv.state.message="Да";const privTarget=priv.api.inspect();
  assert(priv.api.snapshot(privTarget,"11",armedAt,true,false,false,{cloudNotice,noticeRef:"11",noticeStamp:stamp-20,privateInvite:true}).command==="/amen_cloud_chat","plain private yes does not trigger another invitation");
+ const restarted=fixture(),rt=restarted.api.inspect();restarted.state.groupName=true;restarted.state.message="Да";restarted.state.noticeKind="group";restarted.state.customNotice=cloudNotice;
+ restarted.prior.dataset.timestamp=String(stamp-100);
+ const freshRun={...cr,noticeSince:stamp-10};
+ assert(restarted.api.snapshot(rt,"11",armedAt,true,false,false,freshRun).command==="","previous run invitation does not authorize new plain yes");
+ restarted.bubble.dataset.replyToMid="11";
+ assert(restarted.api.snapshot(rt,"11",armedAt,true,false,false,freshRun).command==="","previous run quoted invite does not authorize");
+ restarted.prior.dataset.timestamp=String(stamp-2);
+ const freshYes=restarted.api.snapshot(rt,"11",armedAt,true,false,false,freshRun);
+ assert(freshYes.command==="@joincloud:777","new run quoted yes activates dialogue");
+ delete restarted.bubble.dataset.replyToMid;
+ assert(restarted.api.snapshot(rt,"11",armedAt,true,false,false,freshRun).command==="@joincloud:777","new run plain yes activates dialogue");
  const granted={...cr,members:["777"],cloudMembers:["777"],conversation:true};cl.state.customNotice=cloudNotice;assert(cl.api.snapshot(ct,"11",armedAt,true,false,false,granted).command==="@group:777:Да","ordinary yes after consent stays conversation");
  const ordinary=cl.api.snapshot(ct,"11",armedAt,true,false,false,granted);cl.input.textContent="";cl.input.innerText="";assert(cl.api.prepare({...ct,...ordinary},"Да, конечно")==="prepared","ordinary yes verified after consent");
  const mobile=fixture(false,true),md=mobile.api.inspect();assert(mobile.api.prepareNotice(md)==="prepared","touch invitation prepared");assert(mobile.api.commitNotice(md)==="submitted"&&mobile.state.downs===1&&mobile.state.clicks===0,"touch sends mousedown once without click");
