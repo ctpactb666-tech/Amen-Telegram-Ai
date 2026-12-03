@@ -9,6 +9,12 @@ object WebReplyPolicy {
  // The request must first be observed during the current run within five minutes. Allow bounded local inference time; the DOM destination and message are checked again before sending.
  const val MAX_RESPONSE_AGE_MS=300000L
  const val MAX_ROTATION_CHATS=20
+ // Account-wide automatic send budget, including service and consent replies.
+ const val AUTO_SEND_INTERVAL_MS=10000L
+ const val AUTO_REPLY_MIN_AGE_MS=5000L
+ const val AUTO_SEND_LAST_KEY="web_auto_send_last_attempt"
+ fun autoSendWait(now:Long,last:Long):Long=if(last<=0L)0L else (AUTO_SEND_INTERVAL_MS-(now-last).coerceIn(0L,AUTO_SEND_INTERVAL_MS)).coerceAtLeast(0L)
+ fun autoReplyWait(observedElapsed:Long,nowElapsed:Long,nowWall:Long,lastWall:Long):Long=maxOf((AUTO_REPLY_MIN_AGE_MS-(nowElapsed-observedElapsed).coerceIn(0L,AUTO_REPLY_MIN_AGE_MS)),autoSendWait(nowWall,lastWall))
  // Faster checks for larger lists; keep the existing message freshness gate.
  fun rotationDwell(count:Int,economy:Boolean):Long=if(count<=6){if(economy)15000L else 7000L}else{if(economy)6000L else 2500L}
  const val CHECK_TTL_MS=25000L

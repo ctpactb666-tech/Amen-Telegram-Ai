@@ -160,7 +160,6 @@ class WebBackgroundService:Service(){
   s.put("web_background_error","")
   if(!baselines.containsKey(row.target))baselines[row.target]=0L
   var switched=android.os.SystemClock.elapsedRealtime()
-  var lastSend=0L
   var catchUpBudget=if(selected.size>1)4 else 0
   var pendingPrivate:WebReplyPolicy.Target?=null
   var returnGroup:WebReplyPolicy.Target?=null
@@ -230,9 +229,8 @@ class WebBackgroundService:Service(){
      val cmd=next.command
      if(cmd.startsWith("@leave:")){val who=cmd.substringAfter(":");onlineSession.forget(row.target,who);withContext(Dispatchers.IO){onlineSession.revokeArchive(s,row.target,who)}}
      if(cmd=="/amen_revoke"){onlineSession.forget(row.target);withContext(Dispatchers.IO){onlineSession.revokeArchive(s,row.target)};consent.remove(row.target);voiceConsent.remove(row.target);dialogue.forget(row.target);contextual.remove(row.target)}
-     val control=groupDialogue.isControl(cmd)||cmd in listOf("/amen_ai_chat","/amen_cloud_chat","/amen_ai_dialog","/amen_ai_voice","/amen_revoke")
      if(cmd.isNotBlank()){
-      if(!control)delay((1500L-(System.currentTimeMillis()-lastSend)).coerceAtLeast(0L))
+      val observedElapsed=android.os.SystemClock.elapsedRealtime()
       if(!allowed(row)||!ActivityGate.allowed(s))continue
       if(cmd.startsWith("@join")||cmd=="/amen_cloud_chat"||cmd=="/amen_ai_chat"){publish("Согласие распознано · "+row.title,true);s.log("Web: получено согласие на диалог")}
       val replyModel=model(row)
@@ -276,6 +274,8 @@ class WebBackgroundService:Service(){
           }
        }
       }
+      val wait=WebReplyPolicy.autoReplyWait(observedElapsed,android.os.SystemClock.elapsedRealtime(),System.currentTimeMillis(),s.get(WebReplyPolicy.AUTO_SEND_LAST_KEY).toLongOrNull()?:0L)
+      if(wait>0L){publish("Пауза отправки · "+row.title,true);delay(wait)}
       currentCoroutineContext().ensureActive()
       if(cmd.startsWith("@media:")&&!onlineSession.mediaGranted(s,row.target,onlineSession.sender(cmd).orEmpty(),replyModel))continue
       if(cmd.startsWith("@group:")&&groupDialogue.query(row.target,cmd)==null)continue
@@ -284,10 +284,10 @@ class WebBackgroundService:Service(){
       if(LearnedManuals(s).revision()!=session.manualVersion)continue
       if(cmd.startsWith("@manual:")&&groupDialogue.manualAnswer(row.target,cmd)!=answer)continue
       if(cmd.startsWith("@scm:")&&groupDialogue.scmAnswer(row.target,cmd)!=answer)continue
+      s.putDurable(WebReplyPolicy.AUTO_SEND_LAST_KEY,System.currentTimeMillis().toString())
       val result=send(next,if(cmd=="@private-invite")answer else onlineSession.formatReply(s,row.target,cmd,replyModel,AssistancePolicy.filter(answer),next.replyRequired),row)
-      if(!WebReplyPolicy.canContinueAfterSend(result)){sendIssue(result,row.title);if(failed||gone)connectionFailure(lastLoadError);lastSend=System.currentTimeMillis();continue}
+      if(!WebReplyPolicy.canContinueAfterSend(result)){sendIssue(result,row.title);if(failed||gone)connectionFailure(lastLoadError);continue}
        if(result=="submitted"){s.put("web_background_last_send_issue","");recovered()}
-       lastSend=System.currentTimeMillis()
        if(result=="submitted"){
         if(cmd=="@private-invite")groupDialogue.markSubmitted(row.target,model(row))
         if(jump!=null)pendingPrivate=jump

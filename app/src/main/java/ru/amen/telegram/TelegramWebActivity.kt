@@ -650,7 +650,7 @@ class TelegramWebActivity:Activity(){
     connectionLabel.text="Telegram Web · чат подтверждён: "+first.title
     favorites.text="Чаты ("+selectedChats.size+")"
     val armedAt=System.currentTimeMillis()
-    var last=first.mid;var sentAt=0L
+    var last=first.mid
     val baselines=mutableMapOf(first.target to first.mid)
     val privateConsent=mutableSetOf<WebReplyPolicy.Target>()
     val groupDialogue=WebGroupDialogue(s,WebInvitationRun.create())
@@ -708,9 +708,8 @@ class TelegramWebActivity:Activity(){
      if(next.observedBotId.isNotBlank()){IgnoredBotPolicy.learn(s,next.observedBotId);continue}
      if(next.command.startsWith("@leave:")){val who=next.command.substringAfter(":");onlineSession.forget(first.target,who);withContext(Dispatchers.IO){onlineSession.revokeArchive(s,first.target,who)}}
      if(next.command=="/amen_revoke"){onlineSession.forget(first.target);withContext(Dispatchers.IO){onlineSession.revokeArchive(s,first.target)};privateConsent.remove(first.target);voiceConsent.remove(first.target);dialogue.forget(first.target);contextual.remove(first.target)}
-     val control=groupDialogue.isControl(next.command)||next.command in listOf("/amen_ai_chat","/amen_cloud_chat","/amen_ai_dialog","/amen_ai_voice","/amen_revoke")
      if(next.command.isBlank()||!ActivityGate.allowed(s))continue
-     if(!control&&next.command!="@voice")delay((1500L-(now-sentAt)).coerceAtLeast(0L))
+     val observedElapsed=android.os.SystemClock.elapsedRealtime()
      if(!active||!ActivityGate.allowed(s)||!allowedSaved(first.target,first.title))continue
      val replyModel=modelFor(first.target)
      var rememberedQuestion:String?=null
@@ -755,7 +754,10 @@ class TelegramWebActivity:Activity(){
        }
       }
      }
+     val wait=WebReplyPolicy.autoReplyWait(observedElapsed,android.os.SystemClock.elapsedRealtime(),System.currentTimeMillis(),s.get(WebReplyPolicy.AUTO_SEND_LAST_KEY).toLongOrNull()?:0L)
+     if(wait>0L){label.text="Пауза отправки · "+first.title;delay(wait)}
      ensureActive()
+     if(!WebPrivacyPolicy.ready(s))continue
      if(!active||epoch!=generation||!allowedSaved(next.target,next.title)||!ActivityGate.allowed(s)||AssistantService.running||System.currentTimeMillis()-next.stamp>WebReplyPolicy.MAX_RESPONSE_AGE_MS){label.text="Запрос устарел или режим остановлен · "+first.title;continue}
      if(next.command!=LocalReplyProtocol.HELP&&(!useAi||!localReady(first.target)||modelFor(first.target)!=replyModel))continue
      if(next.command.startsWith("@media:")&&!onlineSession.mediaGranted(s,first.target,onlineSession.sender(next.command).orEmpty(),replyModel))continue
@@ -765,9 +767,9 @@ class TelegramWebActivity:Activity(){
      if(LearnedManuals(s).revision()!=manualVersion)continue
      if(next.command.startsWith("@manual:")&&groupDialogue.manualAnswer(first.target,next.command)!=answer)continue
      if(next.command.startsWith("@scm:")&&groupDialogue.scmAnswer(first.target,next.command)!=answer)continue
+     s.putDurable(WebReplyPolicy.AUTO_SEND_LAST_KEY,System.currentTimeMillis().toString())
      val state=submit(next.expected(),out,false)
      if(!WebReplyPolicy.canContinueAfterSend(state)){s.log(WebReplyPolicy.sendFailure(state));label.text=WebReplyPolicy.sendFailure(state);continue}
-     sentAt=System.currentTimeMillis()
      if(state=="submitted"){
       if(next.command=="@private-invite")groupDialogue.markSubmitted(first.target,modelFor(first.target))
       if(jump!=null)pendingPrivate=jump
