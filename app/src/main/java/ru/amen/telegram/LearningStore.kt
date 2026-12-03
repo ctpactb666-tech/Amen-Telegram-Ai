@@ -30,26 +30,30 @@ object ExampleSearch {
 }
 class LearningStore(private val store:Store) {
  private fun read():List<Example>{
+  val cipher=store.get("secret_learning_examples")
+  if(cipher==cachedCipher)return cachedExamples
   val raw=store.secret("learning_examples");val a=JSONArray(if(raw.isBlank())"[]" else raw)
-  return (0 until a.length()).map{val o=a.getJSONObject(it);Example(o.getString("id"),o.getString("prompt"),o.getString("answer"),
+  val rows=(0 until a.length()).map{val o=a.getJSONObject(it);Example(o.getString("id"),o.getString("prompt"),o.getString("answer"),
    runCatching{ExampleCategory.valueOf(o.optString("category","AUTO"))}.getOrDefault(ExampleCategory.AUTO),o.optInt("priority",1).coerceIn(0,2),o.optBoolean("enabled",true),o.optBoolean("publicUse",false))}
+  cachedCipher=cipher;cachedExamples=rows
+  return rows
  }
  fun examples()=synchronized(lock){read()}
  private fun write(items:List<Example>){
   val a=JSONArray();items.forEach{a.put(JSONObject().put("id",it.id).put("prompt",it.prompt).put("answer",it.answer).put("category",it.category.name).put("priority",it.priority).put("enabled",it.enabled).put("publicUse",it.publicUse))}
-  store.saveSecret("learning_examples",a.toString())
+  store.saveSecret("learning_examples",a.toString(),true)
+  cachedCipher=store.get("secret_learning_examples");cachedExamples=items
  }
  private fun validate(prompt:String,answer:String){
   require(prompt.isNotBlank()&&answer.isNotBlank()){"Заполни ситуацию и ответ"}
   require(prompt.length<=2000&&answer.length<=4000){"Слишком длинный пример"}
  }
- fun add(prompt:String,answer:String)=synchronized(lock){
+ fun add(prompt:String,answer:String,publicUse:Boolean=false)=synchronized(lock){
   validate(prompt,answer)
   val old=read()
   val previous=old.find{ExampleSearch.normalized(it.prompt)==ExampleSearch.normalized(prompt)}
-  require(previous!=null||old.size<200){"Удалите ненужные примеры"}
-  val e=Example(previous?.id?:UUID.randomUUID().toString(),prompt.trim(),answer.trim())
-  // A changed answer is private until the owner explicitly approves its new content.
+  val e=Example(previous?.id?:UUID.randomUUID().toString(),prompt.trim(),answer.trim(),publicUse=publicUse)
+  // Owner-authored examples have no expiry or count quota. Replaced examples require renewed public approval.
   write(listOf(e)+old.filterNot{it.id==e.id})
  }
  fun update(example:Example)=synchronized(lock){
@@ -59,5 +63,5 @@ class LearningStore(private val store:Store) {
   write(old.map{if(it.id==example.id)example.copy(prompt=example.prompt.trim(),answer=example.answer.trim()) else it})
  }
  fun remove(id:String)=synchronized(lock){write(read().filterNot{it.id==id})}
- companion object{private val lock=Any()}
+ companion object{private val lock=Any();private var cachedCipher:String?=null;private var cachedExamples:List<Example> = emptyList()}
 }

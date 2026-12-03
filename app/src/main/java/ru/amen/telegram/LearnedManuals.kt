@@ -63,7 +63,7 @@ internal class LearnedManuals(private val s:Store){
   cachedCipher=cipher;cachedItems=items
   return items
  }
- fun revision():Pair<String,String>{all();return s.get("secret_learned_manuals_v1") to s.get("secret_learning_examples")}
+ fun revision():Pair<String,String>{all();return s.get("secret_learned_manuals_v1") to (s.get("secret_learning_examples")+"|"+s.get("secret_shared_learning_guidance_v1")+"|"+s.flag("learning",true)+"|"+s.flag("learn_examples",true)+"|"+s.flag("public_examples",false)+"|"+s.flag("web_learning_cloud",false))}
  fun all()=synchronized(lock){
   var rows=read()
   if(!s.flag("amen_product_manual_seed_v1")){
@@ -96,11 +96,12 @@ internal class LearnedManuals(private val s:Store){
  fun removeRule(pack:String,rule:String)=synchronized(lock){write(read().map{if(it.id==pack)it.copy(rules=it.rules.filterNot{r->r.id==rule}) else it}.filter{it.rules.isNotEmpty()})}
  fun direct(question:String,filter:(String)->Boolean={true}):String?{
   if(!s.flag("learning",true))return null
-  active().filter{filter(it.id)}.firstNotNullOfOrNull{m->ManualMatch.match(question,m.rules)?.answer}?.let{return it}
-  if(!filter("examples")||!s.flag("learn_examples",true)||!s.flag("public_examples",false))return null
   val norm=ManualMatch.normalize(question)
   if(norm.isBlank())return null
-  return runCatching{LearningStore(s).examples().firstOrNull{it.enabled&&it.publicUse&&ManualMatch.normalize(it.prompt)==norm}?.answer}.getOrNull()
+  if(filter("examples")&&s.flag("learn_examples",true)&&s.flag("public_examples",false)){
+   runCatching{LearningStore(s).examples().firstOrNull{it.enabled&&it.publicUse&&ManualMatch.normalize(it.prompt)==norm}?.answer}.getOrNull()?.let{return it}
+  }
+  return active().filter{it.publicUse&&filter(it.id)}.firstNotNullOfOrNull{m->ManualMatch.match(question,m.rules)?.answer}
  }
  fun publicRules(filter:(String)->Boolean={true}):JSONArray=JSONArray(active().filter{it.publicUse&&filter(it.id)}.flatMap{m->m.rules.map{r->JSONObject().put("id",m.id+"."+r.id).put("questions",JSONArray(r.questions.map{ManualMatch.normalize(it)}))}})
  fun publicAnswer(key:String,question:String):String?=active().filter{it.publicUse}.firstNotNullOfOrNull{m->m.rules.firstOrNull{m.id+"."+it.id==key&&ManualMatch.match(question,listOf(it))!=null}?.answer}

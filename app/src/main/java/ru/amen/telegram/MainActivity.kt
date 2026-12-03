@@ -834,6 +834,8 @@ class MainActivity:ComponentActivity(){
  AmenAiTabs(true,tabNav)
  Flag("Самообучение","Подбор подтверждённых знаний и примеров без переобучения модели",s,"learning",true)
  Flag("Экономия токенов","Готовые ответы локально; короткие запросы к облаку",s,"web_token_economy",true)
+ Flag("Общая база для облачного AI","Отправлять только утверждённые публичные примеры и правила, нужные для ответа; не весь архив.",s,"web_learning_cloud",false)
+ LearningReviewPanel(s){revision++}
  LearnedManualsPanel(s,revision){revision++}
  var archiveOpen by rememberSaveable{mutableStateOf(false)}
  var archiveDelete by remember{mutableStateOf(false)}
@@ -856,7 +858,7 @@ class MainActivity:ComponentActivity(){
  var learningDetails by rememberSaveable{mutableStateOf(false)}
  TextButton(onClick={learningDetails=!learningDetails},modifier=Modifier.fillMaxWidth()){Text(if(learningDetails)"Скрыть настройки обучения" else "Настройки и примеры обучения");Icon(if(learningDetails)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
  if(learningDetails)ScreenContent {
- Flag("Публичные примеры для автоответов","Только отдельно разрешённые примеры, только локальный ИИ",s,"public_examples")
+ Flag("Публичные примеры для автоответов","Только одобренные примеры; готовый ответ локально, подсказка облаку при отдельном разрешении",s,"public_examples")
  Flag("Передавать память облачному ИИ","По умолчанию выключено; при включении знания, стиль и примеры идут провайдеру в ручных черновиках",s,"cloud_learning")
  Field("Мой стиль общения",s,"style","Дружелюбный",3)
  LinkTile("Манера общения","Настройка тона и границ"){nav("Манера общения")}
@@ -1078,7 +1080,7 @@ class MainActivity:ComponentActivity(){
  var correct by remember{mutableStateOf("")}
  var removeId by remember{mutableStateOf<String?>(null)}
  val items=remember(revision){runCatching{LearningStore(s).examples()}.getOrDefault(emptyList())}
- Text("Только собственные примеры. Для автоответов отдельно разреши публичное использование. Онлайн-черновики получают память только при включённой настройке.")
+ Text("Примеры сохраняются до удаления. Для автоответов отдельно разреши публичное использование; для передачи подсказок облаку включи общую базу в обучении.")
  var search by remember{mutableStateOf("")}
  var preview by remember{mutableStateOf("")}
  var edit by remember{mutableStateOf<Example?>(null)}
@@ -1091,11 +1093,14 @@ class MainActivity:ComponentActivity(){
  OutlinedTextField(preview,{preview=it},label={Text("Проверить подбор по ситуации")},modifier=Modifier.fillMaxWidth())
  if(preview.isNotBlank()){val chosen=ExampleSearch.select(preview,items);Text("Подобрано: "+chosen.size);chosen.forEach{Tile(it.prompt,it.answer)}}
  OutlinedTextField(search,{search=it},label={Text("Поиск примеров")},modifier=Modifier.fillMaxWidth(),singleLine=true)
- items.filter{it.prompt.contains(search,true)||it.answer.contains(search,true)}.forEach{e->
+ var visibleExamples by remember(search){mutableIntStateOf(30)}
+ val filteredExamples=remember(items,search){items.filter{it.prompt.contains(search,true)||it.answer.contains(search,true)}}
+ filteredExamples.take(visibleExamples).forEach{e->
  Tile(e.prompt,e.answer+"\n"+e.category.label+" · приоритет "+e.priority+if(e.publicUse)" · публичный" else " · личный")
  ChatToggle("Использовать пример","Можно временно отключить",e.enabled){v->work{LearningStore(s).update(e.copy(enabled=v));"Настройка сохранена"}}
  FlowRow{TextButton(onClick={edit=e},enabled=!busy){Text("Редактировать")};TextButton(onClick={removeId=e.id},enabled=!busy){Text("Удалить")}}
  }
+ if(filteredExamples.size>visibleExamples)TextButton(onClick={visibleExamples+=30}){Text("Показать ещё · "+(filteredExamples.size-visibleExamples))}
  edit?.let{original->
  var item by remember(original.id){mutableStateOf(original)}
  AlertDialog(onDismissRequest={edit=null},title={Text("Настроить пример")},text={Column(Modifier.heightIn(max=450.dp).verticalScroll(rememberScrollState())){

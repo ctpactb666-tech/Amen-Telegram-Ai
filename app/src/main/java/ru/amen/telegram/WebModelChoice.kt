@@ -122,14 +122,14 @@ internal class WebOnlineSession {
   val verifiedQuote=quoted.takeIf{q->common.any{turn->q==turn.name+": "+turn.question.take(400)}}.orEmpty()
   val prompt=if(group)(("Текущий участник: "+name.ifBlank{"Участник "+who?.takeLast(4)}+"\n"+query)+(if(verifiedQuote.isNotBlank())"\nЦитата согласившегося участника: "+verifiedQuote else "")).take(1000) else query
   val memory=if(common.isEmpty())conversation else common.joinToString("\n"){it.name+": "+it.question+"\nAI: "+it.answer}.takeLast(2200)
-  val o=WebModelChoice.online(model)?:return WeatherReply.answer(s,query)?:Api.localReply(context,s,prompt,memory,model,chatInstruction=rule.instruction(),manualFilter=rule::selected)
+  val o=WebModelChoice.online(model)?:return WeatherReply.answer(s,query)?:Api.localReply(context,s,prompt,memory,model,chatInstruction=rule.instruction(),manualFilter=rule::selected,learningQuery=query)
   val endpoint=WebModelChoice.endpoint(s,o)?:return null
   val config=model+"|"+endpoint
   val sender=sender(command)
   val fallback by lazy(LazyThreadSafetyMode.NONE){WebModelChoice.fallback(context,s)}
   fun local():String?{
    if(fallback.isBlank())return null
-   return try{Api.localReply(context,s,prompt,memory,fallback,keepOverride=false,chatInstruction=rule.instruction(),manualFilter=rule::selected)}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){s.log("Локальная резервная модель недоступна");null}
+   return try{Api.localReply(context,s,prompt,memory,fallback,keepOverride=false,chatInstruction=rule.instruction(),manualFilter=rule::selected,learningQuery=query)}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){s.log("Локальная резервная модель недоступна");null}
   }
   if(sender==null)return local() // Voice and legacy local-only requests never go to cloud.
   val phrase=phrase(o.provider,endpoint)
@@ -148,7 +148,7 @@ internal class WebOnlineSession {
   if(SystemClock.elapsedRealtime()<(blocked[config]?:0L))return local()?: "Сейчас облачная модель на паузе. Локальный резерв не настроен."
   val weather=if(rule.mode=="general")WeatherReply.answer(s,query) else null
   if(weather!=null)return weather
-  return try{Api.webCloudReply(context,s,o,endpoint,prompt,history=history,chatInstruction=rule.instruction(),manualFilter=rule::selected)}
+  return try{Api.webCloudReply(context,s,o,endpoint,prompt,history=history,chatInstruction=rule.instruction(),manualFilter=rule::selected,learningQuery=query)}
   catch(e:Api.HttpFailure){
    if(!fallbackStatus(e.status)&&e.status !in 500..599&&e.status!=408) return local()?: "Сейчас модель недоступна. Попробуй немного позже."
    val pause=when(e.status){402->3600000L;429->maxOf(900000L,e.retryAfterMs);else->120000L}
