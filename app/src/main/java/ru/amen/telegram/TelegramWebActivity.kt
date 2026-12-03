@@ -180,6 +180,7 @@ class TelegramWebActivity:Activity(){
   val mode=WebPrivacyPolicy.mode(s)
   if(mode=="keep")return
   privacyAttempted=true
+  web.requestFocus()
   privacyJob=scope.launch{
    try{
     s.putDurable(WebPrivacyPolicy.VERIFIED,"")
@@ -196,7 +197,8 @@ class TelegramWebActivity:Activity(){
      val state=runCatching{JSONTokener(raw).nextValue() as? String}.getOrNull()
      when(state){
       "selected"->phase="save"
-      "reopen"->{phase="verify";delay(1500)}
+      "closing"->phase="reopen"
+      "reopened"->{phase="verify";delay(1500)}
       "verified"->{saved=true;phase="leave"}
       "done"->{
        if(!saved)break

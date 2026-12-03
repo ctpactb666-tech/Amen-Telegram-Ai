@@ -10,7 +10,7 @@
  const find=(root,sel)=>Array.from(root.querySelectorAll(sel)).filter(visible);
  const one=(root,sel)=>{const a=find(root,sel);return a.length===1?a[0]:null};
  const norm=s=>String(s||'').trim().toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ');
- const exact=(e,labels)=>labels.includes(norm(e.textContent));
+ const exact=(e,labels)=>!!e&&labels.includes(norm(e.textContent));
  const privacyLabels=['privacy and security','privacy & security','конфиденциальность','конфиденциальность и безопасность'];
  const lastLabels=['last seen & online','last seen and online','last seen','last seen time','последняя активность','последний визит','время последнего посещения','в сети и последнее посещение','время захода','последняя активность и статус в сети','кто видит время моего захода'];
  const radioLabels={hidden:['nobody','никто'],contacts:['my contacts','мои контакты'],open:['everybody','everyone','все']};
@@ -27,11 +27,13 @@
   return a.length===1?a[0]:null;
  };
  const back=root=>click(one(root,'.sidebar-close-button'));
+ if(phase==='reopen'){
+  if(tab||!privacy)return 'waiting';
+  const r=row(privacy,lastLabels);
+  return click(r)?'reopened':'unsupported';
+ }
  if(phase==='verify'){
-  if(!tab){
-   if(!privacy)return 'waiting';
-   const r=row(privacy,lastLabels);return click(r)?'waiting':'unsupported';
-  }
+  if(!tab)return 'waiting';
   const radios=Array.from(tab.querySelectorAll('form input[type="radio"]'));
   if(radios.length!==3||!radios.some(e=>e.checked))return 'waiting';
   const desired=radios.find(e=>e.value===({hidden:'0',contacts:'1',open:'2'}[mode]));
@@ -46,8 +48,8 @@
   return 'done';
  }
  if(phase==='save'){
-  if(!tab)return privacy?'reopen':'waiting';
-  return back(tab)?'reopen':'unsupported';
+  if(!tab)return privacy?'closing':'waiting';
+  return back(tab)?'closing':'unsupported';
  }
  if(tab){
   const radios=Array.from(tab.querySelectorAll('form input[type="radio"]'));

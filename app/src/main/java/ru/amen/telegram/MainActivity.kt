@@ -171,6 +171,7 @@ class MainActivity:ComponentActivity(){
  val showBot=ConnectionProfile.BOT in profiles
  val webBookmarks=remember(revision){runCatching{WebBookmarks(s).all()}.getOrDefault(emptyList())}
  var webSetupStep by rememberSaveable{mutableIntStateOf((s.get("web_setup_step","0").toIntOrNull()?:0).coerceIn(0,6))}
+ LaunchedEffect(screenVisible){if(screenVisible&&webSetupStep==1&&s.get("web_setup_step")=="2"&&WebPrivacyPolicy.ready(s))webSetupStep=2}
  fun webStep(step:Int){webSetupStep=step.coerceIn(0,6);s.put("web_setup_step",webSetupStep.toString())}
  val tabs=listOf("Главная","Чаты","Модели","Настройки")
  val botSections=listOf("Бот" to "Обзор","Telegram Business" to "Подключение","Владелец бота" to "Владелец","Чаты" to "Чаты","Согласия пользователей" to "Согласия","Модели" to "ИИ","Манера общения" to "Стиль","Ответы бота" to "Ответы","Режим активности" to "Расписание","Помощь" to "Помощь")
