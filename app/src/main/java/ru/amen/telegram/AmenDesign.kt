@@ -45,6 +45,8 @@ internal val AmenGreen=Color(0xFF39E6A0)
 internal val AmenWhite=Color(0xFFF2F5FF)
 internal fun amenIcon(title:String):ImageVector=when{
  title=="Главная"->Icons.Outlined.Home
+ title=="Чаты"->Icons.Outlined.Forum
+ title=="Подключение"->Icons.Outlined.Link
  title=="AI"->Icons.Outlined.Psychology
  title.contains("Клиент",true)->Icons.Outlined.SupportAgent
  title.contains("Топик",true)->Icons.Outlined.Forum
@@ -73,7 +75,12 @@ internal fun amenIcon(title:String):ImageVector=when{
  title=="Быстрые ответы"->Icons.Outlined.FlashOn
  title=="Мои подключения"->Icons.Outlined.Link
  title=="Бот"||title=="Telegram Bot"->Icons.Outlined.SmartToy
- title=="Обучение"->Icons.Outlined.Storage
+ title=="Обучение"->Icons.Outlined.Psychology
+ title.contains("Постоянное обучение",true)->Icons.Outlined.Psychology
+ title.contains("Исправление",true)->Icons.Outlined.Edit
+ title.contains("Общая база",true)->Icons.Outlined.Storage
+ title.contains("Методич",true)->Icons.Outlined.MenuBook
+ title.contains("Примеры",true)->Icons.Outlined.Assignment
  title.contains("Стиль общения",true)->Icons.Outlined.AutoAwesome
  title.contains("Самообучение",true)->Icons.Outlined.Psychology
  title.contains("исправлен",true)->Icons.Outlined.Forum
@@ -270,8 +277,21 @@ internal data class AmenShortcut(val title:String,val detail:String,val target:S
 @Composable internal fun AmenGradientButton(title:String,enabled:Boolean=true,onClick:()->Unit){
  val colors=if(enabled)listOf(Color(0xFF0B4854),Color(0xFF133C58),Color(0xFF38245E)) else listOf(Color(0xFF242D3A),Color(0xFF242D3A))
  Surface(onClick=onClick,enabled=enabled,shape=RoundedCornerShape(14.dp),color=Color.Transparent,modifier=Modifier.fillMaxWidth().heightIn(min=46.dp)){
- Box(Modifier.background(Brush.horizontalGradient(colors),RoundedCornerShape(14.dp)).border(1.5.dp,if(enabled)AmenBlue.copy(alpha=.9f) else AmenBorder,RoundedCornerShape(14.dp)).padding(horizontal=16.dp,vertical=13.dp),contentAlignment=Alignment.Center){
- Text(title,color=if(enabled)Color.White else AmenMuted,fontWeight=FontWeight.Bold,textAlign=TextAlign.Center)
+ Box(Modifier.background(Brush.horizontalGradient(colors),RoundedCornerShape(14.dp)).border(1.dp,if(enabled)AmenBlue.copy(alpha=.8f) else AmenBorder,RoundedCornerShape(14.dp)).padding(horizontal=13.dp,vertical=11.dp),contentAlignment=Alignment.Center){
+ val icon=when{
+  title.startsWith("+")||title.startsWith("Добавить")->Icons.Outlined.Add
+  title.contains("Сохранить")||title.contains("Запомнить")->Icons.Outlined.Check
+  title.startsWith("Удалить")||title.startsWith("Очистить")->Icons.Outlined.Delete
+  title.startsWith("Остановить")->Icons.Outlined.PowerSettingsNew
+  title.startsWith("Включить")||title.startsWith("Запустить")->Icons.Outlined.PlayArrow
+  title.startsWith("Открыть")->Icons.Outlined.ArrowForward
+  title.startsWith("Проверить")->Icons.Outlined.Verified
+  else->null
+ }
+ Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+  if(icon!=null)Icon(icon,null,tint=if(enabled)AmenBlue else AmenMuted,modifier=Modifier.size(19.dp))
+  Text(title,color=if(enabled)Color.White else AmenMuted,fontSize=14.sp,lineHeight=19.sp,fontWeight=FontWeight.SemiBold,textAlign=TextAlign.Center)
+ }
  }
  }
 }
@@ -387,6 +407,26 @@ internal data class AmenShortcut(val title:String,val detail:String,val target:S
  }
  }
  }
+ }
+}
+@Composable internal fun AmenLearningOverview(active:Int,total:Int,manuals:Int,answers:Int){
+ Surface(color=AmenPanel,shape=RoundedCornerShape(18.dp),border=BorderStroke(1.dp,AmenBlue.copy(alpha=.40f)),modifier=Modifier.fillMaxWidth()){
+  Column(Modifier.background(Brush.horizontalGradient(listOf(Color(0xFF0B2836),AmenPanel,Color(0xFF201D40)))).padding(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+   Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+    Box(Modifier.size(46.dp).background(Brush.radialGradient(listOf(AmenBlue.copy(alpha=.20f),Color.Transparent)),RoundedCornerShape(14.dp)).border(1.dp,AmenBlue.copy(alpha=.35f),RoundedCornerShape(14.dp)),contentAlignment=Alignment.Center){Icon(Icons.Outlined.Psychology,null,tint=AmenBlue,modifier=Modifier.size(28.dp))}
+    Column(Modifier.weight(1f)){Text("Центр обучения AI",fontSize=17.sp,fontWeight=FontWeight.Bold);Text("Единая память · локальные и онлайн-модели",fontSize=11.sp,color=AmenMuted)}
+   }
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+    listOf(Triple("Методички",manuals.toString(),Icons.Outlined.MenuBook),Triple("Готовые ответы",answers.toString(),Icons.Outlined.Forum),Triple("Примеры",active.toString()+"/"+total,Icons.Outlined.AutoAwesome)).forEachIndexed{i,item->
+     Column(Modifier.weight(1f).background(Color(0xFF081925),RoundedCornerShape(12.dp)).border(1.dp,AmenBorder,RoundedCornerShape(12.dp)).padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)){
+      Icon(item.third,null,tint=if(i==2)AmenViolet else AmenBlue,modifier=Modifier.size(21.dp))
+      Text(item.second,fontSize=19.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+      Text(item.first,fontSize=10.sp,color=AmenMuted,textAlign=TextAlign.Center,maxLines=2)
+     }
+    }
+   }
+   Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){Icon(Icons.Outlined.CheckCircle,null,tint=AmenGreen,modifier=Modifier.size(17.dp));Text("Утверждённые знания хранятся до удаления",fontSize=12.sp,color=AmenGreen)}
+  }
  }
 }
 @Composable internal fun AmenSearch(query:String,change:(String)->Unit){

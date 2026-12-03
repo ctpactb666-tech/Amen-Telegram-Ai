@@ -28,22 +28,24 @@ import androidx.compose.ui.unit.sp
  var expanded by remember{mutableStateOf(emptySet<String>())}
  var note by remember{mutableStateOf("")}
  fun mutate(action:()->Unit){runCatching(action).onSuccess{refresh++;changed();note=""}.onFailure{note=it.message?:"Не удалось сохранить"}}
- Text("Общая база знаний",fontSize=17.sp,fontWeight=FontWeight.Bold)
- Text("Наборы знаний · "+items.size+" · "+items.sumOf{it.rules.size}+" ответов. Готовые ответы не расходуют токены API.",fontSize=12.sp,color=AmenMuted)
+ Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+ Icon(Icons.Outlined.MenuBook,null,tint=AmenBlue,modifier=Modifier.size(23.dp))
+ Column(Modifier.weight(1f)){Text("Методички и справки",fontSize=17.sp,fontWeight=FontWeight.Bold);Text(items.size.toString()+" наборов · "+items.sumOf{it.rules.size}+" ответов · без срока хранения",fontSize=11.sp,color=AmenMuted)}
+ }
  if(items.isEmpty())Text("Нет методичек. Добавь свой вопрос и проверенный ответ.",color=AmenMuted)
  items.forEach{m->
   Card(colors=CardDefaults.cardColors(containerColor=AmenPanel),shape=RoundedCornerShape(14.dp),border=BorderStroke(1.dp,if(m.enabled)AmenBlue.copy(alpha=.34f) else AmenBorder),modifier=Modifier.fillMaxWidth()){
    Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
     Row(verticalAlignment=Alignment.CenterVertically){
      Checkbox(m.id in selected,{v->selected=if(v)selected+m.id else selected-m.id})
-     Column(Modifier.weight(1f)){Text(m.title,fontWeight=FontWeight.SemiBold,fontSize=13.sp);Text(m.rules.size.toString()+" ответов · "+if(m.enabled)"Активен" else "Выключен",fontSize=11.sp,color=if(m.enabled)AmenGreen else AmenMuted)}
+     Column(Modifier.weight(1f)){Text(m.title,fontWeight=FontWeight.SemiBold,fontSize=13.sp);Text(m.rules.size.toString()+" ответов · "+if(m.enabled)"Активен" else "Выключен",fontSize=11.sp,color=if(m.enabled)AmenGreen else AmenMuted);Text(if(m.publicUse)"Разрешён для автоответов" else "Личный материал",fontSize=10.sp,color=AmenMuted)}
      Switch(m.enabled,{v->mutate{store.configure(m.id,v,m.publicUse)}},colors=SwitchDefaults.colors(checkedTrackColor=Color(0xFF009E72),checkedThumbColor=Color.White))
      IconButton(onClick={expanded=if(m.id in expanded)expanded-m.id else expanded+m.id},modifier=Modifier.size(40.dp)){Icon(Icons.Outlined.MoreVert,"Настройки методички",tint=AmenBlue)}
     }
     if(m.id in expanded){
     Row(verticalAlignment=Alignment.CenterVertically){
      Checkbox(m.publicUse,{v->mutate{store.configure(m.id,m.enabled,v)}})
-     Text("Разрешить публичную помощь без согласия на беседу",fontSize=12.sp,modifier=Modifier.weight(1f))
+     Text("Разрешить использование в автоответах (публичная справка)",fontSize=12.sp,modifier=Modifier.weight(1f))
     }
     Row{TextButton(onClick={pack=m;rule=null;editing=true}){Text("Добавить ответ")}
      TextButton(onClick={expanded=expanded-m.id}){Text("Свернуть")}}
@@ -73,7 +75,7 @@ import androidx.compose.ui.unit.sp
    OutlinedTextField(title,{title=it},label={Text("Название набора")},singleLine=true)
    OutlinedTextField(questions,{questions=it},label={Text("Варианты вопроса, каждый с новой строки")},minLines=3)
    OutlinedTextField(answer,{answer=it},label={Text("Проверенный ответ")},minLines=4)
-   Row(verticalAlignment=Alignment.CenterVertically){Checkbox(publicUse,{publicUse=it});Text("Разрешить публичный ответ без предварительного согласия",fontSize=12.sp)}
+   Row(verticalAlignment=Alignment.CenterVertically){Checkbox(publicUse,{publicUse=it});Text("Разрешить публичную справку и использование в автоответах",fontSize=12.sp)}
    Text("В автоответах используй только сведения, которые можно сообщать другим людям.",fontSize=11.sp,color=AmenMuted)
    if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
   }},confirmButton={TextButton(enabled=title.isNotBlank()&&questions.isNotBlank()&&answer.isNotBlank(),onClick={runCatching{store.save(title,questions,answer,publicUse,pack?.id,rule?.id)}.onSuccess{editing=false;refresh++;changed()}.onFailure{error=it.message?:"Ошибка сохранения"}}){Text("Сохранить")}},dismissButton={TextButton(onClick={editing=false}){Text("Отмена")}})

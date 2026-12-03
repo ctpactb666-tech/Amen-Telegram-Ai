@@ -832,10 +832,14 @@ class MainActivity:ComponentActivity(){
  }
  "Обучение"->ScreenContent {
  AmenAiTabs(true,tabNav)
+ val examples=remember(revision){runCatching{LearningStore(s).examples()}.getOrDefault(emptyList())}
+ val manuals=remember(revision){runCatching{LearnedManuals(s).all()}.getOrDefault(emptyList())}
+ AmenLearningOverview(examples.count{it.enabled},examples.size,manuals.count{it.enabled},manuals.filter{it.enabled}.sumOf{it.rules.size})
  Flag("Самообучение","Подбор подтверждённых знаний и примеров без переобучения модели",s,"learning",true)
  Flag("Экономия токенов","Готовые ответы локально; короткие запросы к облаку",s,"web_token_economy",true)
- Flag("Общая база для облачного AI","Отправлять только утверждённые публичные примеры и правила, нужные для ответа; не весь архив.",s,"web_learning_cloud",false)
+ Flag("Общая база для облачного AI","Только утверждённые публичные примеры и правила; не весь архив.",s,"web_learning_cloud",false)
  LearningReviewPanel(s){revision++}
+ LinkTile("Примеры ответов",examples.count{it.enabled}.toString()+" активных · просмотр, поиск, исправления и удаление"){nav("Примеры ответов")}
  LearnedManualsPanel(s,revision){revision++}
  var archiveOpen by rememberSaveable{mutableStateOf(false)}
  var archiveDelete by remember{mutableStateOf(false)}
@@ -852,9 +856,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Запоминать предпочтения","Личные предпочтения и стиль"){knowledgeFolder=KnowledgeFolder.PREFERENCES.name;nav("Папка знаний")}
  LinkTile("Адаптация по чатам и топикам","Назначение, тематика и методички для каждого чата"){nav("Чаты")}
  Tile("Спрашивать при сомнении","Уточнение неизвестных фактов включено в инструкции ИИ.")
- val examples=remember(revision){runCatching{LearningStore(s).examples()}.getOrDefault(emptyList())}
- AmenLearningProgress(examples.count{it.enabled},examples.size,KnowledgeFolders.count(s))
- Action("Посмотреть, что я уже знаю"){nav("База знаний")}
+ LinkTile("База знаний","Просмотреть собственные документы и правила"){nav("База знаний")}
  var learningDetails by rememberSaveable{mutableStateOf(false)}
  TextButton(onClick={learningDetails=!learningDetails},modifier=Modifier.fillMaxWidth()){Text(if(learningDetails)"Скрыть настройки обучения" else "Настройки и примеры обучения");Icon(if(learningDetails)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
  if(learningDetails)ScreenContent {
@@ -866,7 +868,6 @@ class MainActivity:ComponentActivity(){
  OutlinedTextField(feedback,{feedback=it},label={Text("Исправление / новое правило")},modifier=Modifier.fillMaxWidth(),minLines=3)
  Action("Сохранить в память",feedback.isNotBlank()&&feedback.length<=4000){runCatching{KnowledgeFolders.append(s,KnowledgeFolder.GENERAL,feedback)}.onSuccess{feedback="";revision++}.onFailure{status=it.message?:"Ошибка сохранения"}}
  LinkTile("История обучения","Журнал изменений"){nav("История")}
- LinkTile("Примеры ответов","Обучение на твоих примерах"){nav("Примеры ответов")}
  LinkTile("Черновики ответов","Сгенерировать и исправить"){nav("Черновики")}
  Text("Адаптация через память и инструкции, без переобучения весов модели.")
  }
@@ -1740,7 +1741,7 @@ class MainActivity:ComponentActivity(){
  val tint=if(title.contains("Модел",true)||title.contains("Быстрые",true)||title.contains("Обучение",true))violet else cyan
  Card(onClick=action,colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp),border=BorderStroke(1.dp,tint.copy(alpha=.28f))){
  Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(tint.copy(alpha=.07f),Color.Transparent))).padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
- Box(Modifier.size(36.dp).background(tint.copy(alpha=.12f),RoundedCornerShape(11.dp)).border(1.dp,tint.copy(alpha=.25f),RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center){Icon(amenIcon(title),contentDescription=null,tint=tint,modifier=Modifier.size(22.dp))}
+ Box(Modifier.size(39.dp).background(Brush.linearGradient(listOf(tint.copy(alpha=.19f),Color(0xFF081824))),RoundedCornerShape(12.dp)).border(1.dp,tint.copy(alpha=.33f),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){Icon(amenIcon(title),contentDescription=null,tint=tint,modifier=Modifier.size(22.dp))}
  Column(Modifier.weight(1f)){Text(title,fontSize=14.sp,lineHeight=18.sp,fontWeight=FontWeight.SemiBold);Text(description,color=AmenMuted,fontSize=12.sp,lineHeight=16.sp)}
  Icon(Icons.Outlined.ChevronRight,contentDescription=null,tint=tint,modifier=Modifier.size(20.dp))
  }}
@@ -1769,7 +1770,7 @@ class MainActivity:ComponentActivity(){
  @Composable private fun ChatToggle(title:String,desc:String,on:Boolean,avatar:Boolean=false,group:Boolean=false,enabled:Boolean=true,photoOwner:Long=0,photoId:Int=0,change:(Boolean)->Unit){
  Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp),border=BorderStroke(1.dp,if(on&&enabled)AmenGreen.copy(alpha=.45f) else AmenBorder)){
  Row(Modifier.fillMaxWidth().heightIn(min=56.dp).toggleable(value=on,enabled=enabled,role=Role.Switch,onValueChange=change).padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
- if(avatar)AmenAvatar(title,group,photoOwner,photoId) else Box(Modifier.size(34.dp).background((if(on)cyan else violet).copy(alpha=.10f),RoundedCornerShape(10.dp)),contentAlignment=Alignment.Center){Icon(amenIcon(title),contentDescription=null,tint=if(on)cyan else violet,modifier=Modifier.size(23.dp))}
+ if(avatar)AmenAvatar(title,group,photoOwner,photoId) else Box(Modifier.size(37.dp).background(Brush.linearGradient(listOf((if(on)cyan else violet).copy(alpha=.16f),Color(0xFF081824))),RoundedCornerShape(11.dp)).border(1.dp,(if(on)cyan else violet).copy(alpha=.24f),RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center){Icon(amenIcon(title),contentDescription=null,tint=if(on)cyan else violet,modifier=Modifier.size(22.dp))}
  Column(Modifier.weight(1f)){Text(title,fontSize=14.sp,lineHeight=19.sp,fontWeight=FontWeight.SemiBold);if(desc.isNotBlank())Text(desc,fontSize=12.sp,lineHeight=16.sp,color=AmenMuted)}
  Switch(on,null,enabled=enabled,modifier=Modifier.scale(.84f),colors=SwitchDefaults.colors(checkedTrackColor=Color(0xFF009E72),checkedThumbColor=Color.White,uncheckedTrackColor=Color(0xFF353C50),uncheckedThumbColor=AmenMuted,uncheckedBorderColor=AmenBorder,disabledCheckedTrackColor=Color(0xFF176D8D),disabledCheckedThumbColor=Color(0xFFB4E5F5),disabledUncheckedTrackColor=Color(0xFF353C50),disabledUncheckedThumbColor=AmenMuted))
  }
