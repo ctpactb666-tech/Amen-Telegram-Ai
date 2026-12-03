@@ -46,6 +46,13 @@ internal val AmenWhite=Color(0xFFF2F5FF)
 internal fun amenIcon(title:String):ImageVector=when{
  title=="Главная"->Icons.Outlined.Home
  title=="AI"->Icons.Outlined.Psychology
+ title.contains("Root PRO",true)->Icons.Outlined.Security
+ title.contains("фон",true)->Icons.Outlined.BatteryChargingFull
+ title.contains("Резерв",true)->Icons.Outlined.Memory
+ title.contains("приглашен",true)->Icons.Outlined.PersonAdd
+ title.contains("бесед",true)->Icons.Outlined.Forum
+ title.contains("скриншот",true)->Icons.Outlined.Visibility
+ title.contains("материал",true)->Icons.Outlined.MenuBook
  title.contains("Экономия",true)->Icons.Outlined.FlashOn
  title.contains("Уведомлен",true)->Icons.Outlined.Notifications
  title.contains("Безопасность",true)||title.contains("Разрешения",true)->Icons.Outlined.Security

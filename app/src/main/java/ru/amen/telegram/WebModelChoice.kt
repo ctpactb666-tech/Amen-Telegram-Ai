@@ -71,7 +71,9 @@ internal class WebOnlineSession {
   val config=WebModelChoice.consentConfig(s,model)?:return
   val k=key(t,who,config)
   if(k !in contextGrants||k !in grants)return
-  if(turns.size>=200&&!turns.containsKey(k))turns.remove(turns.keys.first())
+  val now=SystemClock.elapsedRealtime()
+  turns.entries.removeAll{now-it.value.at>300000L}
+  if(turns.size>=200&&!turns.containsKey(k))turns.remove(turns.keys.minBy{turns.getValue(it).at})
   turns[k]=Turn(question.take(500),answer.removePrefix("Amen AI: ").take(900),SystemClock.elapsedRealtime())
  }
  fun noticeOnce(t:WebReplyPolicy.Target,sender:String,config:String)=notices.add(key(t,sender,config))
@@ -82,10 +84,10 @@ internal class WebOnlineSession {
   val endpoint=WebModelChoice.endpoint(s,o)?:return null
   val config=model+"|"+endpoint
   val sender=sender(command)
-  val fallback=WebModelChoice.fallback(context,s)
+  val fallback by lazy(LazyThreadSafetyMode.NONE){WebModelChoice.fallback(context,s)}
   fun local():String?{
    if(fallback.isBlank())return null
-   return try{Api.localReply(context,s,query,conversation,fallback)}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){s.log("Локальная резервная модель недоступна");null}
+   return try{Api.localReply(context,s,query,conversation,fallback,keepOverride=false)}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){s.log("Локальная резервная модель недоступна");null}
   }
   if(sender==null)return local() // Voice and legacy local-only requests never go to cloud.
   val phrase=phrase(o.provider,endpoint)

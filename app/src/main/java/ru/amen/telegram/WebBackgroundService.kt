@@ -18,7 +18,8 @@ import kotlin.coroutines.resume
 class WebBackgroundService:Service(){
  private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
  private lateinit var s:Store
- private lateinit var web:WebView
+ private var web:WebView?=null
+ private lateinit var bookmarks:WebBookmarks
  private lateinit var adapter:String
  private var task:Job?=null
  private var loading=true
@@ -50,7 +51,7 @@ class WebBackgroundService:Service(){
   fun expected()=JSONObject().put("peer",target.peer).put("topic",target.topic).put("route",target.route).put("title",title).put("mid",mid.toString()).put("command",command).put("cloudNotice",cloudNotice).put("noticeRef",noticeRef).put("noticeStamp",noticeStamp).put("noticeSince",noticeSince)
  }
  override fun onBind(intent:Intent?):IBinder?=null
- override fun onCreate(){super.onCreate();s=Store(this);getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("amen_web_service","Amen · фоновый Web",NotificationManager.IMPORTANCE_LOW));getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("amen_web_failure","Amen · ошибки Web",NotificationManager.IMPORTANCE_DEFAULT))}
+ override fun onCreate(){super.onCreate();s=Store(this);bookmarks=WebBookmarks(s);getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("amen_web_service","Amen · фоновый Web",NotificationManager.IMPORTANCE_LOW));getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("amen_web_failure","Amen · ошибки Web",NotificationManager.IMPORTANCE_DEFAULT))}
  private fun notification():Notification{
   val stop=PendingIntent.getService(this,81,Intent(this,WebBackgroundService::class.java).setAction("STOP"),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
   val open=PendingIntent.getActivity(this,82,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -73,7 +74,7 @@ class WebBackgroundService:Service(){
   runCatching{getSystemService(NotificationManager::class.java).notify(83,n)}
  }
  private fun permitted()=running&&!stopping&&s.flag("web_background_requested")&&!AssistantService.running&&ConnectionProfiles.active(s)==ConnectionProfile.WEB
- private fun rows()=WebBookmarks(s).all().filter{it.enabled}
+ private fun rows()=bookmarks.all().filter{it.enabled}
  private fun allowed(row:WebBookmark)=permitted()&&rows().any{it.target==row.target&&it.title==row.title&&it.model==row.model}
  private fun model(row:WebBookmark)=row.model.ifBlank{ReplyModel.webDefault(s)}
  private fun idleDelay():Long{val pm=getSystemService(PowerManager::class.java);return PerformancePolicy.webInterval(pm.isInteractive,s.flag("web_background_economy",true),pm.isPowerSaveMode,if(android.os.Build.VERSION.SDK_INT>=29)pm.currentThermalStatus else null)}
@@ -119,7 +120,8 @@ class WebBackgroundService:Service(){
   val monitor=ResourceMonitor(applicationContext)
   val selected=rows();check(selected.size in 1..WebReplyPolicy.MAX_ROTATION_CHATS){"Выбери от одного до трёх чатов"}
   check(selected.all{WebModelChoice.ready(applicationContext,s,model(it))}){"Назначь доступную модель всем выбранным чатам"}
-  adapter=assets.open("amen_web_adapter.js").bufferedReader().use{it.readText().trim()}.replace(Regex("\\}\\)\\(\\)\\s*$"),"})(true)")
+  if(selected.all{WebModelChoice.online(model(it))!=null}&&LocalEngine.isResident())LocalEngine.requestRelease()
+  if(!::adapter.isInitialized)adapter=assets.open("amen_web_adapter.js").bufferedReader().use{it.readText().trim()}.replace(Regex("\\}\\)\\(\\)\\s*$"),"})(true)")
   val armed=session.armed
   val baselines=session.baselines
   val consent=session.consent
@@ -257,7 +259,10 @@ class WebBackgroundService:Service(){
     override fun onPageFinished(view:WebView,url:String?){loading=false;CookieManager.getInstance().flush()}
     override fun onReceivedError(view:WebView,request:WebResourceRequest,error:WebResourceError){if(request.isForMainFrame){lastLoadError="Ошибка сети Web: "+error.errorCode;failed=true;loading=false}}
     override fun onReceivedHttpError(view:WebView,request:WebResourceRequest,errorResponse:WebResourceResponse){if(request.isForMainFrame){lastLoadError=WebReplyPolicy.httpFailure(errorResponse.statusCode);terminalHttp=WebReplyPolicy.requiresManualHttp(errorResponse.statusCode);failed=true;loading=false}}
-    override fun onRenderProcessGone(view:WebView,detail:RenderProcessGoneDetail):Boolean{gone=true;failed=true;lastLoadError="Процесс WebView завершён Android";liveView.value=null;(view.parent as? ViewGroup)?.removeView(view);view.destroy();return true}
+    override fun onRenderProcessGone(view:WebView,detail:RenderProcessGoneDetail):Boolean{
+     if(web===view){web=null;gone=true;failed=true;lastLoadError="Процесс WebView завершён Android";liveView.value=null}
+     (view.parent as? ViewGroup)?.removeView(view);view.destroy();return true
+    }
    }
    val width=resources.displayMetrics.widthPixels.coerceIn(480,1080)
    val height=resources.displayMetrics.heightPixels.coerceIn(800,1920)
@@ -268,12 +273,19 @@ class WebBackgroundService:Service(){
  private suspend fun evaluate(expr:String):String?=withTimeoutOrNull(4000){
   suspendCancellableCoroutine{c->
    if(!permitted()||loading||failed||gone){c.resume(null);return@suspendCancellableCoroutine}
-   web.evaluateJavascript(expr){v->if(c.isActive)c.resume(v)}
+   val view=web
+   if(view==null){c.resume(null);return@suspendCancellableCoroutine}
+   view.evaluateJavascript(expr){v->if(c.isActive)c.resume(if(web===view)v else null)}
   }
  }
- private suspend fun call(method:String,args:String):String?{val raw=evaluate("("+adapter+")."+method+"("+args+")")?:return null;return runCatching{JSONTokener(raw).nextValue() as? String}.getOrNull()}
+ private suspend fun invokeAdapter(method:String,args:String,asJson:Boolean=false):String?{
+  val raw=evaluate(WebAdapterCall.expression(method,args,asJson))
+  // No second call on timeout or uncertain send; only the missing marker proves no action ran.
+  return if(WebAdapterCall.missing(raw))evaluate(WebAdapterCall.expression(method,args,asJson,adapter)) else raw
+ }
+ private suspend fun call(method:String,args:String):String?{val raw=invokeAdapter(method,args)?:return null;return runCatching{JSONTokener(raw).nextValue() as? String}.getOrNull()}
  private suspend fun read(bound:Snap?=null,last:Long=0,armed:Long=0,ai:Boolean=false,ordinary:Boolean=false,voice:Boolean=false,group:String="null"):Snap?{
-  val raw=evaluate("JSON.stringify(("+adapter+").snapshot("+(bound?.expected()?.toString()?:"null")+","+JSONObject.quote(last.toString())+","+armed+","+ai+","+ordinary+","+voice+","+group+"))")?:return null
+  val raw=invokeAdapter("snapshot",(bound?.expected()?.toString()?:"null")+","+JSONObject.quote(last.toString())+","+armed+","+ai+","+ordinary+","+voice+","+group,true)?:return null
   return runCatching{
    val o=JSONObject(JSONTokener(raw).nextValue() as String);val t=o.getJSONObject("target")
    val target=WebReplyPolicy.Target(t.getString("peer"),t.getString("topic"),t.getString("route"))
@@ -283,7 +295,13 @@ class WebBackgroundService:Service(){
  }
  private fun closeClient(){
   liveView.value=null
-  if(::web.isInitialized&&!gone){runCatching{(web.parent as? ViewGroup)?.removeView(web);CookieManager.getInstance().flush();web.stopLoading();web.destroy()};gone=true}
+  val old=web;web=null;gone=true
+  if(old!=null){
+   runCatching{(old.parent as? ViewGroup)?.removeView(old)}
+   runCatching{old.stopLoading()}
+   runCatching{CookieManager.getInstance().flush()}
+   runCatching{old.destroy()}
+  }
  }
  private fun connectionFailure(reason:String):Nothing{
   if(terminalHttp){publish(reason+" · проверь доступ в Web");throw RetryConnection(reason+" · проверь доступ в Web")}
@@ -305,7 +323,7 @@ class WebBackgroundService:Service(){
     publish("Загрузка Web · попытка "+(index+1)+"/"+WebReplyPolicy.CONNECT_ATTEMPTS)
     createClient()
     val rootFirst=index>0
-    web.loadUrl("https://web.telegram.org/k/"+if(rootFirst)"" else row.target.route)
+    checkNotNull(web).loadUrl("https://web.telegram.org/k/"+if(rootFirst)"" else row.target.route)
     return awaitTarget(row,rootFirst)
    }catch(e:CancellationException){throw e}
    catch(e:RetryConnection){
@@ -369,7 +387,7 @@ class WebBackgroundService:Service(){
  private suspend fun transcribe(next:Snap,row:WebBookmark):String?{
   repeat(25){i->
    if(!allowed(row)||!ActivityGate.allowed(s)||!s.flag("web_voice_premium",true))return null
-   val raw=evaluate("JSON.stringify(("+adapter+").voiceRead("+next.expected()+","+(i==0)+"))")?:return null
+   val raw=invokeAdapter("voiceRead",next.expected().toString()+","+(i==0),true)?:return null
    val o=runCatching{JSONObject(JSONTokener(raw).nextValue() as String)}.getOrNull()?:return null
    when(o.optString("status")){"ready"->return o.optString("text").trim().takeIf{it.isNotBlank()&&it.length<=500};"pending"->delay(1000);else->return null}
   }

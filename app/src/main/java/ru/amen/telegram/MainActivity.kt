@@ -131,11 +131,27 @@ class MainActivity:ComponentActivity(){
  finally{temp.delete()}
  s.put("model_Локальная модель",safe);s.put("provider","Локальная модель");"Модель импортирована: "+safe
  }}
- LaunchedEffect(screenVisible){if(screenVisible){while(true){running=AssistantService.running;revision++;delay(PerformancePolicy.uiInterval(running||WebBackgroundService.running||downloadActive))}}}
+ var webRunning by remember{mutableStateOf(WebBackgroundService.running)}
+ var webFresh by remember{mutableStateOf(WebBackgroundService.fresh())}
+ fun readWebStatus()=if(WebBackgroundService.running)WebBackgroundService.displayStatus() else s.get("web_background_error").ifBlank{WebBackgroundService.displayStatus()}
+ var webServiceStatus by remember{mutableStateOf(readWebStatus())}
+ LaunchedEffect(screenVisible,page){
+  if(screenVisible){
+   revision++
+   var nextRefresh=0L
+   while(true){
+    val previous=running;val previousWeb=webRunning
+    running=AssistantService.running;webRunning=WebBackgroundService.running
+    webFresh=WebBackgroundService.fresh();webServiceStatus=readWebStatus()
+    val now=android.os.SystemClock.elapsedRealtime()
+    if(previous!=running||previousWeb!=webRunning||now>=nextRefresh&&page in setOf("Главная","Чаты","Бот","История","Согласия пользователей","Производительность","Фоновый Web","Рабочий Web")){
+     revision++;nextRefresh=now+10000L
+    }
+    delay(PerformancePolicy.uiInterval(running||webRunning))
+   }
+  }
+ }
  val profiles=remember(revision){ConnectionProfiles.selected(s)}
- val webRunning=remember(revision){WebBackgroundService.running}
- val webFresh=remember(revision){WebBackgroundService.fresh()}
- val webServiceStatus=remember(revision){if(WebBackgroundService.running)WebBackgroundService.displayStatus() else s.get("web_background_error").ifBlank{WebBackgroundService.displayStatus()}}
  val showWeb=ConnectionProfile.WEB in profiles
  val showBot=ConnectionProfile.BOT in profiles
  val webBookmarks=remember(revision){runCatching{WebBookmarks(s).all()}.getOrDefault(emptyList())}
@@ -844,7 +860,8 @@ class MainActivity:ComponentActivity(){
  PerformanceMode.entries.filter{it!=PerformanceMode.CONTINUOUS||RootRuntime.enabled(s)}.forEach{m->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){RadioButton(profile==m,onClick={profile=m;s.put("performance_mode",m.name);revision++},enabled=!busy);Text(m.label)}}
  val plan=PerformanceSettings.plan(applicationContext,s)
  Tile("Текущая конфигурация","Удержание "+plan.keepSeconds+" сек · GGUF: "+plan.threads+" потока, до "+plan.outputTokens+" токенов")
- Tile("Модель в памяти",if(LocalEngine.isResident())"Загружена" else "Не загружена")
+ Tile("Локальная модель в ОЗУ",if(LocalEngine.isResident())"Загружена" else "Выгружена · онлайн не требует загрузки модели")
+ Tile("Онлайн-режим","В памяти остаются интерфейс, Telegram Web и сетевые данные. Резервная локальная модель освобождается после ответа.")
  Tile("Защита ресурсов","При нехватке памяти, сильном перегреве или уходе приложения в фон без активной службы модель выгружается после завершения текущего вычисления.")
  Action("Освободить ОЗУ",!busy&&!running&&!webRunning){work{LocalEngine.release();"Модель выгружена из памяти"}}
  Text("При энергосбережении или умеренном перегреве применяется экономичный профиль. При сильном перегреве или системном lowMemory генерация блокируется. Число потоков и лимит ответа относятся только к GGUF; MediaPipe управляет вычислениями самостоятельно.")
@@ -1466,7 +1483,7 @@ class MainActivity:ComponentActivity(){
   var reserveOpen by rememberSaveable{mutableStateOf(false)}
   LinkTile("Резервная модель",WebModelChoice.fallback(this@MainActivity,s).ifBlank{"Не настроена"}+" · при исчерпании квоты"){reserveOpen=!reserveOpen}
   if(reserveOpen){
-   Flag("Автоматический резерв","Локальный ИИ без облачных токенов",s,"web_auto_fallback",true,enabled=!webRunning)
+   Flag("Автоматический резерв","Локальный ИИ загружается только при необходимости и выгружается после ответа",s,"web_auto_fallback",true,enabled=!webRunning)
    if(!webRunning)ReplyModelPicker("Локальная модель",s.get("web_local_fallback"),WebModelChoice.fallback(this@MainActivity,s)){s.putDurable("web_local_fallback",it);revision++}
   }
  }
@@ -1739,12 +1756,12 @@ class MainActivity:ComponentActivity(){
  }}
  }
  @Composable private fun ProviderCard(guide:ProviderGuide,configured:Boolean,model:String,onClick:()->Unit){
-  Surface(onClick=onClick,color=AmenPanel,shape=RoundedCornerShape(18.dp),border=BorderStroke(1.dp,if(configured)AmenGreen.copy(alpha=.55f) else AmenBorder),modifier=Modifier.fillMaxWidth()){
-   Row(Modifier.padding(13.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-    Box(Modifier.size(45.dp).background(Brush.linearGradient(listOf(AmenBlue.copy(alpha=.22f),AmenViolet.copy(alpha=.25f))),RoundedCornerShape(14.dp)),contentAlignment=Alignment.Center){Icon(Icons.Outlined.Cloud,null,tint=AmenBlue,modifier=Modifier.size(25.dp))}
+  Surface(onClick=onClick,color=AmenPanel,shape=RoundedCornerShape(14.dp),border=BorderStroke(1.dp,if(configured)AmenGreen.copy(alpha=.55f) else AmenBorder),modifier=Modifier.fillMaxWidth()){
+   Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
+    Box(Modifier.size(40.dp).background(Brush.linearGradient(listOf(AmenBlue.copy(alpha=.22f),AmenViolet.copy(alpha=.25f))),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){Icon(if(guide.name=="Свой сервер")Icons.Outlined.Link else if(guide.freeOption)Icons.Outlined.FlashOn else Icons.Outlined.Cloud,null,tint=if(configured)AmenGreen else AmenBlue,modifier=Modifier.size(23.dp))}
     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
-     Text(guide.name,fontSize=16.sp,fontWeight=FontWeight.Bold)
-     Text(guide.summary,color=AmenMuted,fontSize=12.sp,lineHeight=16.sp)
+     Text(guide.name,fontSize=14.sp,fontWeight=FontWeight.Bold)
+     Text(guide.summary,color=AmenMuted,fontSize=12.sp,lineHeight=16.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
      Text(if(configured)"Настроено · "+model else if(guide.freeOption)"Возможна бесплатная квота · не настроено" else "Дополнительный API · не настроено",color=if(configured)AmenGreen else AmenMuted,fontSize=11.sp,lineHeight=15.sp)
     }
     Icon(Icons.Outlined.ChevronRight,null,tint=AmenBlue)

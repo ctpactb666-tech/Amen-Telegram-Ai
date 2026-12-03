@@ -7,11 +7,15 @@ import org.json.JSONObject
 data class WebBookmark(val target:WebReplyPolicy.Target,val title:String,val model:String="",val enabled:Boolean=true)
 class WebBookmarks(private val s:Store){
  companion object{const val LIMIT=50;private const val KEY="web_saved_bookmarks_v1"}
- fun all():List<WebBookmark>{
+ private var cachedCipher:String?=null
+ private var cachedRows:List<WebBookmark> = emptyList()
+ @Synchronized fun all():List<WebBookmark>{
+  val cipher=s.get("secret_"+KEY)
+  if(cipher==cachedCipher)return cachedRows
   val raw=s.secret(KEY)
-  if(raw.isBlank())return emptyList()
+  if(raw.isBlank()){cachedCipher=cipher;cachedRows=emptyList();return cachedRows}
   val rows=JSONArray(raw)
-  return (0 until minOf(rows.length(),LIMIT)).mapNotNull{i->runCatching{
+  val parsed=(0 until minOf(rows.length(),LIMIT)).mapNotNull{i->runCatching{
    val o=rows.getJSONObject(i)
    val target=WebReplyPolicy.Target(o.getString("peer"),o.getString("topic"),o.getString("route"))
    val title=o.getString("title")
@@ -19,8 +23,10 @@ class WebBookmarks(private val s:Store){
    if(!target.valid()||title.isBlank()||title.length>120||model.isNotBlank()&&!WebModelChoice.valid(model))null
    else WebBookmark(target,title,model,o.optBoolean("enabled",true))
   }.getOrNull()}.distinctBy{it.target}
+  cachedCipher=cipher;cachedRows=parsed
+  return parsed
  }
- fun save(rows:List<WebBookmark>){
+ @Synchronized fun save(rows:List<WebBookmark>){
   require(rows.size<=LIMIT&&rows.all{it.target.valid()&&it.title.isNotBlank()&&it.title.length<=120&&(it.model.isBlank()||WebModelChoice.valid(it.model))})
   val a=JSONArray()
   rows.distinctBy{it.target}.forEach{row->a.put(JSONObject().put("peer",row.target.peer).put("topic",row.target.topic).put("route",row.target.route).put("title",row.title).put("model",row.model).put("enabled",row.enabled))}

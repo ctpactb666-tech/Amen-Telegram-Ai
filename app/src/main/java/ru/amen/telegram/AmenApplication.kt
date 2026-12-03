@@ -19,8 +19,10 @@ class AmenApplication:Application(){
  }
  override fun onTrimMemory(level:Int){
   super.onTrimMemory(level)
+  if(!LocalEngine.isResident())return
   if(level==ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN){
-   if(!AssistantService.running)LocalEngine.requestRelease()
+   if(!AssistantService.running&&!WebBackgroundService.running)LocalEngine.requestRelease()
+   else LocalEngine.requestTrim(this)
   }else if(level>=ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)LocalEngine.requestRelease()
  }
  override fun onLowMemory(){super.onLowMemory();LocalEngine.requestRelease()}
