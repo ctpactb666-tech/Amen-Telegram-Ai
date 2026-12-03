@@ -69,7 +69,10 @@ internal class WebOnlineSession {
   if(!archiveGranted(s,t,sender,model))return emptyList()
   val config=archiveConfig(s,model)
   val members=archiveMembers(t,config).filter{WebModelChoice.online(model)==null||allowed(t,it,config)}.toSet()
-  return runCatching{SharedConversationPolicy.recent(WebConversationArchive(s).all(),SharedConversationPolicy.scope(t),config,members,System.currentTimeMillis())}.getOrDefault(emptyList())
+  return runCatching{
+   val rows=WebConversationArchive(s).all();val scope=SharedConversationPolicy.scope(t);val now=System.currentTimeMillis()
+   if(WebModelChoice.online(model)==null)SharedConversationPolicy.localRecent(rows,scope,config,members,now) else SharedConversationPolicy.recent(rows,scope,config,members,now)
+  }.getOrDefault(emptyList())
  }
  fun clear(){grants.clear();notices.clear();turns.clear();games.clear();contextGrants.clear();archiveGrants.clear()}
  fun clearContext(){turns.clear();games.clear()}

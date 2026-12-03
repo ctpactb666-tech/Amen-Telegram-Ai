@@ -525,3 +525,26 @@ internal data class AmenShortcut(val title:String,val detail:String,val target:S
   }
  }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable internal fun AmenMemoryOverview(summary:MemoryArchiveSummary,lastExport:String,lastImport:String){
+ Surface(color=AmenPanel,shape=RoundedCornerShape(18.dp),border=BorderStroke(1.dp,AmenBorder),modifier=Modifier.fillMaxWidth()){
+  Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+   Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+    Icon(Icons.Outlined.Lock,contentDescription=null,tint=AmenBlue,modifier=Modifier.size(24.dp))
+    Column(Modifier.weight(1f)){Text("Память AI",fontWeight=FontWeight.Bold,color=AmenWhite);Text("Переносимый архив · AES-256",color=AmenMuted,fontSize=11.sp)}
+   }
+   FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+    listOf("Профили" to summary.contacts,"Прозвища" to summary.aliases,"Личные ответы" to summary.personalReplies,"Примеры" to summary.examples,"Методички" to summary.manuals,"Знания" to summary.knowledge,"Реплики" to summary.conversations,"Боты" to summary.bots).forEach{(label,count)->
+     Surface(color=AmenBackground,shape=RoundedCornerShape(10.dp),modifier=Modifier.widthIn(min=82.dp)){
+      Column(Modifier.padding(horizontal=10.dp,vertical=7.dp)){Text(count.toString(),color=AmenBlue,fontWeight=FontWeight.Bold,fontSize=18.sp);Text(label,color=AmenMuted,fontSize=11.sp)}
+     }
+    }
+   }
+   Text("Знания и профили сохраняются до удаления. Реплики — до 7 дней с первоначальной даты.",color=AmenMuted,fontSize=12.sp)
+   HorizontalDivider(color=AmenBorder)
+   Text("Последняя копия: "+lastExport,color=AmenWhite,fontSize=12.sp)
+   Text("Последнее восстановление: "+lastImport,color=AmenMuted,fontSize=12.sp)
+  }
+ }
+}

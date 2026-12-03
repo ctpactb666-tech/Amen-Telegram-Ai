@@ -126,13 +126,13 @@ class MainActivity:ComponentActivity(){
  val exportArchive=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
   val pass=archivePassword.toCharArray();archivePassword="";archivePending=false
   if(uri==null)pass.fill(' ') else work{
-   try{check(!AssistantService.running&&!WebBackgroundService.running){"Останови AI перед экспортом"};val data=MemoryArchive.export(s,pass);contentResolver.openOutputStream(uri,"wt")?.use{it.write(data)}?:error("Файл недоступен");"Зашифрованный архив памяти сохранён"}finally{pass.fill(' ')}
+   try{check(!AssistantService.running&&!WebBackgroundService.running){"Останови AI перед экспортом"};val data=MemoryArchive.export(s,pass);contentResolver.openOutputStream(uri,"wt")?.use{it.write(data)}?:error("Файл недоступен");s.putDurable("memory_archive_last_export",System.currentTimeMillis().toString());"Зашифрованный архив памяти сохранён"}finally{pass.fill(' ')}
   }
  }
  val importArchive=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
   val pass=archivePassword.toCharArray();archivePassword="";archivePending=false
   if(uri==null)pass.fill(' ') else work{
-   try{check(!AssistantService.running&&!WebBackgroundService.running){"Останови AI перед импортом"};val data=contentResolver.openInputStream(uri)?.use{MemoryArchiveCrypto.read(it)}?:error("Файл недоступен");MemoryArchive.restore(s,data,pass);"Память восстановлена; подключения и токены не изменены"}finally{pass.fill(' ')}
+   try{check(!AssistantService.running&&!WebBackgroundService.running){"Останови AI перед импортом"};val data=contentResolver.openInputStream(uri)?.use{MemoryArchiveCrypto.read(it)}?:error("Файл недоступен");MemoryArchive.restore(s,data,pass);s.putDurable("memory_archive_last_import",System.currentTimeMillis().toString());"Память восстановлена; подключения и токены не изменены"}finally{pass.fill(' ')}
   }
  }
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
@@ -1142,10 +1142,11 @@ class MainActivity:ComponentActivity(){
  Flag("Память собеседников","Добровольные прозвища · локально до удаления",s,"participant_memory",true)
  AmenSection("Архив памяти","Перенос знаний и обучения при переустановке")
  Tile("Защищённая копия","Знания, методички, примеры, стиль, профили, шутки, исключения ботов и разрешённые для переноса реплики за последние 7 дней. Без токенов и сессий Telegram.")
- val portableCount=remember(revision){runCatching{WebConversationArchive(s).portableRows().size}.getOrDefault(0)}
- Tile("История в архиве",portableCount.toString()+" разрешённых пар реплик · исходный срок хранения не продлевается")
- Action("Сохранить архив памяти",!busy&&!running&&!webRunning&&!archivePending){archivePassword="";archiveAction="export"}
- Action("Восстановить архив памяти",!busy&&!running&&!webRunning&&!archivePending){archivePassword="";archiveAction="import"}
+ val archiveSummary=remember(revision){runCatching{MemoryArchive.summary(s)}}
+ archiveSummary.getOrNull()?.let{summary->AmenMemoryOverview(summary,MemoryArchive.operationLabel(s,"memory_archive_last_export"),MemoryArchive.operationLabel(s,"memory_archive_last_import"))}
+ if(archiveSummary.isFailure)Tile("Ошибка чтения памяти","Проверь данные до экспорта. Не удаляй приложение без резервной копии.")
+ AmenGradientButton("Сохранить архив памяти",!busy&&!running&&!webRunning&&!archivePending){archivePassword="";archiveAction="export"}
+ OutlinedButton(onClick={archivePassword="";archiveAction="import"},enabled=!busy&&!running&&!webRunning&&!archivePending,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp)){Icon(Icons.Outlined.FileOpen,contentDescription=null);Spacer(Modifier.width(8.dp));Text("Восстановить архив памяти")}
  if(running||webRunning)Text("Останови AI перед переносом памяти.",color=AmenMuted,fontSize=12.sp)
  if(archiveAction.isNotBlank())AlertDialog(onDismissRequest={archiveAction="";archivePassword=""},title={Text(if(archiveAction=="export")"Пароль архива" else "Восстановить память?")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
  Text(if(archiveAction=="export")"Сохрани файл вне приложения. Без пароля его восстановить невозможно." else "Текущая память будет заменена. Импортируй только собственную копию, не возвращай записи участников, отозвавших согласие. После переноса потребуется новое согласие на обработку сообщений.")

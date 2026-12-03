@@ -4,7 +4,6 @@ import org.json.JSONObject
 import org.json.JSONArray
 import java.io.InputStream
 import java.io.ByteArrayOutputStream
-import java.nio.ByteBuffer
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
@@ -38,7 +37,24 @@ internal object MemoryArchiveCrypto {
   return out.toByteArray()
  }
 }
+internal data class MemoryArchiveSummary(val contacts:Int,val aliases:Int,val personalReplies:Int,val examples:Int,val manuals:Int,val knowledge:Int,val conversations:Int,val bots:Int){
+ val permanent:Int get()=contacts+aliases+personalReplies+examples+manuals+knowledge+bots
+}
 internal object MemoryArchive {
+ fun summary(s:Store)=MemoryArchiveSummary(
+  OwnerContactPolicy.parse(OwnerContacts(s).text()).size,
+  ParticipantMemory(s).all().size,
+  PrivateMemoryRules.parse(s.secret(PrivateMemoryRules.KEY)).size,
+  LearningStore(s).examples().size,
+  LearnedManuals(s).all().sumOf{it.rules.size},
+  KnowledgeFolders.count(s),
+  WebConversationArchive(s).portableRows().size,
+  IgnoredBotPolicy.ids(s).size
+ )
+ fun operationLabel(s:Store,key:String):String{
+  val stamp=s.get(key).toLongOrNull()?:return "Ещё не выполнено"
+  return java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(java.util.Date(stamp))
+ }
  val plainKeys=KnowledgeFolder.entries.map{it.key}+listOf("style","public_facts","reply_tone","ignored_bot_ids","observed_bot_ids")
  val secretKeys=listOf("learning_examples","learned_manuals_v1","shared_learning_guidance_v1","participant_aliases_v1",OwnerContactPolicy.KEY,PrivateMemoryRules.KEY,WebConversationArchive.KEY)
  val flagKeys=listOf("participant_memory","owner_style_enabled","learning","learn_examples","public_examples","web_learning_cloud","reply_social_emoji","creator_manual_seed_v1","amen_product_manual_seed_v1","scm_customer_role_v1","scm_roles_corrected_v2","scm_roles_corrected_v3")
@@ -50,7 +66,8 @@ internal object MemoryArchive {
   secret.put(WebConversationArchive.KEY,conversations.toString())
   val flags=JSONObject();flagKeys.forEach{flags.put(it,s.flag(it,it in listOf("participant_memory","learning","learn_examples","reply_social_emoji")))}
   val payload=JSONObject().put("version",2).put("plain",plain).put("secret",secret).put("flags",flags)
-  return MemoryArchiveCrypto.seal(payload.toString().toByteArray(Charsets.UTF_8),password)
+  val data=payload.toString().toByteArray(Charsets.UTF_8)
+  return try{MemoryArchiveCrypto.seal(data,password)}finally{data.fill(0)}
  }
  internal fun validatedConversations(raw:String,now:Long):String{
   val rows=JSONArray(raw.ifBlank{"[]"});require(rows.length()<=100)

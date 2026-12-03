@@ -18,7 +18,7 @@ require(manualSales != "true" || stableSigning) { "Paid builds must use persiste
 android {
  namespace = "ru.amen.telegram"
  compileSdk = 35
- defaultConfig { applicationId = "ru.amen.telegram"; minSdk = 28; targetSdk = 35; versionCode = 122; versionName = "0.35.69"; buildConfigField("boolean", "ROOT_MANUAL_SALES", manualSales); buildConfigField("String", "ROOT_LICENSE_URL", "\""+licenseUrl+"\""); buildConfigField("String", "ROOT_LICENSE_PUBLIC_KEY", "\""+licenseKey+"\""); ndk { abiFilters += "arm64-v8a" } }
+ defaultConfig { applicationId = "ru.amen.telegram"; minSdk = 28; targetSdk = 35; versionCode = 123; versionName = "0.35.70"; buildConfigField("boolean", "ROOT_MANUAL_SALES", manualSales); buildConfigField("String", "ROOT_LICENSE_URL", "\""+licenseUrl+"\""); buildConfigField("String", "ROOT_LICENSE_PUBLIC_KEY", "\""+licenseKey+"\""); ndk { abiFilters += "arm64-v8a" } }
  val tdEnabled = false
  packaging { jniLibs { excludes += setOf("**/libtdjson.so", "**/libamen_td.so") } }
  val ggufEnabled = providers.gradleProperty("amenGguf").orNull == "true"
@@ -54,4 +54,5 @@ dependencies {
  implementation("com.google.zxing:core:3.5.3")
  implementation("com.google.mediapipe:tasks-genai:0.10.27")
  testImplementation("junit:junit:4.13.2")
+ testImplementation("org.json:json:20240303")
 }
