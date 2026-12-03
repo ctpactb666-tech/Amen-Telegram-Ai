@@ -52,8 +52,8 @@ class WebBackgroundService:Service(){
   alert("Ошибка отправки",reason)
  }
  private var wake:PowerManager.WakeLock?=null
- private data class Snap(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String,val cloudNotice:String="",val noticeRef:String="",val noticeStamp:Long=0L,val noticeSince:Long=0L,val pending:Boolean=false,val senderName:String="",val quoted:String="",val archiveConsent:Boolean=false,val observedBotId:String=""){
-  fun expected()=JSONObject().put("peer",target.peer).put("topic",target.topic).put("route",target.route).put("title",title).put("mid",mid.toString()).put("command",command).put("cloudNotice",cloudNotice).put("noticeRef",noticeRef).put("noticeStamp",noticeStamp).put("noticeSince",noticeSince)
+ private data class Snap(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String,val cloudNotice:String="",val noticeRef:String="",val noticeStamp:Long=0L,val noticeSince:Long=0L,val pending:Boolean=false,val senderName:String="",val quoted:String="",val archiveConsent:Boolean=false,val observedBotId:String="",val replyRequired:Boolean=false){
+  fun expected()=JSONObject().put("peer",target.peer).put("topic",target.topic).put("route",target.route).put("title",title).put("mid",mid.toString()).put("command",command).put("cloudNotice",cloudNotice).put("noticeRef",noticeRef).put("noticeStamp",noticeStamp).put("noticeSince",noticeSince).put("replyRequired",replyRequired)
  }
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onCreate(){super.onCreate();s=Store(this);bookmarks=WebBookmarks(s);getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("amen_web_service","Amen · фоновый Web",NotificationManager.IMPORTANCE_LOW));getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("amen_web_failure","Amen · ошибки Web",NotificationManager.IMPORTANCE_DEFAULT))}
@@ -265,7 +265,7 @@ class WebBackgroundService:Service(){
       if(LearnedManuals(s).revision()!=session.manualVersion)continue
       if(cmd.startsWith("@manual:")&&groupDialogue.manualAnswer(row.target,cmd)!=answer)continue
       if(cmd.startsWith("@scm:")&&groupDialogue.scmAnswer(row.target,cmd)!=answer)continue
-      val result=send(next,if(cmd=="@private-invite")answer else LocalReplyProtocol.webDisclose(GroupReplyAddress.format(cmd,next.senderName,answer)),row)
+      val result=send(next,if(cmd=="@private-invite")answer else LocalReplyProtocol.webDisclose(answer),row)
       if(!WebReplyPolicy.canContinueAfterSend(result)){sendIssue(result,row.title);if(failed||gone)connectionFailure(lastLoadError);lastSend=System.currentTimeMillis();continue}
        if(result=="submitted"){s.put("web_background_last_send_issue","");recovered()}
        lastSend=System.currentTimeMillis()
@@ -339,7 +339,7 @@ class WebBackgroundService:Service(){
    val o=JSONObject(JSONTokener(raw).nextValue() as String);val t=o.getJSONObject("target")
    val target=WebReplyPolicy.Target(t.getString("peer"),t.getString("topic"),t.getString("route"))
    if(!target.valid())return null
-   Snap(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"),o.optString("cloudNotice"),o.optString("noticeRef"),o.optLong("noticeStamp"),o.optLong("noticeSince"),o.optBoolean("pending"),o.optString("senderName").take(64),o.optString("quoted").take(500),o.optBoolean("archiveConsent"),o.optString("observedBotId"))
+   Snap(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"),o.optString("cloudNotice"),o.optString("noticeRef"),o.optLong("noticeStamp"),o.optLong("noticeSince"),o.optBoolean("pending"),o.optString("senderName").take(64),o.optString("quoted").take(500),o.optBoolean("archiveConsent"),o.optString("observedBotId"),o.optBoolean("replyRequired"))
   }.getOrNull()
  }
  private fun closeClient(){
@@ -414,6 +414,22 @@ class WebBackgroundService:Service(){
  private suspend fun sendChecked(next:Snap,text:String,row:WebBookmark,notice:Boolean):String?{
   val expected=next.expected().toString()
   val args=if(notice)expected+","+JSONObject.quote(text) else expected+","+JSONObject.quote(text)+",false"
+  if(!notice&&next.replyRequired){
+   val opened=call("openReply",expected)
+   if(opened !in listOf("reply-pending","reply-ready"))return opened
+   var ready=opened=="reply-ready"
+   for(i in 0 until 16){
+    if(ready)break
+    delay(250);currentCoroutineContext().ensureActive()
+    if(!allowed(row)||!ActivityGate.allowed(s))return "reply-unavailable"
+    when(call("replyState",expected)){
+     "reply-ready"->ready=true
+     "reply-pending"->Unit
+     else->return "reply-unavailable"
+    }
+   }
+   if(!ready)return "reply-unavailable"
+  }
   val prepared=call(if(notice)"prepareNotice" else "prepare",args)
   if(prepared!="prepared")return prepared
   repeat(24){

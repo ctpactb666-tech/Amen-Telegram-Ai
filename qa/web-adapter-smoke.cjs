@@ -79,6 +79,9 @@ function smoke(source, log) {
  gr.state.message="Спокойной ночи!";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="@group:777:Спокойной ночи!","night greeting");
  gr.state.message="Спасибо!";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="@group:777:Спасибо!","thanks");
  gr.state.message="Как перезагрузить телефон?";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command.startsWith("@group:777:"),"group question");
+ assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).replyRequired===true,"individual group message requires native reply");
+ const direct=gr.api.snapshot(gd,"11",armedAt,true,false,false,rules);assert(gr.api.prepare({...gd,...direct},"AI: Ответ")==="reply-mismatch","no plain send without verified quote");
+ gr.state.message="Всем привет";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).replyRequired===false,"general greeting stays general");
  gr.state.message="Друзья, я приехал с отдыха";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,{...rules,conversation:true}).command.startsWith("@group:777:"),"consented conversation without question mark");
  gr.state.message="Как перезагрузить телефон";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command.startsWith("@group:777:"),"Cyrillic question without punctuation");
  gr.state.groupName=false;assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="","unknown sender blocked");

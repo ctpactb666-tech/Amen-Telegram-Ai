@@ -71,8 +71,8 @@ class TelegramWebActivity:Activity(){
  private var job:Job?=null
  private var active=false
  private var generation=0L
- private data class Snapshot(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String,val cloudNotice:String="",val noticeRef:String="",val noticeStamp:Long=0L,val noticeSince:Long=0L,val pending:Boolean=false,val senderName:String="",val quoted:String="",val archiveConsent:Boolean=false,val observedBotId:String=""){
-  fun expected()=JSONObject().put("peer",target.peer).put("topic",target.topic).put("route",target.route).put("title",title).put("mid",mid.toString()).put("command",command).put("cloudNotice",cloudNotice).put("noticeRef",noticeRef).put("noticeStamp",noticeStamp).put("noticeSince",noticeSince)
+ private data class Snapshot(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String,val cloudNotice:String="",val noticeRef:String="",val noticeStamp:Long=0L,val noticeSince:Long=0L,val pending:Boolean=false,val senderName:String="",val quoted:String="",val archiveConsent:Boolean=false,val observedBotId:String="",val replyRequired:Boolean=false){
+  fun expected()=JSONObject().put("peer",target.peer).put("topic",target.topic).put("route",target.route).put("title",title).put("mid",mid.toString()).put("command",command).put("cloudNotice",cloudNotice).put("noticeRef",noticeRef).put("noticeStamp",noticeStamp).put("noticeSince",noticeSince).put("replyRequired",replyRequired)
  }
  @SuppressLint("SetJavaScriptEnabled")
  override fun onCreate(savedInstanceState:Bundle?){
@@ -436,10 +436,29 @@ class TelegramWebActivity:Activity(){
  }
  private suspend fun submit(expected:JSONObject,answer:String,test:Boolean,notice:Boolean=false):String?{
   suspend fun call(method:String,args:String):String?{
-   val raw=withTimeoutOrNull(4000){eval("("+adapter+")."+method+"("+args+")")}.orEmpty()
+   val raw=withTimeoutOrNull(4000){
+    val first=eval(WebAdapterCall.expression(method,args,false))
+    if(WebAdapterCall.missing(first))eval(WebAdapterCall.expression(method,args,false,adapter)) else first
+   }.orEmpty()
    return runCatching{JSONTokener(raw).nextValue() as? String}.getOrNull()
   }
   val args=if(notice)expected.toString()+","+JSONObject.quote(answer) else expected.toString()+","+JSONObject.quote(answer)+","+test
+  if(!test&&!notice&&expected.optBoolean("replyRequired")){
+   val opened=call("openReply",expected.toString())
+   if(opened !in listOf("reply-pending","reply-ready"))return opened
+   var ready=opened=="reply-ready"
+   for(i in 0 until 16){
+    if(ready)break
+    delay(250);currentCoroutineContext().ensureActive()
+    if(!active||rendererGone||pageLoading||pageFailed||!ActivityGate.allowed(s)||job?.isActive!=true)return "reply-unavailable"
+    when(call("replyState",expected.toString())){
+     "reply-ready"->ready=true
+     "reply-pending"->Unit
+     else->return "reply-unavailable"
+    }
+   }
+   if(!ready)return "reply-unavailable"
+  }
   val prepared=call(if(notice)"prepareNotice" else "prepare",args)
   if(prepared!="prepared")return prepared
   repeat(24){
@@ -495,7 +514,7 @@ class TelegramWebActivity:Activity(){
    val o=JSONObject(value);val t=o.getJSONObject("target")
    val target=WebReplyPolicy.Target(t.getString("peer"),t.getString("topic"),t.getString("route"))
    if(!target.valid())return null
-   Snapshot(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"),o.optString("cloudNotice"),o.optString("noticeRef"),o.optLong("noticeStamp"),o.optLong("noticeSince"),o.optBoolean("pending"),o.optString("senderName").take(64),o.optString("quoted").take(500),o.optBoolean("archiveConsent"),o.optString("observedBotId"))
+   Snapshot(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"),o.optString("cloudNotice"),o.optString("noticeRef"),o.optLong("noticeStamp"),o.optLong("noticeSince"),o.optBoolean("pending"),o.optString("senderName").take(64),o.optString("quoted").take(500),o.optBoolean("archiveConsent"),o.optString("observedBotId"),o.optBoolean("replyRequired"))
   }.getOrNull()
  }
  private suspend fun transcribeVoice(next:Snapshot):String?{
@@ -678,7 +697,7 @@ class TelegramWebActivity:Activity(){
      if(next.command!=LocalReplyProtocol.HELP&&(!useAi||!localReady(first.target)||modelFor(first.target)!=replyModel))continue
      if(next.command.startsWith("@group:")&&groupDialogue.query(first.target,next.command)==null)continue
      if(next.command=="@private-invite"){if(!groupDialogue.invitePending(first.target,modelFor(first.target)))continue;groupDialogue.markAttempt(first.target,modelFor(first.target))}
-     val out=if(next.command=="@private-invite")answer else LocalReplyProtocol.webDisclose(GroupReplyAddress.format(next.command,next.senderName,answer))
+     val out=if(next.command=="@private-invite")answer else LocalReplyProtocol.webDisclose(answer)
      if(LearnedManuals(s).revision()!=manualVersion)continue
      if(next.command.startsWith("@manual:")&&groupDialogue.manualAnswer(first.target,next.command)!=answer)continue
      if(next.command.startsWith("@scm:")&&groupDialogue.scmAnswer(first.target,next.command)!=answer)continue
