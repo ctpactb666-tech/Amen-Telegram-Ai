@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 180
     env:
       ORG_GRADLE_PROJECT_amenLicensePublicKey: ${{ vars.AMEN_LICENSE_PUBLIC_KEY }}
-      AMEN_TEST_SIGNING: ${{ github.event_name == 'workflow_dispatch' && inputs.signing_mode == 'test' }}
+      AMEN_TEST_SIGNING: ${{ github.event_name != 'workflow_dispatch' || inputs.signing_mode == 'test' }}
       ORG_GRADLE_PROJECT_amenRootSales: 'false'
       LLAMA_COMMIT: 115deee8ecfbbacb1ab8a6137b62aac1f2f0724d
       CMAKE_BUILD_PARALLEL_LEVEL: '2'

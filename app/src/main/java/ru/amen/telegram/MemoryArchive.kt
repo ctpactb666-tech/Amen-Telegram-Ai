@@ -1,0 +1,74 @@
+package ru.amen.telegram
+
+import org.json.JSONObject
+import org.json.JSONArray
+import java.io.InputStream
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+
+internal object MemoryArchiveCrypto {
+ const val MAX=16*1024*1024
+ private val magic="AMENMEM1".toByteArray(Charsets.US_ASCII)
+ private const val rounds=310000
+ private fun cipher(mode:Int,password:CharArray,salt:ByteArray,iv:ByteArray):Cipher{
+  require(password.size in 8..128){"Пароль: от 8 до 128 символов"}
+  val spec=PBEKeySpec(password,salt,rounds,256)
+  val key=try{SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded}finally{spec.clearPassword()}
+  return try{Cipher.getInstance("AES/GCM/NoPadding").apply{init(mode,SecretKeySpec(key,"AES"),GCMParameterSpec(128,iv));updateAAD(magic)}}finally{key.fill(0)}
+ }
+ fun seal(data:ByteArray,password:CharArray):ByteArray{
+  require(data.size<=MAX-64){"Архив слишком большой"}
+  val random=SecureRandom();val salt=ByteArray(16).also{random.nextBytes(it)};val iv=ByteArray(12).also{random.nextBytes(it)}
+  return magic+salt+iv+cipher(Cipher.ENCRYPT_MODE,password,salt,iv).doFinal(data)
+ }
+ fun open(data:ByteArray,password:CharArray):ByteArray{
+  require(data.size in 52..MAX&&data.copyOfRange(0,8).contentEquals(magic)){"Неизвестный формат архива"}
+  return try{cipher(Cipher.DECRYPT_MODE,password,data.copyOfRange(8,24),data.copyOfRange(24,36)).doFinal(data.copyOfRange(36,data.size))}
+  catch(e:javax.crypto.AEADBadTagException){throw IllegalArgumentException("Неверный пароль или архив повреждён")}
+ }
+ fun read(input:InputStream):ByteArray{
+  val out=ByteArrayOutputStream();val buffer=ByteArray(8192)
+  while(true){val n=input.read(buffer);if(n<0)break;require(out.size()+n<=MAX){"Архив больше 16 МБ"};out.write(buffer,0,n)}
+  return out.toByteArray()
+ }
+}
+internal object MemoryArchive {
+ val plainKeys=KnowledgeFolder.entries.map{it.key}+listOf("style","public_facts","reply_tone")
+ val secretKeys=listOf("learning_examples","learned_manuals_v1","shared_learning_guidance_v1","participant_aliases_v1")
+ val flagKeys=listOf("participant_memory","owner_style_enabled","learning","learn_examples","public_examples","web_learning_cloud","reply_social_emoji","creator_manual_seed_v1","amen_product_manual_seed_v1","scm_customer_role_v1")
+ fun export(s:Store,password:CharArray):ByteArray{
+  LearnedManuals(s).all()
+  val plain=JSONObject();plainKeys.forEach{plain.put(it,s.get(it))}
+  val secret=JSONObject();secretKeys.forEach{secret.put(it,s.secret(it))}
+  val flags=JSONObject();flagKeys.forEach{flags.put(it,s.flag(it,it in listOf("participant_memory","learning","learn_examples","reply_social_emoji")))}
+  val payload=JSONObject().put("version",1).put("plain",plain).put("secret",secret).put("flags",flags)
+  return MemoryArchiveCrypto.seal(payload.toString().toByteArray(Charsets.UTF_8),password)
+ }
+ fun restore(s:Store,bytes:ByteArray,password:CharArray){
+  val decoded=MemoryArchiveCrypto.open(bytes,password)
+  val payload=try{JSONObject(String(decoded,Charsets.UTF_8))}finally{decoded.fill(0)}
+  require(payload.getInt("version")==1){"Неподдерживаемая версия архива"}
+  val p=payload.getJSONObject("plain");val e=payload.getJSONObject("secret");val f=payload.getJSONObject("flags")
+  val plain=plainKeys.associateWith{p.getString(it).also{v->require(v.length<=100000)}}
+  val secret=secretKeys.associateWith{e.getString(it)}
+  fun rows(key:String)=JSONArray(secret.getValue(key).ifBlank{"[]"})
+  val aliases=rows("participant_aliases_v1");require(aliases.length()<=1000)
+  val seen=mutableSetOf<String>()
+  for(i in 0 until aliases.length()){
+   val o=aliases.getJSONObject(i);val scope=o.getString("scope");val id=o.getString("participant")
+   require(scope.matches(Regex("""-?[1-9][0-9]{0,18}\|(?:[1-9][0-9]{0,18})?"""))&&id.matches(Regex("[1-9][0-9]{0,18}"))&&ParticipantMemoryPolicy.validAlias(o.getString("alias"))&&o.getLong("updatedAt")>0&&seen.add(scope+"|"+id))
+  }
+  val examples=rows("learning_examples")
+  for(i in 0 until examples.length()){val o=examples.getJSONObject(i);require(o.getString("id").isNotBlank()&&o.getString("prompt").length in 1..2000&&o.getString("answer").length in 1..4000)}
+  val manuals=rows("learned_manuals_v1");require(manuals.length()<=40)
+  for(i in 0 until manuals.length()){val o=manuals.getJSONObject(i);require(o.getString("id").isNotBlank()&&o.getString("title").isNotBlank());val rules=o.getJSONArray("rules");for(j in 0 until rules.length()){val r=rules.getJSONObject(j);require(r.getString("id").isNotBlank()&&r.getString("answer").isNotBlank());val q=r.getJSONArray("questions");for(k in 0 until q.length())q.getString(k)}}
+  val flags=flagKeys.associateWith{f.getBoolean(it)}
+  s.restoreMemoryArchive(plain,secret,flags)
+ }
+}

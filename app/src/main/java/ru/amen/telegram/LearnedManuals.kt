@@ -74,8 +74,19 @@ internal class LearnedManuals(private val s:Store){
    val updated=if(rows.any{it.id=="creator"})rows else rows+creator()
    write(updated)
    s.setFlag("creator_manual_seed_v1",true)
-   updated
-  }else rows
+   rows=updated
+  }
+  if(!s.flag("scm_customer_role_v1")){
+   rows=read().map{m->
+    if(m.id=="creator")m.copy(title="Иван Амен — заказчик SCM Bot",rules=m.rules.map{r->when(r.id){
+     "bio"->r.copy(answer="Иван Амен — заказчик SCM Bot. Он определяет требования к проекту. Имя разработчика SCM Bot не подтверждено.")
+     "work"->r.copy(answer="Иван Амен — заказчик SCM Bot. Другие сведения о его работе не подтверждены.")
+     else->r
+    }}) else if(m.id=="amen_product")m.copy(rules=m.rules.map{r->r.copy(answer=r.answer.replace("разработчиком SCM Bot, Android-приложений, Telegram-ботов и сайтов","заказчиком SCM Bot"))}) else m
+   }
+   write(rows);s.setFlag("scm_customer_role_v1",true)
+  }
+  rows
  }
  fun active()=if(s.flag("learning",true))all().filter{it.enabled} else emptyList()
  fun remove(ids:Set<String>)=synchronized(lock){write(read().filterNot{it.id in ids})}

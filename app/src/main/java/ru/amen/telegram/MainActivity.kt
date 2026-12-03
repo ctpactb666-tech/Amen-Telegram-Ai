@@ -120,6 +120,21 @@ class MainActivity:ComponentActivity(){
  catch(e:Exception){status="Ошибка: "+(if(e is IllegalStateException||e is IllegalArgumentException)e.message else Api.errorMessage(e))}
  finally{workBusy=false}
  }}
+ var archivePassword by remember{mutableStateOf("")}
+ var archiveAction by remember{mutableStateOf("")}
+ var archivePending by remember{mutableStateOf(false)}
+ val exportArchive=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
+  val pass=archivePassword.toCharArray();archivePassword="";archivePending=false
+  if(uri==null)pass.fill(' ') else work{
+   try{check(!AssistantService.running&&!WebBackgroundService.running){"Останови AI перед экспортом"};val data=MemoryArchive.export(s,pass);contentResolver.openOutputStream(uri,"wt")?.use{it.write(data)}?:error("Файл недоступен");"Зашифрованный архив памяти сохранён"}finally{pass.fill(' ')}
+  }
+ }
+ val importArchive=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+  val pass=archivePassword.toCharArray();archivePassword="";archivePending=false
+  if(uri==null)pass.fill(' ') else work{
+   try{check(!AssistantService.running&&!WebBackgroundService.running){"Останови AI перед импортом"};val data=contentResolver.openInputStream(uri)?.use{MemoryArchiveCrypto.read(it)}?:error("Файл недоступен");MemoryArchive.restore(s,data,pass);"Память восстановлена; подключения и токены не изменены"}finally{pass.fill(' ')}
+  }
+ }
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
  if(uri!=null)work{
  val name=contentResolver.query(uri,null,null,null,null)?.use{if(it.moveToFirst())it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))else null}?: "model.task"
@@ -1007,6 +1022,10 @@ class MainActivity:ComponentActivity(){
  if(clear)AlertDialog(onDismissRequest={clear=false},title={Text("Удалить историю нагрузки?")},confirmButton={TextButton(onClick={clear=false;scope.launch{withContext(Dispatchers.IO){MetricsDb.get(applicationContext).clearResources()};refresh++}}){Text("Удалить")}},dismissButton={TextButton(onClick={clear=false}){Text("Отмена")}})
  }
  "Манера общения"->ScreenContent {
+ AmenSection("Персональный стиль","Живое общение от имени помощника")
+ Flag("Стиль Ивана","Неформальные ответы, короткие фразы и дружеский юмор; ответы обозначены AI",s,"owner_style_enabled",false)
+ Tile("Роль в SCM","Иван Амен — заказчик SCM Bot. Не называй его разработчиком или создателем этого бота.")
+ LinkTile("Примеры моего общения","Добавляй и утверждай образцы своих ответов"){nav("Примеры ответов")}
  var tone by remember{mutableStateOf(TonePolicy.selected(s))}
  Text("Основной стиль",fontWeight=FontWeight.Bold)
  ReplyTone.entries.forEach{item->
@@ -1119,6 +1138,15 @@ class MainActivity:ComponentActivity(){
  if(!botHub)AmenAiTabs("База знаний",tabNav)
  LinkTile("Контекстная память","Отдельные временные сеансы и их очистка"){nav("Контекстная память")}
  Flag("Память собеседников","Добровольные прозвища · локально до удаления",s,"participant_memory",true)
+ AmenSection("Архив памяти","Перенос знаний и обучения при переустановке")
+ Tile("Защищённая копия","Папки знаний, методички, примеры, стиль и прозвища. Без токенов, сессий Telegram и архива переписки. Пароль нужен для восстановления.")
+ Action("Сохранить архив памяти",!busy&&!running&&!webRunning&&!archivePending){archivePassword="";archiveAction="export"}
+ Action("Восстановить архив памяти",!busy&&!running&&!webRunning&&!archivePending){archivePassword="";archiveAction="import"}
+ if(running||webRunning)Text("Останови AI перед переносом памяти.",color=AmenMuted,fontSize=12.sp)
+ if(archiveAction.isNotBlank())AlertDialog(onDismissRequest={archiveAction="";archivePassword=""},title={Text(if(archiveAction=="export")"Пароль архива" else "Восстановить память?")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+ Text(if(archiveAction=="export")"Сохрани файл вне приложения. Без пароля его восстановить невозможно." else "Текущие знания, примеры и прозвища будут заменены. Импортируй только собственную копию; удалённые ранее записи могут вернуться.")
+ OutlinedTextField(archivePassword,{archivePassword=it.take(128)},label={Text("Пароль (от 8 символов)")},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth())
+ }},confirmButton={TextButton(enabled=archivePassword.length>=8,onClick={val export=archiveAction=="export";archiveAction="";archivePending=true;if(export)exportArchive.launch("amen-memory-"+java.time.LocalDate.now()+".amenmem") else importArchive.launch(arrayOf("application/octet-stream","*/*"))}){Text("Продолжить")}},dismissButton={TextButton(onClick={archiveAction="";archivePassword=""}){Text("Отмена")}})
  var showAliases by rememberSaveable{mutableStateOf(false)}
  LinkTile("Пользователи","Просмотр и удаление сохранённых прозвищ"){showAliases=!showAliases}
  if(showAliases){

@@ -42,6 +42,20 @@ class Store(context: Context) {
  val encrypted=Base64.encodeToString(c.iv,Base64.NO_WRAP)+":"+Base64.encodeToString(c.doFinal(v.toByteArray()),Base64.NO_WRAP)
  if(durable)putDurable("secret_"+k,encrypted) else put("secret_"+k,encrypted)
  }
+ internal fun restoreMemoryArchive(plain:Map<String,String>,secret:Map<String,String>,flags:Map<String,Boolean>)=synchronized(lock){
+  require(plain.keys==MemoryArchive.plainKeys.toSet()&&secret.keys==MemoryArchive.secretKeys.toSet()&&flags.keys==MemoryArchive.flagKeys.toSet())
+  val edit=prefs.edit()
+  plain.forEach{(k,v)->edit.putString(k,v)}
+  secret.forEach{(k,v)->
+   if(v.isBlank())edit.remove("secret_"+k) else{
+    val c=Cipher.getInstance("AES/GCM/NoPadding").apply{init(Cipher.ENCRYPT_MODE,key());updateAAD(k.toByteArray())}
+    val encrypted=Base64.encodeToString(c.iv,Base64.NO_WRAP)+":"+Base64.encodeToString(c.doFinal(v.toByteArray()),Base64.NO_WRAP)
+    edit.putString("secret_"+k,encrypted)
+   }
+  }
+  flags.forEach{(k,v)->edit.putBoolean(k,v)}
+  check(edit.commit()){"Не удалось восстановить память"}
+ }
  fun repliesToday():Long=synchronized(lock){val day=java.time.LocalDate.now().toString();if(get("reply_day")==day)get("reply_count").toLongOrNull()?:0L else 0L}
  fun log(v:String)=synchronized(lock){
  if(HistoryCategory.confirmed(v)){val day=java.time.LocalDate.now().toString();val count=if(get("reply_day")==day)get("reply_count").toLongOrNull()?:0L else 0L;prefs.edit().putString("reply_day",day).putString("reply_count",(count+1).toString()).apply()}
