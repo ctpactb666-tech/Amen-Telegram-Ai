@@ -1,0 +1,41 @@
+package ru.amen.telegram
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+internal object ChatArtifactPolicy {
+ data class Request(val kind:String,val prompt:String)
+ private val pattern=Regex("""^\s*(?:создай|сделай|сгенерируй|подготовь|нарисуй|create|generate|make)\s+(?:мне\s+)?(pdf|пдф|txt|текстовый файл|картинку|изображение|image|picture)\s*[:—-]?\s+(.+)$""",setOf(RegexOption.IGNORE_CASE,RegexOption.DOT_MATCHES_ALL))
+ fun parse(query:String):Request?{
+  val m=pattern.matchEntire(query.trim())?:return null
+  val kind=when(m.groupValues[1].lowercase(java.util.Locale.ROOT)){"pdf","пдф"->"pdf";"txt","текстовый файл"->"txt";else->"image"}
+  val prompt=m.groupValues[2].trim()
+  return if(prompt.isNotBlank()&&prompt.length<=500)Request(kind,prompt) else null
+ }
+}
+
+/** Encrypted, bounded local queue; never automatically uploads a generated file. */
+internal object ChatArtifactQueue {
+ private const val KEY="web_artifact_queue_v1"
+ private const val TTL=86400000L
+ data class Entry(val id:String,val title:String,val kind:String,val prompt:String,val file:String,val at:Long)
+ @Synchronized fun all(s:Store):List<Entry>{
+  val a=JSONArray(s.secret(KEY).ifBlank{"[]"});val now=System.currentTimeMillis()
+  return (0 until a.length()).mapNotNull{i->runCatching{
+   val o=a.getJSONObject(i)
+   Entry(o.getString("id"),o.getString("title"),o.getString("kind"),o.getString("prompt"),o.getString("file"),o.getLong("at"))
+  }.getOrNull()}.filter{it.at in (now-TTL)..now&&(it.kind=="image"&&it.file.isBlank()||it.kind in listOf("pdf","txt")&&it.file.matches(Regex("amen-[a-f0-9]{8}\\.(pdf|txt)")))}
+ }
+ private fun save(s:Store,items:List<Entry>){
+  val a=JSONArray()
+  items.forEach{a.put(JSONObject().put("id",it.id).put("title",it.title).put("kind",it.kind).put("prompt",it.prompt).put("file",it.file).put("at",it.at))}
+  s.saveSecret(KEY,a.toString(),true)
+ }
+ @Synchronized fun add(s:Store,title:String,kind:String,prompt:String,file:String){
+  require(kind in listOf("image","pdf","txt"))
+  val items=all(s);check(items.size<20){"Очередь файлов заполнена"}
+  save(s,listOf(Entry(UUID.randomUUID().toString(),title.take(120),kind,prompt.take(500),file,System.currentTimeMillis()))+items)
+ }
+ @Synchronized fun remove(s:Store,id:String){save(s,all(s).filterNot{it.id==id})}
+}

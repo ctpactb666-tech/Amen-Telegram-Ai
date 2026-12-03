@@ -798,7 +798,7 @@ class MainActivity:ComponentActivity(){
  }
  Tile("Для Telegram Web","Назначь выбранную Vision-модель нужным чатам и включи Vision. Для облака понадобится действующий ключ и новое согласие участника.")
  if(!running&&!webRunning)Flag("Vision в Telegram Web","Только выбранная модель и новое согласие на обработку медиа",s,"web_vision",false)
- LinkTile("Документы и изображения","PDF / TXT / фото · ручная отправка"){nav("Черновики")}
+ LinkTile("Документы и изображения","PDF / TXT / фото · запросы чатов и ручная отправка"){nav("Черновики")}
  if(webSelected){
  AmenSection("Правила Telegram Web","Отдельный режим")
  Tile("Разрешённые чаты","Выбери чаты и запусти службу с главного экрана. Ответы только в выбранных чатах.")
@@ -1116,6 +1116,19 @@ class MainActivity:ComponentActivity(){
  var fileType by remember{mutableStateOf("application/octet-stream")}
  var imageModel by remember{mutableStateOf(s.get("image_generation_model"))}
  var confirmImage by remember{mutableStateOf(false)}
+ var artifactRequests by remember{mutableStateOf(emptyList<ChatArtifactQueue.Entry>())}
+ LaunchedEffect(Unit){while(isActive){artifactRequests=withContext(Dispatchers.IO){runCatching{ChatArtifactQueue.all(s)}.getOrDefault(emptyList())};delay(2000)}}
+ AmenSection("Запросы из Telegram","Разрешения настраиваются отдельно в правилах каждого чата")
+ if(artifactRequests.isEmpty())Tile("Нет запросов","Например: создай PDF: инструкция по настройке")
+ artifactRequests.forEach{item->
+  Tile(item.title,item.kind.uppercase()+" · "+if(item.kind=="image")item.prompt else item.file)
+  if(item.kind=="image")Action("Подготовить изображение",!busy){question=item.prompt;attached=null;fileResult=null}
+  else Action("Выбрать готовый файл",!busy){
+   val f=File(File(cacheDir,"share"),item.file)
+   if(f.isFile){fileResult=f;fileType=if(item.kind=="pdf")"application/pdf" else "text/plain";status="Готов к ручной отправке в "+item.title}else status="Файл больше не находится в кэше"
+  }
+  TextButton(enabled=!busy,onClick={runCatching{ChatArtifactQueue.remove(s,item.id)};artifactRequests=runCatching{ChatArtifactQueue.all(s)}.getOrDefault(emptyList())}){Text("Убрать запрос")}
+ }
  val attachPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->attached=uri;fileResult=null}
  val saveFile=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
   val file=fileResult

@@ -125,6 +125,27 @@ internal class WebOnlineSession {
  fun noticeOnce(t:WebReplyPolicy.Target,sender:String,config:String)=notices.add(key(t,sender,config))
  fun fallbackStatus(status:Int)=status==402||status==429
  fun answer(context:Context,s:Store,target:WebReplyPolicy.Target,command:String,query:String,model:String,conversation:String,name:String="",quoted:String=""):String?{
+  val request=ChatArtifactPolicy.parse(query)
+  val rule=WebChatRules(s).get(target)
+  val who=sender(command)
+  if(request!=null&&who!=null&&!AssistancePolicy.blocked(query)&&rule.openConversation()&&rule.matches(query)&&!IgnoredBotPolicy.blocked(s,target,who)&&(command.startsWith("@text:")||command.startsWith("@group:"))&&(WebModelChoice.online(model)==null||granted(s,target,who,model))){
+   val permitted=if(request.kind=="image")rule.images else rule.documents
+   if(!permitted)return "Создание этого типа файлов не разрешено владельцем для данного чата."
+   val title=WebBookmarks(s).all().firstOrNull{it.enabled&&it.target==target}?.title?:return null
+   if(request.kind=="image"){
+    return try{ChatArtifactQueue.add(s,title,request.kind,request.prompt,"");"Запрос на изображение сохранён для владельца. Генерация и отправка требуют его подтверждения."}catch(e:Exception){"Не удалось сохранить запрос на изображение."}
+   }
+   val content=reply(context,s,target,command,"Подготовь только содержимое документа: "+request.prompt,model,conversation,name,quoted)?.removePrefix("Amen AI: ")?.trim()?:return null
+   if(content.isBlank()||content==AssistancePolicy.REDIRECT)return content
+   return try{
+    val file=if(request.kind=="pdf")AmenFiles.pdf(context,content) else AmenFiles.text(context,content)
+    try{ChatArtifactQueue.add(s,title,request.kind,"",file.name)}catch(e:Exception){file.delete();throw e}
+    "Документ "+request.kind.uppercase()+" создан. Владелец сможет проверить и отправить файл вручную."
+   }catch(e:Exception){"Не удалось создать файл. Вот текст: "+content}
+  }
+  return reply(context,s,target,command,query,model,conversation,name,quoted)
+ }
+ private fun reply(context:Context,s:Store,target:WebReplyPolicy.Target,command:String,query:String,model:String,conversation:String,name:String,quoted:String):String?{
   val rule=WebChatRules(s).get(target)
   val participant=sender(command)
   if(IgnoredBotPolicy.blocked(s,target,participant?:if(target.peer.startsWith("-"))"" else "private"))return null
