@@ -216,7 +216,7 @@ class MainActivity:ComponentActivity(){
  fun startWeb(){
   if(WebBackgroundService.running||AssistantService.running)return
   val selected=webBookmarks.filter{it.enabled}
-  if(selected.isEmpty()){webStep(4);nav("Telegram Web без API");return}
+  if(PrivateChatPriority.normal(selected.map{it.target}).isEmpty()){webStep(4);nav("Telegram Web без API");status="Выбери группу или топик для обхода";return}
   if(selected.size>WebReplyPolicy.MAX_ROTATION_CHATS){webStep(4);nav("Telegram Web без API");status="Выбери до "+WebReplyPolicy.MAX_ROTATION_CHATS+" чатов";return}
   if(selected.any{!WebModelChoice.ready(this@MainActivity,s,it.model.ifBlank{ReplyModel.webDefault(s)})}){webStep(2);nav("Telegram Web без API");status="Назначь доступную онлайн или локальную модель";return}
   if(!s.flag("consent_platform_permission")){webStep(3);nav("Telegram Web без API");return}
@@ -604,11 +604,13 @@ class MainActivity:ComponentActivity(){
  var webSearch by remember{mutableStateOf("")}
  AmenSearch(webSearch){webSearch=it}
  var webKind by rememberSaveable{mutableIntStateOf(0)}
- FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("Все ("+webBookmarks.size+")","Группы ("+webBookmarks.count{it.target.peer.startsWith("-")&&it.target.topic.isBlank()}+")","Личные ("+webBookmarks.count{!it.target.peer.startsWith("-")}+")","Топики ("+webBookmarks.count{it.target.topic.isNotBlank()}+")").forEachIndexed{i,t->AmenFilter(webKind==i,onClick={webKind=i},label={Text(t)})}}
+ if(webKind !in 0..1)webKind=0
+ FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("Группы и топики ("+webBookmarks.count{it.target.peer.startsWith("-")}+")","Пользователи ("+webBookmarks.count{!it.target.peer.startsWith("-")}+")").forEachIndexed{i,t->AmenFilter(webKind==i,onClick={webKind=i},label={Text(t)})}}
  var reopen by remember{mutableStateOf<WebBookmark?>(null)}
  var removeWeb by remember{mutableStateOf<WebBookmark?>(null)}
  var expandedWeb by rememberSaveable{mutableStateOf("")}
- webBookmarks.filter{webKind==0||(webKind==1&&it.target.peer.startsWith("-")&&it.target.topic.isBlank())||(webKind==2&&!it.target.peer.startsWith("-"))||(webKind==3&&it.target.topic.isNotBlank())}.groupBy{it.target.peer}.forEach{(peer,rows)->
+ Tile(if(webKind==0)"Обход групп и топиков" else "Разрешённые пользователи",if(webKind==0)"AI проверяет выбранные группы по очереди." else "AI открывает личку по просьбе этого участника. Без входящего сообщения ничего не отправляет.")
+ webBookmarks.filter{it.target.peer.startsWith("-")== (webKind==0)}.groupBy{it.target.peer}.forEach{(peer,rows)->
  val groupName=rows.firstOrNull{it.target.topic.isBlank()}?.title?:if(peer.startsWith("-"))"Группа "+peer else rows.first().title
  if(groupName.contains(webSearch,true)||rows.any{it.title.contains(webSearch,true)}){
  if(rows.size>1)Text(groupName,fontWeight=FontWeight.SemiBold)
@@ -621,7 +623,7 @@ class MainActivity:ComponentActivity(){
   Column(Modifier.background(Brush.horizontalGradient(listOf(if(row.enabled)cyan.copy(alpha=.07f) else violet.copy(alpha=.035f),Color.Transparent))).padding(horizontal=10.dp,vertical=6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
     AmenAvatar(row.title,peer.startsWith("-"))
-    Column(Modifier.weight(1f).clickable{if(webRunning)nav("Рабочий Web") else reopen=row}){Text(row.title,fontWeight=FontWeight.SemiBold,fontSize=14.sp,maxLines=2,overflow=TextOverflow.Ellipsis);Text(if(row.target.topic.isNotBlank())"Топик "+row.target.topic else if(peer.startsWith("-"))"Группа" else "Личный чат",color=AmenMuted,fontSize=11.sp);Text(if(row.enabled&&webFresh&&ready)"● AI активен" else if(row.enabled)"● Разрешён · "+if(ready)"ожидание запуска" else "настроить модель" else "○ Ответы выключены",color=if(row.enabled&&webFresh&&ready)AmenGreen else AmenMuted,fontSize=11.sp)}
+    Column(Modifier.weight(1f).clickable{if(webRunning)nav("Рабочий Web") else reopen=row}){Text(row.title,fontWeight=FontWeight.SemiBold,fontSize=14.sp,maxLines=2,overflow=TextOverflow.Ellipsis);Text(if(row.target.topic.isNotBlank())"Топик "+row.target.topic else if(peer.startsWith("-"))"Группа" else "Личка · по запросу",color=AmenMuted,fontSize=11.sp);Text(if(row.enabled&&!peer.startsWith("-"))"● Разрешён · по запросу" else if(row.enabled&&webFresh&&ready)"● AI активен" else if(row.enabled)"● Разрешён · "+if(ready)"ожидание запуска" else "настроить модель" else "○ Ответы выключены",color=if(row.enabled&&webFresh&&ready)AmenGreen else AmenMuted,fontSize=11.sp)}
     Switch(row.enabled,{enabled->runCatching{WebBookmarks(s).setEnabled(peer,row.target.topic,enabled)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить"}},enabled=!webRunning,modifier=Modifier.scale(.85f),colors=SwitchDefaults.colors(checkedTrackColor=Color(0xFF009E72),checkedThumbColor=Color.White))
     IconButton(onClick={expandedWeb=if(expandedWeb==rowKey)"" else rowKey},modifier=Modifier.size(42.dp)){Icon(Icons.Outlined.Settings,"Настройки чата",tint=cyan)}
    }
@@ -645,7 +647,7 @@ class MainActivity:ComponentActivity(){
  if(webBookmarks.isEmpty())Tile("Пока нет выбранных чатов","Открой Telegram Web, зайди в группу и нажми «Выбрать чат».")
  reopen?.let{row->AlertDialog(onDismissRequest={reopen=null},title={Text("Открыть "+row.title+"?")},text={Text("Проверь, что Web использует тот же личный аккаунт. Разрешения и модель сохранены; нажми запуск в окне Web.")},confirmButton={TextButton(onClick={reopen=null;openWebBookmark(row)}){Text("Открыть")}},dismissButton={TextButton(onClick={reopen=null}){Text("Отмена")}})}
  removeWeb?.let{row->AlertDialog(onDismissRequest={removeWeb=null},title={Text("Удалить закладку?")},text={Text(row.title+" · сама группа в Telegram не изменится.")},confirmButton={TextButton(onClick={runCatching{WebBookmarks(s).remove(row.target.peer,row.target.topic)}.onSuccess{revision++}.onFailure{status="Ошибка удаления"};removeWeb=null}){Text("Удалить")}},dismissButton={TextButton(onClick={removeWeb=null}){Text("Отмена")}})}
- Action("+ Добавить чат / группу / топик",!running&&!webRunning){openWeb()}
+ Action(if(webKind==0)"+ Выбрать группу / топик" else "+ Выбрать пользователя",!running&&!webRunning){openWeb()}
  LinkTile("Правила общения","Упоминания, согласие и поддержка беседы"){nav("Правила ответов")}
  LinkTile("Настройки Web","Общая модель и запуск"){nav("Telegram Web без API")}
  }else{

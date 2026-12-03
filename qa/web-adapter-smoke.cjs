@@ -34,6 +34,8 @@ function smoke(source, log) {
  }
  const bg=fixture(true);bg.state.focus=false;bg.state.visible=false;assert(bg.api.inspect()!==null,"background mode does not require window focus");bg.loc.origin="https://example.com";assert(bg.api.inspect()===null,"background mode checks trusted origin");
  const boot=fixture(true);boot.state.noInput=true;boot.loc.hash="";assert(boot.api.openSavedRoute("#-123?thread=5")==="waiting-for-shell","wait for Telegram shell");boot.state.shell=true;assert(boot.api.diagnose()==="chat-not-open","loaded Telegram but no chat");assert(boot.api.openSavedRoute("https://example.com")==="invalid-route","reject arbitrary route");assert(boot.api.openSavedRoute("#-123?thread=5")==="navigation-requested","open saved route after shell");assert(boot.api.openSavedRoute("#-124?thread=5")==="route-in-use","do not override current route");
+ assert(boot.api.retrySavedRoute("#-123?thread=5")==="reload-required","retry requested topic if composer never opens");
+ assert(boot.api.retrySavedRoute("#-124?thread=5")==="route-in-use","recovery cannot open unrelated chat");
  const f=fixture(), expected=f.api.inspect();
  assert(expected.route==="#-123?thread=5","canonical private topic route");
  f.loc.hash="";assert(f.api.inspect().route===expected.route,"private group without URL hash");f.loc.hash="#-123_5";

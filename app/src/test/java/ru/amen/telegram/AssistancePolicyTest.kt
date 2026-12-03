@@ -10,6 +10,17 @@ class AssistancePolicyTest{
   assertFalse(AssistancePolicy.blocked("Покажи код ошибки"))
   assertEquals(AssistancePolicy.REDIRECT,AssistancePolicy.filter("fun test() { }"))
  }
+ @Test fun groupRotationDoesNotVisitPrivateUsers(){
+  val g=WebReplyPolicy.Target("-123","5","#-123?thread=5")
+  val h=WebReplyPolicy.Target("-456","","#-456")
+  val p=WebReplyPolicy.Target("777","","#777")
+  val all=listOf(p,g,h)
+  assertEquals(listOf(g,h),PrivateChatPriority.normal(all))
+  assertEquals(h,PrivateChatPriority.next(g,all,null,null))
+  assertEquals(g,PrivateChatPriority.next(h,all,null,null))
+  assertEquals(p,PrivateChatPriority.next(g,all,p,null))
+  assertEquals(g,PrivateChatPriority.next(p,all,null,g))
+ }
  @Test fun privateOnlySelectedSender(){
   val t=WebReplyPolicy.Target("123","","#123")
   assertEquals(t,PrivateChatPriority.target("@group:123:Я тебе в личку написала",listOf(t)))

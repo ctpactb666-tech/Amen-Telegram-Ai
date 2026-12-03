@@ -101,7 +101,7 @@ class TelegramWebActivity:Activity(){
   savedButton=Button(this).apply{text="Сохранённые настройки"}
 
   web=WebView(this).apply{
-   settings.javaScriptEnabled=true;settings.domStorageEnabled=true
+   settings.javaScriptEnabled=true;settings.domStorageEnabled=true;settings.textZoom=100;settings.useWideViewPort=true;settings.loadWithOverviewMode=true
    settings.allowFileAccess=false;settings.allowContentAccess=false
    settings.mixedContentMode=WebSettings.MIXED_CONTENT_NEVER_ALLOW
    settings.setSupportMultipleWindows(false)
@@ -549,10 +549,11 @@ class TelegramWebActivity:Activity(){
  private suspend fun switchTo(from:Snapshot,to:Destination):Snapshot{
   val result=withTimeoutOrNull(3000){eval("("+adapter+").navigate("+from.expected().toString()+","+JSONObject.quote(to.target.route)+")")}.orEmpty()
   if(runCatching{JSONTokener(result).nextValue() as? String}.getOrNull()!="navigation-requested")error("Переключение остановлено: проверь черновик, окно или адресата")
-  repeat(20){
-   delay(350)
+  repeat(40){i->
+   delay(400)
    val found=withTimeoutOrNull(2000){snapshot()}
    if(found!=null&&found.target==to.target&&found.title==to.title)return found
+   if(i==10){val raw=withTimeoutOrNull(2000){eval("("+adapter+").retrySavedRoute("+JSONObject.quote(to.target.route)+")")};if(runCatching{JSONTokener(raw.orEmpty()).nextValue() as? String}.getOrNull()=="reload-required")web.loadUrl("https://web.telegram.org/k/"+to.target.route)}
   }
   error("Не удалось подтвердить выбранный чат: "+to.title)
  }
@@ -610,6 +611,10 @@ class TelegramWebActivity:Activity(){
     var catchUpBudget=0
     var pendingPrivate:WebReplyPolicy.Target?=null
     var returnGroup:WebReplyPolicy.Target?=null
+    var checkedPrivate=false
+    val targets=rotation.map{it.target}
+    val regular=PrivateChatPriority.normal(targets)
+    if(rotation.isNotEmpty()&&first.target !in regular)error("Начни с выбранной группы или топика.")
     label.text="Работает: "+first.title+" · "+if(useAi)"ожидаю новые сообщения" else "локальный ИИ выключен"
     while(isActive&&active&&epoch==generation){
      delay(1200)
@@ -617,20 +622,21 @@ class TelegramWebActivity:Activity(){
      if(version!=manualVersion){manualVersion=version;dialogue.clear();onlineSession.clearContext();groupDialogue.clearHelp()}
      if(AssistantService.running||ConnectionProfile.WEB !in ConnectionProfiles.selected(s))error("Web отключён или запущена другая служба Amen")
      if(!allowedSaved(first.target,first.title))error("Этот чат больше не разрешён в настройках.")
-     if(rotation.isNotEmpty()&&(pendingPrivate!=null||android.os.SystemClock.elapsedRealtime()-switchedAt>=WebReplyPolicy.rotationDwell(rotation.size,false))){
-      val index=rotation.indexOfFirst{it.target==first.target}
-      check(index>=0)
-      val nextTarget=rotation.firstOrNull{it.target==(pendingPrivate?:returnGroup)}?:rotation[(index+1)%rotation.size]
+     if(rotation.isNotEmpty()&&(pendingPrivate!=null||returnGroup!=null&&checkedPrivate||returnGroup==null&&android.os.SystemClock.elapsedRealtime()-switchedAt>=WebReplyPolicy.rotationDwell(regular.size,false))){
+      val dest=PrivateChatPriority.next(first.target,targets,pendingPrivate,returnGroup)
+      val nextTarget=rotation.firstOrNull{it.target==dest}
+      if(nextTarget==null){pendingPrivate=null;switchedAt=android.os.SystemClock.elapsedRealtime()}else{
       baselines[first.target]=last
       val previous=first.target
       first=switchTo(first,nextTarget)
-      if(first.target==pendingPrivate){returnGroup=previous;pendingPrivate=null}else if(first.target==returnGroup)returnGroup=null
+      if(first.target==pendingPrivate){returnGroup=previous;pendingPrivate=null;checkedPrivate=false}else if(first.target==returnGroup){returnGroup=null;checkedPrivate=false}
       visibleTarget=first.target;visibleTitle=first.title
       modelLabel.text="ИИ открытого чата: "+modelFor(first.target)
       last=baselines[first.target]?:0L
       switchedAt=android.os.SystemClock.elapsedRealtime();catchUpBudget=4
       connectionLabel.text="Telegram Web · "+first.title
       label.text="Чат "+(rotation.indexOfFirst{it.target==first.target}+1)+"/"+rotation.size+" · "+first.title
+      }
      }
      if(!ActivityGate.allowed(s)){privateConsent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear();continue}
      if(catchUpBudget>0){
@@ -639,17 +645,11 @@ class TelegramWebActivity:Activity(){
       if(state=="loading"){catchUpBudget--;delay(450);switchedAt=android.os.SystemClock.elapsedRealtime();continue}
       catchUpBudget=0
      }
-     if(useAi&&first.target.peer.startsWith("-")&&s.flag("web_group_dialog",false)&&groupDialogue.invitePending(first.target,modelFor(first.target))){
-      groupDialogue.markAttempt(first.target,modelFor(first.target))
-      label.text="Отправляю приглашение · "+first.title
-      val noticeState=submit(first.expected(),WebModelChoice.cloudNotice(s,modelFor(first.target)),false,notice=true)
-      if(!WebReplyPolicy.canContinueAfterSend(noticeState)){s.log(WebReplyPolicy.sendFailure(noticeState));label.text=WebReplyPolicy.sendFailure(noticeState);continue}
-      if(noticeState=="submitted"){groupDialogue.markSubmitted(first.target,modelFor(first.target));label.text="Приглашение появилось в чате · "+first.title}else{s.log(WebReplyPolicy.sendFailure(noticeState));label.text="Приглашение без подтверждения · без повтора · "+first.title}
-     }
-     val next=withTimeoutOrNull(3000){snapshot(first,last,armedAt,useAi,first.target in privateConsent,s.flag("web_voice_premium",true)&&(voiceConsent[first.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(first.target,modelFor(first.target),onlineSession))}?:error("Web-интерфейс изменился или чат закрыт")
+     val next=withTimeoutOrNull(3000){snapshot(first,last,armedAt,useAi,first.target in privateConsent,s.flag("web_voice_premium",true)&&(voiceConsent[first.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(first.target,modelFor(first.target),onlineSession,returnGroup!=null||rotation.isEmpty()||regular.size==1&&regular.first()==first.target))}?:error("Web-интерфейс изменился или чат закрыт")
      if(next.target!=first.target||next.title!=first.title)error("Выбран другой чат или топик. Запусти снова.")
      groupDialogue.rememberNotice(first.target,modelFor(first.target),next.noticeRef,next.noticeStamp)
-     if(next.pending){label.text="Распознаю согласие · "+first.title;continue}
+     if(next.pending){label.text="Распознаю согласие · "+first.title;if(returnGroup!=null&&android.os.SystemClock.elapsedRealtime()-switchedAt>15000L)checkedPrivate=true;continue}
+     if(returnGroup!=null)checkedPrivate=true
      val now=System.currentTimeMillis()
      if(!WebReplyPolicy.eligible(first.target,next.target,next.mid,last,next.stamp,armedAt,now))continue
      last=next.mid;baselines[first.target]=last
@@ -719,6 +719,7 @@ class TelegramWebActivity:Activity(){
      if(state=="submitted"){
       if(next.command=="@private-invite")groupDialogue.markSubmitted(first.target,modelFor(first.target))
       if(jump!=null)pendingPrivate=jump
+      if(next.command.startsWith("@invite:"))groupDialogue.markSubmitted(first.target,modelFor(first.target))
       rememberedQuestion?.let{q->if(first.target in contextual)dialogue.record(first.target,q,answer,System.currentTimeMillis());withContext(Dispatchers.IO){onlineSession.recordAnswer(s,first.target,next.command,replyModel,q,answer,next.senderName)}}
       label.text="Ответ появился в чате · "+first.title+" · ожидаю новое сообщение";s.log("Telegram Web: исходящее сообщение обнаружено в чате")
      }else{s.log(WebReplyPolicy.sendFailure(state));label.text="Ответ без подтверждения · без повтора · ожидаю новые сообщения"}

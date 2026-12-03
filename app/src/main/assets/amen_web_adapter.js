@@ -69,6 +69,18 @@ function openSavedRoute(route){
  if(inputs.some(e=>e.textContent.trim()||e.querySelector('img,video,svg,[data-document-id]')))return 'draft-exists';
  location.hash=route;return 'navigation-requested';
 }
+function retrySavedRoute(route){
+ if(location.origin!=='https://web.telegram.org'||!location.pathname.startsWith('/k/'))return 'inactive';
+ if(!/^#-?[1-9][0-9]{0,18}(\?thread=[1-9][0-9]{0,18})?$/.test(route))return 'invalid-route';
+ if(destination())return 'chat-open';
+ if(!one(document,'#page-chats'))return 'waiting-for-shell';
+ if(Array.from(document.querySelectorAll('.popup,.modal,.is-helper-active')).some(visible))return 'confirmation-required';
+ const inputs=Array.from(document.querySelectorAll('.chat .input-message-input[contenteditable="true"][data-peer-id]'));
+ if(inputs.some(e=>e.textContent.trim()||e.querySelector('img,video,svg,[data-document-id]')))return 'draft-exists';
+ if(location.hash===route)return 'reload-required';
+ if(location.hash&&location.hash!=='#')return 'route-in-use';
+ location.hash=route;return 'navigation-requested';
+}
 function personalSender(chat){
  const controls=Array.from(chat.querySelectorAll('.new-message-send-as-container')).filter(visible);
  if(!controls.length)return true;
@@ -591,5 +603,5 @@ function navigate(expected,nextRoute){
  location.hash=nextRoute;
  return 'navigation-requested';
 }
-return {snapshot,send,prepare,commit,inspect,navigate,diagnose,voiceRead,openSavedRoute,prepareNotice,commitNotice,confirmSent,afterSend,recoverDraft,catchUp,openReply,replyState,mediaRead};
+return {snapshot,send,prepare,commit,inspect,navigate,diagnose,voiceRead,openSavedRoute,prepareNotice,commitNotice,confirmSent,afterSend,recoverDraft,catchUp,openReply,replyState,mediaRead,retrySavedRoute};
 })()

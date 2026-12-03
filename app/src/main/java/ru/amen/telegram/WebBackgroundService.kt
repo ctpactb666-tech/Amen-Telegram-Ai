@@ -152,7 +152,10 @@ class WebBackgroundService:Service(){
   val dialogue=session.dialogue
   val contextual=session.contextual
   val voiceConsent=session.voiceConsent
-  var row=selected.first()
+  val targets=selected.map{it.target}
+  val regular=PrivateChatPriority.normal(targets)
+  check(regular.isNotEmpty()){"Выбери группу или топик для работы. Пользователи открываются только по запросу."}
+  var row=selected.first{it.target==regular.first()}
   var current=connectInitial(row)
   s.put("web_background_error","")
   if(!baselines.containsKey(row.target))baselines[row.target]=0L
@@ -161,6 +164,8 @@ class WebBackgroundService:Service(){
   var catchUpBudget=if(selected.size>1)4 else 0
   var pendingPrivate:WebReplyPolicy.Target?=null
   var returnGroup:WebReplyPolicy.Target?=null
+  var checkedPrivate=false
+  val skipped=mutableMapOf<WebReplyPolicy.Target,Long>()
   while(currentCoroutineContext().isActive&&permitted()){
    acquire(60000L)
    delay(idleDelay())
@@ -179,16 +184,27 @@ class WebBackgroundService:Service(){
     if(NetworkRecovery.snapshot(applicationContext).offline)throw RetryConnection("Нет сети Android")
     check(allowed(row)){"Разрешения или модель изменились. Перезапусти службу."}
     if(!ActivityGate.allowed(s)){publish("Пауза по расписанию");consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear();continue}
-    if(selected.size>1&&(pendingPrivate!=null||android.os.SystemClock.elapsedRealtime()-switched>=WebReplyPolicy.rotationDwell(selected.size,idleDelay()>3000))){
-     val other=selected.firstOrNull{it.target==(pendingPrivate?:returnGroup)}?:selected[(selected.indexOf(row)+1)%selected.size]
+    val now=android.os.SystemClock.elapsedRealtime()
+    if(pendingPrivate!=null||returnGroup!=null&&checkedPrivate||returnGroup==null&&now-switched>=WebReplyPolicy.rotationDwell(regular.size,idleDelay()>3000)){
+     val available=targets.filter{(skipped[it]?:0L)<=now||it==row.target||it==returnGroup}
+     val dest=PrivateChatPriority.next(row.target,available,pendingPrivate,returnGroup)
+     val other=selected.firstOrNull{it.target==dest}
+     if(other==null){pendingPrivate=null;switched=now}else{
      check(allowed(other)){"Один из чатов отключён"}
      val state=call("navigate",current.expected().toString()+","+JSONObject.quote(other.target.route))
      if(state!="navigation-requested"){sendIssue(state,row.title);switched=android.os.SystemClock.elapsedRealtime();continue}
      val previous=row.target
-     row=other;current=awaitTarget(row)
-     if(row.target==pendingPrivate){returnGroup=previous;pendingPrivate=null}else if(row.target==returnGroup)returnGroup=null
+     val requested=pendingPrivate==other.target
+     try{current=awaitTarget(other)}catch(e:RetryConnection){
+      skipped[other.target]=android.os.SystemClock.elapsedRealtime()+120000L;pendingPrivate=null;returnGroup=null;checkedPrivate=false
+      val fallback=selected.firstOrNull{it.target==previous&&it.target in regular}?:selected.first{it.target==regular.first()}
+      row=fallback;current=connectInitial(fallback);switched=android.os.SystemClock.elapsedRealtime();catchUpBudget=4;continue
+     }
+     row=other
+     if(requested){returnGroup=previous;pendingPrivate=null;checkedPrivate=false}else if(row.target==returnGroup){returnGroup=null;checkedPrivate=false}
      if(!baselines.containsKey(row.target))baselines[row.target]=0L
      switched=android.os.SystemClock.elapsedRealtime();catchUpBudget=4
+     }
     }
     if(catchUpBudget>0){
      val cursor=baselines[row.target]?:0L
@@ -196,25 +212,16 @@ class WebBackgroundService:Service(){
      if(state=="loading"){catchUpBudget--;delay(450);switched=android.os.SystemClock.elapsedRealtime();continue}
      catchUpBudget=0
     }
-    if(row.target.peer.startsWith("-")&&s.flag("web_group_dialog",false)&&groupDialogue.invitePending(row.target,model(row))){
-     groupDialogue.markAttempt(row.target,model(row))
-     val result=sendGroupNotice(current,row)
-     if(!WebReplyPolicy.canContinueAfterSend(result)){sendIssue(result,row.title);if(failed||gone)connectionFailure(lastLoadError);delay(1500);continue}
-      if(result=="submitted"){groupDialogue.markSubmitted(row.target,model(row));publish("Приглашение к общению отправлено · "+row.title)}else {s.log(WebReplyPolicy.sendFailure(result));publish("Приглашение без подтверждения · без повтора · "+row.title,true)}
-     delay(1000)
-     current=awaitTarget(row)
-     // Keep the cursor: a fast yes may have arrived while confirming the invitation.
-     continue
-    }
     val last=baselines[row.target]?:current.mid
-    val next=read(current,last,armed,true,row.target in consent,s.flag("web_voice_premium",true)&&(voiceConsent[row.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(row.target,model(row),onlineSession))
+    val next=read(current,last,armed,true,row.target in consent,s.flag("web_voice_premium",true)&&(voiceConsent[row.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(row.target,model(row),onlineSession,returnGroup!=null||regular.size==1&&regular.first()==row.target))
     if(next==null||next.target!=row.target||next.title!=row.title){
      if(next!=null){consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear()}
      publish("Web не подтверждает чат · ожидание")
      current=awaitTarget(row);continue
     }
     groupDialogue.rememberNotice(row.target,model(row),next.noticeRef,next.noticeStamp)
-    if(next.pending){publish("Распознаю согласие · "+row.title,true);continue}
+    if(next.pending){publish("Распознаю согласие · "+row.title,true);if(returnGroup!=null&&android.os.SystemClock.elapsedRealtime()-switched>15000L)checkedPrivate=true;continue}
+    if(returnGroup!=null)checkedPrivate=true
     publish("Чат проверен · "+row.title,true)
     if(lastAlertKind=="Потеря связи")recovered()
     if(WebReplyPolicy.eligible(row.target,next.target,next.mid,last,next.stamp,armed,System.currentTimeMillis())){
@@ -284,6 +291,7 @@ class WebBackgroundService:Service(){
        if(result=="submitted"){
         if(cmd=="@private-invite")groupDialogue.markSubmitted(row.target,model(row))
         if(jump!=null)pendingPrivate=jump
+        if(cmd.startsWith("@invite:"))groupDialogue.markSubmitted(row.target,model(row))
         rememberedQuestion?.let{q->if(row.target in contextual)dialogue.record(row.target,q,answer,System.currentTimeMillis());withContext(Dispatchers.IO){onlineSession.recordAnswer(s,row.target,cmd,replyModel,q,answer,next.senderName)}}
         s.log("Web фон: исходящее сообщение обнаружено в чате");publish("Ответ появился в чате · "+row.title,true)
        }else{s.log(WebReplyPolicy.sendFailure(result));publish("Ответ без подтверждения · без повтора · "+row.title,true)}
@@ -297,8 +305,9 @@ class WebBackgroundService:Service(){
  @android.annotation.SuppressLint("SetJavaScriptEnabled")
  private fun createClient(){
   loading=true;failed=false;gone=false;terminalHttp=false;lastLoadError=""
-  web=WebView(this).apply{
-   settings.javaScriptEnabled=true;settings.domStorageEnabled=true;settings.allowFileAccess=false;settings.allowContentAccess=false;settings.mixedContentMode=WebSettings.MIXED_CONTENT_NEVER_ALLOW;settings.setSupportMultipleWindows(false)
+  val cfg=android.content.res.Configuration(resources.configuration).apply{densityDpi=180;screenWidthDp=480;screenHeightDp=853;smallestScreenWidthDp=480;fontScale=1f}
+  web=WebView(createConfigurationContext(cfg)).apply{
+   settings.javaScriptEnabled=true;settings.domStorageEnabled=true;settings.textZoom=100;settings.useWideViewPort=true;settings.loadWithOverviewMode=true;settings.allowFileAccess=false;settings.allowContentAccess=false;settings.mixedContentMode=WebSettings.MIXED_CONTENT_NEVER_ALLOW;settings.setSupportMultipleWindows(false)
    CookieManager.getInstance().setAcceptThirdPartyCookies(this,false)
    webViewClient=object:WebViewClient(){
     override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest):Boolean{if(!request.isForMainFrame)return false;val u=request.url;return u.scheme!="https"||u.host!="web.telegram.org"||u.port !in listOf(-1,443)||!u.path.orEmpty().startsWith("/k/")}
@@ -401,6 +410,8 @@ class WebBackgroundService:Service(){
   val until=android.os.SystemClock.elapsedRealtime()+WebReplyPolicy.CONNECT_TIMEOUT_MS
   var detail="ожидание загрузки"
   var routeOpened=!rootFirst
+  var retried=false
+  val retryAt=android.os.SystemClock.elapsedRealtime()+5000L
   while(android.os.SystemClock.elapsedRealtime()<until){
    currentCoroutineContext().ensureActive()
    check(allowed(row)){"Разрешение чата изменилось"}
@@ -410,6 +421,13 @@ class WebBackgroundService:Service(){
     when(call("openSavedRoute",JSONObject.quote(row.target.route))){
      "navigation-requested","already-requested","route-in-use"->routeOpened=true
      "draft-exists","confirmation-required"->throw RetryConnection("Открытие темы требует ручной проверки")
+    }
+   }
+   if(!loading&&!retried&&android.os.SystemClock.elapsedRealtime()>=retryAt){
+    retried=true
+    when(call("retrySavedRoute",JSONObject.quote(row.target.route))){
+     "reload-required"->{web?.loadUrl("https://web.telegram.org/k/"+row.target.route);loading=true}
+     "navigation-requested"->routeOpened=true
     }
    }
    detail=if(loading)"страница загружается" else when(call("diagnose","")){
