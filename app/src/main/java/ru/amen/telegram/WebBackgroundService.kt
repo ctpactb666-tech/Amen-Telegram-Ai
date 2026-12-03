@@ -29,14 +29,15 @@ class WebBackgroundService:Service(){
  private var terminalHttp=false
  private class RetryConnection(message:String):Exception(message)
  private class SessionState(s:Store){
-  val armed=session.armed
-  val baselines=session.baselines
-  val consent=session.consent
-  val groupDialogue=session.groupDialogue
-  val onlineSession=session.onlineSession
-  val dialogue=session.dialogue
-  val contextual=session.contextual
-  val voiceConsent=session.voiceConsent
+  val armed=System.currentTimeMillis()
+  val baselines=mutableMapOf<WebReplyPolicy.Target,Long>()
+  val consent=mutableSetOf<WebReplyPolicy.Target>()
+  val groupDialogue=WebGroupDialogue(s,WebInvitationRun.current(s))
+  val onlineSession=WebOnlineSession()
+  val dialogue=WebDialogueMemory()
+  var manualVersion=LearnedManuals(s).revision()
+  val contextual=mutableSetOf<WebReplyPolicy.Target>()
+  val voiceConsent=mutableMapOf<WebReplyPolicy.Target,Long>()
  }
  private fun sendIssue(result:String?,title:String){
   val reason=WebReplyPolicy.sendFailure(result)
@@ -119,15 +120,14 @@ class WebBackgroundService:Service(){
   val selected=rows();check(selected.size in 1..WebReplyPolicy.MAX_ROTATION_CHATS){"Выбери от одного до трёх чатов"}
   check(selected.all{WebModelChoice.ready(applicationContext,s,model(it))}){"Назначь доступную модель всем выбранным чатам"}
   adapter=assets.open("amen_web_adapter.js").bufferedReader().use{it.readText().trim()}.replace(Regex("\\}\\)\\(\\)\\s*$"),"})(true)")
-  val armed=System.currentTimeMillis()
-  val baselines=mutableMapOf<WebReplyPolicy.Target,Long>()
-  val consent=mutableSetOf<WebReplyPolicy.Target>()
-  val groupDialogue=WebGroupDialogue(s,WebInvitationRun.current(s))
-  val onlineSession=WebOnlineSession()
-  val dialogue=WebDialogueMemory()
-  var manualVersion=LearnedManuals(s).revision()
-  val contextual=mutableSetOf<WebReplyPolicy.Target>()
-  val voiceConsent=mutableMapOf<WebReplyPolicy.Target,Long>()
+  val armed=session.armed
+  val baselines=session.baselines
+  val consent=session.consent
+  val groupDialogue=session.groupDialogue
+  val onlineSession=session.onlineSession
+  val dialogue=session.dialogue
+  val contextual=session.contextual
+  val voiceConsent=session.voiceConsent
   var row=selected.first()
   var current=connectInitial(row)
   s.put("web_background_error","")

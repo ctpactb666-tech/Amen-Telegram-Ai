@@ -65,7 +65,7 @@ class MainActivity:ComponentActivity(){
  private var screenVisible by mutableStateOf(false)
  override fun onStart(){super.onStart();screenVisible=true}
  override fun onStop(){screenVisible=false;super.onStop()}
- override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);Store(this).let{if(!it.flag("web_capture_v2")){it.setFlag("web_capture_allowed",true);it.setFlag("web_capture_configured",true);it.setFlag("web_capture_v2",true)};if(!it.flag("web_dialog_v3")){it.setFlag("web_address_conversation",true);it.setFlag("web_dialog_v3",true)}};setContent{
+ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);Store(this).let{if(!it.flag("web_capture_v2")){it.setFlag("web_capture_allowed",true);it.setFlag("web_capture_configured",true);it.setFlag("web_capture_v2",true)};if(!it.flag("web_dialog_v3")){it.setFlag("web_address_conversation",true);it.setFlag("web_dialog_v3",true)};if(!it.flag("background_defaults_v1")){it.setFlag("web_background_wake",true);it.setFlag("bot_recovery",true);it.setFlag("background_defaults_v1",true)}};setContent{
  MaterialTheme(colorScheme=darkColorScheme(primary=cyan,onPrimary=Color(0xFF071429),secondary=violet,secondaryContainer=Color(0xFF30234F),onSecondaryContainer=AmenWhite,background=bg,onBackground=AmenWhite,surface=panel,onSurface=AmenWhite,surfaceVariant=Color(0xFF1B2742),onSurfaceVariant=AmenMuted,outline=AmenBorder),typography=Typography(bodyLarge=TextStyle(fontSize=14.sp,lineHeight=19.sp),bodyMedium=TextStyle(fontSize=13.sp,lineHeight=17.sp),bodySmall=TextStyle(fontSize=11.sp,lineHeight=15.sp),labelLarge=TextStyle(fontSize=13.sp,lineHeight=17.sp),labelMedium=TextStyle(fontSize=12.sp,lineHeight=16.sp),titleMedium=TextStyle(fontSize=15.sp,lineHeight=19.sp))){Amen()}
  }}
  @OptIn(ExperimentalLayoutApi::class)
@@ -204,7 +204,7 @@ class MainActivity:ComponentActivity(){
  else if(activeProfile==null){nav("Отправитель")}
  else if(webSelected){startWeb()}
  else if(activeProfile==ConnectionProfile.BOT&&runCatching{s.secret("bot")}.getOrDefault("").isBlank()){nav("Подключение Telegram")}
- else{runCatching{ConnectionProfiles.activate(s,checkNotNull(activeProfile));startForegroundService(Intent(this@MainActivity,AssistantService::class.java));if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS)}.onFailure{status="Не удалось запустить фоновую службу"}}
+ else{runCatching{ConnectionProfiles.activate(s,checkNotNull(activeProfile));startForegroundService(Intent(this@MainActivity,AssistantService::class.java))}.onFailure{status="Не удалось запустить фоновую службу"}}
  }
  val tabNav: (String)->Unit={target->botHub=false;nav(target)}
  BackHandler(enabled=page!="Главная"&&page!="Добро пожаловать"){nav(backDestination())}
@@ -403,6 +403,8 @@ class MainActivity:ComponentActivity(){
   Text("Живой чат · "+webBookmarks.count{it.enabled}+" разрешено",color=AmenMuted,fontSize=11.sp)
   LiveWebPreview(live)
  }else Tile("WebView","Служба ещё создаёт клиент или ожидает повторного подключения.")
+ val lastSendIssue=s.get("web_background_last_send_issue")
+ if(lastSendIssue.isNotBlank())Tile("Последняя ошибка отправки",lastSendIssue)
  if(webRunning)Action("Остановить AI и открыть Telegram"){
   stopWeb()
   scope.launch{repeat(30){if(!WebBackgroundService.running){openWeb();return@launch};delay(100)};status="Служба ещё останавливается"}
@@ -414,7 +416,7 @@ class MainActivity:ComponentActivity(){
  val pm=getSystemService(android.os.PowerManager::class.java)
  val notifications=Build.VERSION.SDK_INT<33||checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED
  val unrestricted=pm.isIgnoringBatteryOptimizations(packageName)
- AmenPermissionRow("Уведомления",notifications,if(notifications)"Разрешены" else "Требуется разрешение")
+ AmenPermissionRow("Уведомления",notifications,if(notifications)"Разрешены" else "Необязательно для работы AI")
  if(!notifications)Action("Разрешить уведомления"){notify.launch(Manifest.permission.POST_NOTIFICATIONS)}
  AmenPermissionRow("Оптимизация батареи",unrestricted,if(unrestricted)"Разрешено · исключение Android активно" else "Не исключено из оптимизации Android")
  Action("Батарея приложения"){startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))}
@@ -472,7 +474,6 @@ class MainActivity:ComponentActivity(){
    withContext(Dispatchers.Main){
     s.setFlag("web_mode_selected",false);s.put("sender_mode",SenderMode.BOT.name)
     startForegroundService(Intent(this@MainActivity,AssistantService::class.java).setAction("DISCOVER"))
-    if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS)
    }
    "Запущено обнаружение чатов. Автоответы в этом режиме не отправляются."
   }
@@ -1176,7 +1177,7 @@ class MainActivity:ComponentActivity(){
  if(botRunning)Action("Остановить бота"){ServiceRecovery.clear(s);stopService(Intent(this@MainActivity,AssistantService::class.java));running=false}
  else Action("Запустить бота",!running&&!busy&&token.isNotBlank()){
   s.setFlag("web_mode_selected",false);s.put("sender_mode",SenderMode.BOT.name);revision++
-  runCatching{startForegroundService(Intent(this@MainActivity,AssistantService::class.java));if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS)}.onFailure{status="Не удалось запустить бота"}
+  runCatching{startForegroundService(Intent(this@MainActivity,AssistantService::class.java))}.onFailure{status="Не удалось запустить бота"}
  }
  val directory=remember(revision,token){if(token.isBlank())null else runCatching{ChatDirectory(s,token)}.getOrNull()}
  val chats=remember(revision,token){runCatching{directory?.all().orEmpty()}.getOrDefault(emptyList())}
@@ -1380,7 +1381,7 @@ class MainActivity:ComponentActivity(){
     Tile("Защита","Ограничивается только текущий поток GGUF в пределах разрешённой Android маски; влияние на нативные рабочие потоки зависит от движка. При перегреве, экономии, недоступных частотах используется авто. Частоты и чужие процессы не изменяются.")
     LinkTile("Проверка моделей","Установленные модели и пробная генерация"){nav("Модели")};LinkTile("Замер скорости","Холодный и повторный запрос"){nav("Производительность")}}
    "Сеть"->{Tile("Текущее подключение",NetworkRecovery.description(applicationContext));Tile("Восстановление","Bot API ждёт появления сети Android, повторно проверяет подключение после смены Wi-Fi / мобильной сети / VPN. Маршрут задаёт Android.");Action("Проверить сеть и DNS",!busy){work{RootCenter.report(applicationContext,s)}};Action("Проверить доступность Telegram HTTPS",!busy){work{RootCenter.probeTelegram(s)}};Text("Используется текущая сеть Android, включая настроенный VPN. Тест не передаёт токен или сообщения.");Tile("Telegram",ServiceRecovery.lastFailure(s).ifBlank{AssistantService.botStatus});LinkTile("Подключение","Проверка токена и Web"){nav("Подключение Telegram")}}
-   "Фон"->{Tile("Контроль службы",RootWatchdog.describe());Flag("Watchdog","Уведомляет о долгих операциях и ставит выгрузку модели в очередь. Не убивает процесс и не повторяет отправку. GGUF проверяет срок между шагами генерации.",s,"root_watchdog",false);Tile("Восстановление",if(s.flag("bot_recovery"))"Включено" else "Выключено");Tile("Автозапуск",if(s.flag("root_boot"))"Разрешён" else "Выключен");Tile("Удержание CPU",if(s.flag("root_wake"))"Включено" else "Выключено");LinkTile("Настройки Root","Автозапуск, приоритет, удержание CPU"){nav("Root PRO")};LinkTile("Расписание","Ночной режим и пауза"){nav("Режим активности")}}
+   "Фон"->{Tile("Контроль службы",RootWatchdog.describe());Flag("Watchdog","Уведомляет о долгих операциях и ставит выгрузку модели в очередь. Не убивает процесс и не повторяет отправку. GGUF проверяет срок между шагами генерации.",s,"root_watchdog",false);Tile("Восстановление",if(s.flag("bot_recovery",true))"Включено" else "Выключено");Tile("Автозапуск",if(s.flag("root_boot"))"Разрешён" else "Выключен");Tile("Удержание CPU",if(s.flag("root_wake"))"Включено" else "Выключено");LinkTile("Настройки Root","Автозапуск, приоритет, удержание CPU"){nav("Root PRO")};LinkTile("Расписание","Ночной режим и пауза"){nav("Режим активности")}}
    else->{Flag("Ежедневное обслуживание","При запуске приложения или работающей службе: проверка свободного места, удаление только старых диагностических файлов.",s,"root_maintenance",false);Tile("Последнее обслуживание",s.get("root_maintenance_result").ifBlank{"Ещё не выполнялось"});Action("Выполнить обслуживание",!busy){work{RootMaintenance.run(applicationContext,s,true)}};Text("Проверка контрольной суммы модели");ReplyModel.installed(applicationContext).forEach{file->Action("SHA-256: "+file.name,!busy&&!running&&!downloadActive){work{RootCenter.hashModel(applicationContext,s,file.name)}}};Action("Удалить старые временные загрузки",!busy&&!running&&!downloadActive){work{RootCenter.clean(applicationContext,s)}};Text("Удаляются только незавершённые временные файлы старше суток. Лицензия, настройки, модели и база не удаляются.")}
   }
  }
