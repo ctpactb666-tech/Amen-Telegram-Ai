@@ -862,7 +862,8 @@ class MainActivity:ComponentActivity(){
  LinkTile("Память бесед","Согласившиеся участники · до 7 дней, 100 пар реплик"){archiveOpen=!archiveOpen}
  if(archiveOpen){
   val archive=remember(revision){runCatching{WebConversationArchive(s).all()}.getOrDefault(emptyList())}
-  Text("Сохранено: "+archive.size+" · только на телефоне",color=AmenMuted,fontSize=12.sp)
+  Text("Сохранено: "+archive.size+" · разрешено переносить: "+archive.count{it.portable},color=AmenMuted,fontSize=12.sp)
+ LinkTile("Архив и восстановление","Перенос памяти при переустановке"){nav("База знаний")}
   archive.takeLast(10).reversed().forEach{turn->Tile(turn.name,turn.question+"\nAI: "+turn.answer)}
   Action("Очистить память бесед",archive.isNotEmpty()){archiveDelete=true}
  }
@@ -1140,12 +1141,14 @@ class MainActivity:ComponentActivity(){
  LinkTile("Контекстная память","Отдельные временные сеансы и их очистка"){nav("Контекстная память")}
  Flag("Память собеседников","Добровольные прозвища · локально до удаления",s,"participant_memory",true)
  AmenSection("Архив памяти","Перенос знаний и обучения при переустановке")
- Tile("Защищённая копия","Папки знаний, методички, примеры, стиль и прозвища. Без токенов, сессий Telegram и архива переписки. Пароль нужен для восстановления.")
+ Tile("Защищённая копия","Знания, методички, примеры, стиль, профили, шутки, исключения ботов и разрешённые для переноса реплики за последние 7 дней. Без токенов и сессий Telegram.")
+ val portableCount=remember(revision){runCatching{WebConversationArchive(s).portableRows().size}.getOrDefault(0)}
+ Tile("История в архиве",portableCount.toString()+" разрешённых пар реплик · исходный срок хранения не продлевается")
  Action("Сохранить архив памяти",!busy&&!running&&!webRunning&&!archivePending){archivePassword="";archiveAction="export"}
  Action("Восстановить архив памяти",!busy&&!running&&!webRunning&&!archivePending){archivePassword="";archiveAction="import"}
  if(running||webRunning)Text("Останови AI перед переносом памяти.",color=AmenMuted,fontSize=12.sp)
  if(archiveAction.isNotBlank())AlertDialog(onDismissRequest={archiveAction="";archivePassword=""},title={Text(if(archiveAction=="export")"Пароль архива" else "Восстановить память?")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
- Text(if(archiveAction=="export")"Сохрани файл вне приложения. Без пароля его восстановить невозможно." else "Текущие знания, примеры и прозвища будут заменены. Импортируй только собственную копию; удалённые ранее записи могут вернуться.")
+ Text(if(archiveAction=="export")"Сохрани файл вне приложения. Без пароля его восстановить невозможно." else "Текущая память будет заменена. Импортируй только собственную копию, не возвращай записи участников, отозвавших согласие. После переноса потребуется новое согласие на обработку сообщений.")
  OutlinedTextField(archivePassword,{archivePassword=it.take(128)},label={Text("Пароль (от 8 символов)")},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth())
  }},confirmButton={TextButton(enabled=archivePassword.length>=8,onClick={val export=archiveAction=="export";archiveAction="";archivePending=true;if(export)exportArchive.launch("amen-memory-"+java.time.LocalDate.now()+".amenmem") else importArchive.launch(arrayOf("application/octet-stream","*/*"))}){Text("Продолжить")}},dismissButton={TextButton(onClick={archiveAction="";archivePassword=""}){Text("Отмена")}})
  AmenSection("Игнорирование ботов","Без ответов и передачи сообщений в модель")

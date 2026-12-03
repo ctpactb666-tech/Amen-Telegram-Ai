@@ -39,24 +39,40 @@ internal object MemoryArchiveCrypto {
  }
 }
 internal object MemoryArchive {
- val plainKeys=KnowledgeFolder.entries.map{it.key}+listOf("style","public_facts","reply_tone")
- val secretKeys=listOf("learning_examples","learned_manuals_v1","shared_learning_guidance_v1","participant_aliases_v1",OwnerContactPolicy.KEY,PrivateMemoryRules.KEY)
+ val plainKeys=KnowledgeFolder.entries.map{it.key}+listOf("style","public_facts","reply_tone","ignored_bot_ids","observed_bot_ids")
+ val secretKeys=listOf("learning_examples","learned_manuals_v1","shared_learning_guidance_v1","participant_aliases_v1",OwnerContactPolicy.KEY,PrivateMemoryRules.KEY,WebConversationArchive.KEY)
  val flagKeys=listOf("participant_memory","owner_style_enabled","learning","learn_examples","public_examples","web_learning_cloud","reply_social_emoji","creator_manual_seed_v1","amen_product_manual_seed_v1","scm_customer_role_v1","scm_roles_corrected_v2","scm_roles_corrected_v3")
  fun export(s:Store,password:CharArray):ByteArray{
   LearnedManuals(s).all()
   val plain=JSONObject();plainKeys.forEach{plain.put(it,s.get(it))}
-  val secret=JSONObject();secretKeys.forEach{secret.put(it,s.secret(it))}
+  val secret=JSONObject();secretKeys.filterNot{it==WebConversationArchive.KEY}.forEach{secret.put(it,s.secret(it))}
+  val conversations=JSONArray();WebConversationArchive(s).portableRows().forEach{r->conversations.put(JSONObject().put("scope",r.scope).put("config",r.config).put("sender",r.sender).put("name",r.name).put("question",r.question).put("answer",r.answer).put("at",r.at).put("portable",true))}
+  secret.put(WebConversationArchive.KEY,conversations.toString())
   val flags=JSONObject();flagKeys.forEach{flags.put(it,s.flag(it,it in listOf("participant_memory","learning","learn_examples","reply_social_emoji")))}
-  val payload=JSONObject().put("version",1).put("plain",plain).put("secret",secret).put("flags",flags)
+  val payload=JSONObject().put("version",2).put("plain",plain).put("secret",secret).put("flags",flags)
   return MemoryArchiveCrypto.seal(payload.toString().toByteArray(Charsets.UTF_8),password)
+ }
+ internal fun validatedConversations(raw:String,now:Long):String{
+  val rows=JSONArray(raw.ifBlank{"[]"});require(rows.length()<=100)
+  val filtered=JSONArray()
+  for(i in 0 until rows.length()){
+   val o=rows.getJSONObject(i)
+   require(o.getString("scope").matches(Regex("""-?[1-9][0-9]{0,18}\|(?:[1-9][0-9]{0,18})?""")))
+   val sender=o.getString("sender");require(sender=="private"||sender.matches(Regex("[1-9][0-9]{0,18}")))
+   require(o.getString("config").length in 1..2048&&o.getString("name").length<=64&&o.getString("question").length in 1..500&&o.getString("answer").length<=900)
+   val at=o.getLong("at")
+   if(o.optBoolean("portable",false)&&at>0&&now-at in 0L..SharedConversationPolicy.RETENTION)filtered.put(o)
+  }
+  return filtered.toString()
  }
  fun restore(s:Store,bytes:ByteArray,password:CharArray){
   val decoded=MemoryArchiveCrypto.open(bytes,password)
   val payload=try{JSONObject(String(decoded,Charsets.UTF_8))}finally{decoded.fill(0)}
-  require(payload.getInt("version")==1){"Неподдерживаемая версия архива"}
+  require(payload.getInt("version") in 1..2){"Неподдерживаемая версия архива"}
   val p=payload.getJSONObject("plain");val e=payload.getJSONObject("secret");val f=payload.getJSONObject("flags")
-  val plain=plainKeys.associateWith{p.getString(it).also{v->require(v.length<=100000)}}
-  val secret=secretKeys.associateWith{if(it==OwnerContactPolicy.KEY||it==PrivateMemoryRules.KEY)e.optString(it,"") else e.getString(it)}
+  val plain=plainKeys.associateWith{p.optString(it,"").also{v->require(v.length<=100000);if(it=="ignored_bot_ids"||it=="observed_bot_ids")require(v.isBlank()||v.trim().split(Regex("[,;\\s]+")).all{id->id.matches(Regex("[1-9][0-9]{0,18}"))})}}
+  val secret=secretKeys.associateWith{if(it==OwnerContactPolicy.KEY||it==PrivateMemoryRules.KEY||it==WebConversationArchive.KEY)e.optString(it,"") else e.getString(it)}.toMutableMap()
+  secret[WebConversationArchive.KEY]=validatedConversations(secret.getValue(WebConversationArchive.KEY),System.currentTimeMillis())
   OwnerContactPolicy.parse(secret.getValue(OwnerContactPolicy.KEY))
   PrivateMemoryRules.parse(secret.getValue(PrivateMemoryRules.KEY))
   fun rows(key:String)=JSONArray(secret.getValue(key).ifBlank{"[]"})

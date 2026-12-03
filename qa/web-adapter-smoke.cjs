@@ -176,7 +176,7 @@ function smoke(source, log) {
  invite.state.message="Отменить";
  assert(invite.api.snapshot(it,"11",armedAt,true,false,false,rules).command==="@leave:777","cancel stops individual dialogue");
  const granted={...cr,members:["777"],cloudMembers:["777"],conversation:true};cl.state.customNotice=cloudNotice;assert(cl.api.snapshot(ct,"11",armedAt,true,false,false,granted).command==="@group:777:Да","ordinary yes after consent stays conversation");
- const ordinary=cl.api.snapshot(ct,"11",armedAt,true,false,false,granted);cl.input.textContent="";cl.input.innerText="";assert(cl.api.prepare({...ct,...ordinary},"Да, конечно")==="prepared","ordinary yes verified after consent");
+ const ordinary=cl.api.snapshot(ct,"11",armedAt,true,false,false,granted);cl.input.textContent="";cl.input.innerText="";assert(cl.api.prepare({...ct,...ordinary},"Да, конечно")==="reply-mismatch","ordinary yes after consent requires confirmed native reply");
  const mobile=fixture(false,true),md=mobile.api.inspect();assert(mobile.api.prepareNotice(md)==="prepared","touch invitation prepared");assert(mobile.api.commitNotice(md)==="submitted"&&mobile.state.downs===1&&mobile.state.clicks===0,"touch sends mousedown once without click");
  const confirmed=fixture(),cd={...confirmed.api.inspect(),mid:"11"};assert(confirmed.api.confirmSent(cd,"Ответ")==="pending","incoming message cannot confirm sending");
  confirmed.state.outgoing=true;confirmed.bubble.classList.contains=x=>x==="is-out";confirmed.state.message="Ответ";assert(confirmed.api.confirmSent(cd,"Ответ")==="observed","new matching outgoing message detected");assert(confirmed.api.confirmSent({...cd,mid:"12"},"Ответ")==="pending","old outgoing message does not confirm sending");

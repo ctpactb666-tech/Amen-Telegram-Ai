@@ -4,7 +4,7 @@ import android.os.SystemClock
 import java.net.URI
 
 internal object WebModelChoice {
- const val LOCAL_NOTICE="AI: Хочешь пообщаться? Я ИИ. С твоего согласия новые реплики и мои ответы сохраняются на телефоне до 7 дней и используются в беседе согласившихся участников. Ответь «Да», если согласен общаться, или «Нет» / «Отмена», если не хочешь. В любой момент напиши «Отменить», чтобы отключить ответы и удалить память беседы."
+ const val LOCAL_NOTICE="AI: Хочешь пообщаться? Я ИИ. С твоего согласия новые реплики и мои ответы сохраняются на телефоне до 7 дней и используются в беседе согласившихся участников. Ответь «Да», если согласен общаться, или «Нет» / «Отмена», если не хочешь. В любой момент напиши «Отменить», чтобы отключить ответы и удалить память беседы. Разрешённые реплики могут входить в зашифрованную резервную копию для восстановления на устройстве владельца; срок хранения остаётся 7 дней."
  val providers=listOf("Groq","OpenRouter","Gemini","OpenAI","Mistral AI","Grok / xAI","DeepSeek","Свой сервер")
  data class Online(val provider:String,val model:String)
  fun encode(provider:String,model:String)="online:"+provider+"|"+model
@@ -29,7 +29,7 @@ internal object WebModelChoice {
   val o=online(value)?:return null
   val endpoint=endpoint(s,o)?:return null
   val host=URI(endpoint).host
-  return "Хочешь пообщаться? Я ИИ. С твоего согласия новые реплики, имя и контекст согласившихся участников обрабатывает "+o.provider+(if(o.provider=="Свой сервер")" ("+host+")" else "")+". Реплики и мои ответы сохраняются на телефоне до 7 дней. Ответь «Да», если согласен общаться, или «Нет» / «Отмена», если не хочешь. В любой момент напиши «Отменить», чтобы отключить ответы и удалить память беседы."
+  return "Хочешь пообщаться? Я ИИ. С твоего согласия новые реплики, имя и контекст согласившихся участников обрабатывает "+o.provider+(if(o.provider=="Свой сервер")" ("+host+")" else "")+". Реплики и мои ответы сохраняются на телефоне до 7 дней. Ответь «Да», если согласен общаться, или «Нет» / «Отмена», если не хочешь. В любой момент напиши «Отменить», чтобы отключить ответы и удалить память беседы. Разрешённые реплики могут входить в зашифрованную резервную копию для восстановления на устройстве владельца; срок хранения остаётся 7 дней."
  }
  fun cloudNotice(s:Store,value:String):String=cloudBody(s,value)?.let{LocalReplyProtocol.webDisclose(it)}.orEmpty()
  fun consentConfig(s:Store,value:String):String?=online(value)?.let{o->endpoint(s,o)?.let{value+"|"+it}}
@@ -106,7 +106,7 @@ internal class WebOnlineSession {
   games.confirm(k,question,answer,now)
   if(k in contextGrants&&k in grants)turns.record(k,question,answer,now)
   if(archiveGranted(s,t,who,model)){
-   runCatching{WebConversationArchive(s).add(SharedTurn(SharedConversationPolicy.scope(t),archiveConfig(s,model),who,name.ifBlank{"Участник "+who.takeLast(4)},question,answer.removePrefix("Amen AI: ").removePrefix("AI: "),System.currentTimeMillis()))}.onFailure{s.log("Память беседы: не удалось сохранить реплику")}
+   runCatching{WebConversationArchive(s).add(SharedTurn(SharedConversationPolicy.scope(t),archiveConfig(s,model),who,name.ifBlank{"Участник "+who.takeLast(4)},question,answer.removePrefix("Amen AI: ").removePrefix("AI: "),System.currentTimeMillis(),portable=true))}.onFailure{s.log("Память беседы: не удалось сохранить реплику")}
   }
  }
  fun noticeOnce(t:WebReplyPolicy.Target,sender:String,config:String)=notices.add(key(t,sender,config))
