@@ -285,6 +285,24 @@ function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
  if(allowAi&&ordinary&&privateChat&&text&&!text.startsWith('/')&&text.length<=500)return '@text:'+text;
  return '';
 }
+// Read only message metadata until the current run's cursor is reached.
+function catchUp(expected,after,armedAt){
+ const c=destination();
+ if(!c||!expected||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title)return 'changed';
+ if(composerGuard(c)||c.input.textContent.trim()||c.input.querySelector('img,video,svg,[data-document-id]'))return 'blocked';
+ if(!/^\d+$/.test(after)||!Number.isSafeInteger(armedAt))return 'blocked';
+ const rows=chatBubbles(c).sort((a,b)=>a.dataset.mid.length-b.dataset.mid.length||a.dataset.mid.localeCompare(b.dataset.mid));
+ if(!rows.length)return 'unavailable';
+ const oldest=rows[0],stamp=Number(oldest.dataset.timestamp)*1000;
+ if(!before(after,oldest.dataset.mid)||stamp<=Math.max(armedAt,Date.now()-300000))return 'covered';
+ const scrolls=Array.from(c.chat.querySelectorAll('.bubbles .scrollable,.bubbles.scrollable')).filter(e=>visible(e)&&typeof e.scrollBy==='function'&&e.scrollHeight>e.clientHeight+1);
+ if(scrolls.length!==1)return 'unavailable';
+ const scroll=scrolls[0];scroll.scrollBy({top:-Math.max(200,Math.round(scroll.clientHeight*.85)),behavior:'auto'});
+ return 'loading';
+}
+function alreadyAnswered(c,row){
+ return chatBubbles(c).some(b=>outgoing(b)&&before(row.mid,b.dataset.mid)&&sameMessageId(c,row.mid,b.dataset.replyToMid)&&(!b.dataset.replyToPeerId||b.dataset.replyToPeerId===c.target.peer)&&/^(AI:|Amen AI:|🤖 Amen AI)/u.test(messageText(b)));
+}
 function snapshot(expected,after,armedAt,allowAi,ordinary=false,allowVoice=false,group=null){
  const c=current();
  if(!c)return null;
@@ -300,11 +318,12 @@ function snapshot(expected,after,armedAt,allowAi,ordinary=false,allowVoice=false
  const now=Date.now();
  const candidates=chatBubbles(c).filter(b=>{
   const stamp=Number(b.dataset.timestamp)*1000;
-  return before(after,b.dataset.mid)&&Number.isSafeInteger(stamp)&&stamp>=armedAt&&stamp<=now+1000&&now-stamp<=120000;
+  return before(after,b.dataset.mid)&&Number.isSafeInteger(stamp)&&stamp>=armedAt&&stamp<=now+1000&&now-stamp<=300000;
  }).sort((a,b)=>a.dataset.mid.length-b.dataset.mid.length||a.dataset.mid.localeCompare(b.dataset.mid));
  let last=c;
  for(const bubble of candidates){
   const row={...c,bubble,mid:bubble.dataset.mid,stamp:bubble.dataset.timestamp};last=row;
+  if(alreadyAnswered(c,row))continue;
   if(ignoredSender(row,group)){const bot=botIdentity(row);if(bot)return {...result(row,''),observedBotId:bot};continue;}
   const cmd=command(row,allowAi,ordinary,allowVoice,group);
   if(cmd)return result(row,cmd);
@@ -456,5 +475,5 @@ function navigate(expected,nextRoute){
  location.hash=nextRoute;
  return 'navigation-requested';
 }
-return {snapshot,send,prepare,commit,inspect,navigate,diagnose,voiceRead,openSavedRoute,prepareNotice,commitNotice,confirmSent,afterSend,recoverDraft};
+return {snapshot,send,prepare,commit,inspect,navigate,diagnose,voiceRead,openSavedRoute,prepareNotice,commitNotice,confirmSent,afterSend,recoverDraft,catchUp};
 })()

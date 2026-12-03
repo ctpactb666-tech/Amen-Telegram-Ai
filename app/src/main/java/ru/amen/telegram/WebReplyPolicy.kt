@@ -6,8 +6,8 @@ object WebReplyPolicy {
   fun valid()=peer.matches(Regex("-?[1-9][0-9]{0,18}"))&&
    (topic.isEmpty()||topic.matches(Regex("[1-9][0-9]{0,18}")))&&route.startsWith("#")&&route.length in 2..256
  }
- // The request must first be observed within 30 seconds. Allow bounded local inference time; the DOM destination and message are checked again before sending.
- const val MAX_RESPONSE_AGE_MS=120000L
+ // The request must first be observed during the current run within five minutes. Allow bounded local inference time; the DOM destination and message are checked again before sending.
+ const val MAX_RESPONSE_AGE_MS=300000L
  const val MAX_ROTATION_CHATS=20
  // Faster checks for larger lists; keep the existing message freshness gate.
  fun rotationDwell(count:Int,economy:Boolean):Long=if(count<=6){if(economy)15000L else 7000L}else{if(economy)6000L else 2500L}
@@ -55,5 +55,5 @@ object WebReplyPolicy {
  const val NOTICE="Это автоматический помощник Amen AI. Если согласен на разовую обработку только своего вопроса локальной моделью на устройстве владельца, отправь /amen_ai_yes и вопрос. Не отправляй чужие данные или секреты. Нет облачной обработки, записи вопроса на диск или обучения. Ответ виден в этом чате. Для обычных сообщений напиши «Согласен на локальные ответы ИИ» (в личке или выбранном топике при включённых правилах). Согласие действует только в текущем сеансе; в группе ответы видны всем. Для отзыва напиши «Отключить ответы ИИ». В личном чате /amen_ai_chat — обычные сообщения без памяти в текущем сеансе; /amen_ai_dialog — согласие на обычные сообщения и хранение последнего вопроса и ответа только в ОЗУ до 5 минут для продолжения беседы; /amen_ai_voice — согласие на расшифровку одного следующего голосового на серверах Telegram и локальный ответ (в течение двух минут). /amen_revoke — отзыв согласия. Без записи текста на диск Amen; контекст очищается при отзыве и завершении сеанса."
  fun query(text:String):String?=listOf(CONSENT,"/amen_ai_yes ").firstOrNull{text.startsWith(it)}?.let{text.removePrefix(it).trim()}?.takeIf{it.isNotEmpty()&&it.length<=500}
  fun eligible(target:Target,current:Target,mid:Long,baseline:Long,stamp:Long,armedAt:Long,now:Long)=
-  target.valid()&&target==current&&mid>baseline&&stamp>=armedAt&&stamp<=now+1000L&&now-stamp<=120000L
+  target.valid()&&target==current&&mid>baseline&&stamp>=armedAt&&stamp<=now+1000L&&now-stamp<=MAX_RESPONSE_AGE_MS
 }

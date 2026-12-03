@@ -588,6 +588,7 @@ class TelegramWebActivity:Activity(){
     val contextual=mutableSetOf<WebReplyPolicy.Target>()
     val voiceConsent=mutableMapOf<WebReplyPolicy.Target,Long>()
     var switchedAt=android.os.SystemClock.elapsedRealtime()
+    var catchUpBudget=0
     label.text="Работает: "+first.title+" · "+if(useAi)"ожидаю новые сообщения" else "локальный ИИ выключен"
     while(isActive&&active&&epoch==generation){
      delay(1200)
@@ -604,11 +605,17 @@ class TelegramWebActivity:Activity(){
       visibleTarget=first.target;visibleTitle=first.title
       modelLabel.text="ИИ открытого чата: "+modelFor(first.target)
       last=baselines[first.target]?:0L
-      switchedAt=android.os.SystemClock.elapsedRealtime()
+      switchedAt=android.os.SystemClock.elapsedRealtime();catchUpBudget=4
       connectionLabel.text="Telegram Web · "+first.title
       label.text="Чат "+(rotation.indexOfFirst{it.target==first.target}+1)+"/"+rotation.size+" · "+first.title
      }
      if(!ActivityGate.allowed(s)){privateConsent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear();continue}
+     if(catchUpBudget>0){
+      val raw=withTimeoutOrNull(3000){eval("("+adapter+").catchUp("+first.expected().toString()+","+JSONObject.quote(last.toString())+","+armedAt+")")}.orEmpty()
+      val state=runCatching{JSONTokener(raw).nextValue() as? String}.getOrNull()
+      if(state=="loading"){catchUpBudget--;delay(450);switchedAt=android.os.SystemClock.elapsedRealtime();continue}
+      catchUpBudget=0
+     }
      if(useAi&&first.target.peer.startsWith("-")&&s.flag("web_group_dialog",false)&&groupDialogue.invitePending(first.target,modelFor(first.target))){
       groupDialogue.markAttempt(first.target,modelFor(first.target))
       label.text="Отправляю приглашение · "+first.title
@@ -671,7 +678,7 @@ class TelegramWebActivity:Activity(){
      if(next.command!=LocalReplyProtocol.HELP&&(!useAi||!localReady(first.target)||modelFor(first.target)!=replyModel))continue
      if(next.command.startsWith("@group:")&&groupDialogue.query(first.target,next.command)==null)continue
      if(next.command=="@private-invite"){if(!groupDialogue.invitePending(first.target,modelFor(first.target)))continue;groupDialogue.markAttempt(first.target,modelFor(first.target))}
-     val out=if(next.command=="@private-invite")answer else LocalReplyProtocol.webDisclose(answer)
+     val out=if(next.command=="@private-invite")answer else LocalReplyProtocol.webDisclose(GroupReplyAddress.format(next.command,next.senderName,answer))
      if(LearnedManuals(s).revision()!=manualVersion)continue
      if(next.command.startsWith("@manual:")&&groupDialogue.manualAnswer(first.target,next.command)!=answer)continue
      if(next.command.startsWith("@scm:")&&groupDialogue.scmAnswer(first.target,next.command)!=answer)continue

@@ -54,7 +54,7 @@ class WebReplyPolicyTest {
   assertTrue(WebReplyPolicy.sendFailure("draft-exists").contains("черновик"))
   assertTrue(WebReplyPolicy.httpFailure(429).contains("429"))
  }
- @Test fun localInferenceHasBoundedTime(){assertEquals(120000L,WebReplyPolicy.MAX_RESPONSE_AGE_MS)}
+ @Test fun localInferenceHasBoundedTime(){assertEquals(300000L,WebReplyPolicy.MAX_RESPONSE_AGE_MS)}
  @Test fun consentIsExplicit(){
   assertNull(WebReplyPolicy.query("Привет"))
   assertNull(WebReplyPolicy.query("/amen_ai_local Привет"))

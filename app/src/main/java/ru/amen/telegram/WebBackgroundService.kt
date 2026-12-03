@@ -158,6 +158,7 @@ class WebBackgroundService:Service(){
   if(!baselines.containsKey(row.target))baselines[row.target]=0L
   var switched=android.os.SystemClock.elapsedRealtime()
   var lastSend=0L
+  var catchUpBudget=if(selected.size>1)4 else 0
   while(currentCoroutineContext().isActive&&permitted()){
    acquire(60000L)
    delay(idleDelay())
@@ -183,7 +184,13 @@ class WebBackgroundService:Service(){
      if(state!="navigation-requested"){sendIssue(state,row.title);switched=android.os.SystemClock.elapsedRealtime();continue}
      row=other;current=awaitTarget(row)
      if(!baselines.containsKey(row.target))baselines[row.target]=0L
-     switched=android.os.SystemClock.elapsedRealtime()
+     switched=android.os.SystemClock.elapsedRealtime();catchUpBudget=4
+    }
+    if(catchUpBudget>0){
+     val cursor=baselines[row.target]?:0L
+     val state=call("catchUp",current.expected().toString()+","+JSONObject.quote(cursor.toString())+","+armed)
+     if(state=="loading"){catchUpBudget--;delay(450);switched=android.os.SystemClock.elapsedRealtime();continue}
+     catchUpBudget=0
     }
     if(row.target.peer.startsWith("-")&&s.flag("web_group_dialog",false)&&groupDialogue.invitePending(row.target,model(row))){
      groupDialogue.markAttempt(row.target,model(row))
@@ -258,7 +265,7 @@ class WebBackgroundService:Service(){
       if(LearnedManuals(s).revision()!=session.manualVersion)continue
       if(cmd.startsWith("@manual:")&&groupDialogue.manualAnswer(row.target,cmd)!=answer)continue
       if(cmd.startsWith("@scm:")&&groupDialogue.scmAnswer(row.target,cmd)!=answer)continue
-      val result=send(next,if(cmd=="@private-invite")answer else LocalReplyProtocol.webDisclose(answer),row)
+      val result=send(next,if(cmd=="@private-invite")answer else LocalReplyProtocol.webDisclose(GroupReplyAddress.format(cmd,next.senderName,answer)),row)
       if(!WebReplyPolicy.canContinueAfterSend(result)){sendIssue(result,row.title);if(failed||gone)connectionFailure(lastLoadError);lastSend=System.currentTimeMillis();continue}
        if(result=="submitted"){s.put("web_background_last_send_issue","");recovered()}
        lastSend=System.currentTimeMillis()
