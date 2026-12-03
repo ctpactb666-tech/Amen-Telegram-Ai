@@ -49,6 +49,9 @@ class TelegramWebActivity:Activity(){
  private var capturePrompted=false
  private var privacyJob:Job?=null
  private var privacyAttempted=false
+ private lateinit var loginContinue:Button
+ private var loginConfirmed=false
+ private fun loginWizard()=intent.getBooleanExtra("web_login_wizard",false)
  private var visibleTitle=""
  private fun dp(value:Int)=(value*resources.displayMetrics.density+0.5f).toInt()
  private fun buttonStyle(button:Button,primary:Boolean=false){
@@ -115,7 +118,7 @@ class TelegramWebActivity:Activity(){
      return u.scheme!="https"||u.host!="web.telegram.org"||u.port !in listOf(-1,443)||!u.path.orEmpty().startsWith("/k/")
     }
     override fun onPageStarted(view:WebView,url:String?,favicon:android.graphics.Bitmap?){
-     pageEpoch++;pageLoading=true;pageFailed=false;visibleTarget=null
+     pageEpoch++;pageLoading=true;pageFailed=false;visibleTarget=null;loginConfirmed=false;if(::loginContinue.isInitialized)loginContinue.isEnabled=false
      inspectJob?.cancel();inspectJob=null
      if(job!=null)halt("Страница изменилась · запусти снова")
      s.put("web_last_check","loading");connectionLabel.text="Загрузка Telegram Web…";updateControls()
@@ -143,6 +146,8 @@ class TelegramWebActivity:Activity(){
    }
   }
   val back=Button(this).apply{text="‹ Меню";setOnClickListener{finish()}}
+  loginContinue=Button(this).apply{text="Продолжить настройку";visibility=if(loginWizard())View.VISIBLE else View.GONE;isEnabled=false;setOnClickListener{if(loginConfirmed){CookieManager.getInstance().flush();s.setFlag("web_login_confirmed",true);s.putDurable("web_setup_step","1");finish()}}}
+  buttonStyle(loginContinue,true)
   settingsButton=Button(this).apply{text="Настройки"}
   fun row(vararg buttons:Button)=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;buttons.forEach{button->addView(button,LinearLayout.LayoutParams(0,-2,1f).apply{setMargins(dp(3),dp(3),dp(3),dp(3))})}}
   listOf(back,settingsButton,capture,inspect,arm,stop,rotate,favorites,pin,chatSettings,savedButton,retry,modelButton).forEach{buttonStyle(it,it===arm||it===pin)}
@@ -152,7 +157,7 @@ class TelegramWebActivity:Activity(){
   val guide=TextView(this).apply{setTextColor(Color.WHITE);text="Отправитель: личный аккаунт. После согласия собеседники пишут обычные сообщения. Тест связи не требует модели.";setPadding(dp(4),dp(8),dp(4),dp(8))}
   details.addView(guide);details.addView(modelLabel);details.addView(modelButton);details.addView(ai);listOf(chatSettings,savedButton,rotate,capture,retry).forEach{button->details.addView(button,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(6)})}
   settingsButton.setOnClickListener{showSettings()}
-  box.addView(row(back,settingsButton));box.addView(connectionLabel);box.addView(label)
+  box.addView(row(back,settingsButton));box.addView(connectionLabel);box.addView(label);box.addView(loginContinue)
   chatActions=row(pin,favorites);replyActions=row(inspect,arm,stop)
   box.addView(chatActions);box.addView(replyActions)
   box.addView(web,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
@@ -258,7 +263,7 @@ class TelegramWebActivity:Activity(){
   val chosen=visibleTarget?.let{selectedChats[it]==visibleTitle&&allowedSaved(it,visibleTitle)}==true
   arm.isEnabled=idle&&chosen&&WebPrivacyPolicy.ready(s);inspect.isEnabled=idle&&chosen;pin.isEnabled=idle&&visibleTarget!=null;favorites.isEnabled=idle;rotate.isEnabled=idle&&WebPrivacyPolicy.ready(s);chatSettings.isEnabled=idle;savedButton.isEnabled=idle;settingsButton.isEnabled=available
   stop.isEnabled=job!=null
-  if(::chatActions.isInitialized){chatActions.visibility=if(visibleTarget!=null||job!=null||selectedChats.isNotEmpty())View.VISIBLE else View.GONE;replyActions.visibility=if(visibleTarget!=null||job!=null)View.VISIBLE else View.GONE}
+  if(::chatActions.isInitialized){chatActions.visibility=if(!loginWizard()&&(visibleTarget!=null||job!=null||selectedChats.isNotEmpty()))View.VISIBLE else View.GONE;replyActions.visibility=if(!loginWizard()&&(visibleTarget!=null||job!=null))View.VISIBLE else View.GONE}
   pin.text=if(chosen)"Чат выбран ✓" else "Выбрать чат"
   retry.isEnabled=available
   val savedCount=runCatching{bookmarks.all().size}.getOrDefault(selectedChats.size)
@@ -419,6 +424,15 @@ class TelegramWebActivity:Activity(){
    while(isActive&&active){
     if(job==null&&inspectJob?.isActive!=true&&privacyJob?.isActive!=true&&WebReplyPolicy.canInspect(active,pageLoading,pageFailed,hasWindowFocus())&&!rendererGone){
      val checkedEpoch=pageEpoch
+     if(loginWizard()){
+      val state=withTimeoutOrNull(2500){eval("(function(){const v=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!==\"hidden\"&&getComputedStyle(e).display!==\"none\";return v(document.querySelector(\"#page-chats\"))&&!document.body.classList.contains(\"has-auth-pages\")?\"ready\":document.body.classList.contains(\"has-auth-pages\")?\"login\":\"loading\"})()")}.orEmpty()
+      val loginState=runCatching{JSONTokener(state).nextValue() as? String}.getOrNull()
+      loginConfirmed=loginState=="ready";loginContinue.isEnabled=loginConfirmed
+      if(loginState=="login"){s.setFlag("web_login_confirmed",false);if(WebPrivacyPolicy.mode(s)!="keep")s.putDurable(WebPrivacyPolicy.VERIFIED,"")}
+      connectionLabel.text=if(loginConfirmed)"Telegram подключён · вход подтверждён" else if(loginState=="login")"Войди через QR-код или номер телефона" else "Ожидаю загрузки Telegram"
+      label.text=if(loginConfirmed)"Нажми «Продолжить настройку»" else "Используй официальный экран входа Telegram"
+      delay(1500);continue
+     }
      val d=withTimeoutOrNull(2500){destination()}
      if(job!=null||inspectJob?.isActive==true||checkedEpoch!=pageEpoch||!hasWindowFocus()){delay(3000);continue}
      visibleTarget=d?.target;visibleTitle=d?.title.orEmpty()
@@ -543,7 +557,7 @@ class TelegramWebActivity:Activity(){
    }finally{if(active){inspectJob=null;updateControls()}}
   }
  }
- override fun onResume(){super.onResume();if(!::web.isInitialized)return;active=true;if(::web.isInitialized&&!rendererGone){restoreSaved();applyKeepScreen();applyCapturePreference();web.onResume();refreshModel();updateControls();monitorConnection();web.post{if(active&&!isFinishing){if(intent.getBooleanExtra("web_privacy_apply",false)||!WebPrivacyPolicy.ready(s))applyPrivacy() else askCaptureOnce()}}}}
+ override fun onResume(){super.onResume();if(!::web.isInitialized)return;active=true;if(::web.isInitialized&&!rendererGone){restoreSaved();applyKeepScreen();applyCapturePreference();web.onResume();refreshModel();updateControls();monitorConnection();web.post{if(active&&!isFinishing){if(!loginWizard()){if(intent.getBooleanExtra("web_privacy_apply",false)||!WebPrivacyPolicy.ready(s))applyPrivacy() else askCaptureOnce()}}}}}
  override fun onPause(){if(!::web.isInitialized){super.onPause();return};active=false;privacyJob?.cancel();privacyJob=null;privacyAttempted=false;s.put("web_last_check",if(pageFailed)"error" else "closed");statusJob?.cancel();statusJob=null;inspectJob?.cancel();inspectJob=null;window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);ai.isChecked=false;halt("Автоответчик остановлен: Web закрыт или не активен. Чаты и модели сохранены.");if(!rendererGone){web.onPause();CookieManager.getInstance().flush()};super.onPause()}
  override fun onDestroy(){halt("");scope.cancel();if(::web.isInitialized&&!rendererGone){(web.parent as? ViewGroup)?.removeView(web);web.destroy()};super.onDestroy()}
  private fun halt(message:String){

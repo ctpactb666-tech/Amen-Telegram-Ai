@@ -8,7 +8,7 @@ internal object ChatArtifactPolicy {
  data class Request(val kind:String,val prompt:String)
  private val pattern=Regex("""^\s*(?:создай|сделай|сгенерируй|подготовь|нарисовать|создать|сгенерировать|сделать|нарисуй|нарисуешь|нарисуете|сделаешь|создашь|create|generate|make)\s+(?:мне\s+)?(pdf|пдф|txt|текстовый файл|картинку|картину|изображение|рисунок|image|picture)\s*[:—-]?\s+(.+)$""",setOf(RegexOption.IGNORE_CASE,RegexOption.DOT_MATCHES_ALL))
  fun parse(query:String):Request?{
-  val m=pattern.matchEntire(query.trim().replace(Regex("(?i)^можешь\\s+"),"").trimEnd('?'))?:return null
+  val m=pattern.matchEntire(query.trim().replace(Regex("^можешь\\s+",RegexOption.IGNORE_CASE),"").trimEnd('?'))?:return null
   val kind=when(m.groupValues[1].lowercase(java.util.Locale.ROOT)){"pdf","пдф"->"pdf";"txt","текстовый файл"->"txt";else->"image"}
   val prompt=m.groupValues[2].trim()
   return if(prompt.isNotBlank()&&prompt.length<=500)Request(kind,prompt) else null

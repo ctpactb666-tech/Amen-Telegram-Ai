@@ -71,10 +71,10 @@ import androidx.compose.ui.unit.sp
   var answer by remember(pack?.id,rule?.id){mutableStateOf(rule?.answer.orEmpty())}
   var publicUse by remember(pack?.id,rule?.id){mutableStateOf(pack?.publicUse?:false)}
   var error by remember{mutableStateOf("")}
-  AlertDialog(onDismissRequest={editing=false},title={Text(if(rule!=null)"Изменить ответ" else "Новый учебный материал")},text={Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-   OutlinedTextField(title,{title=it},label={Text("Название набора")},singleLine=true)
-   OutlinedTextField(questions,{questions=it},label={Text("Варианты вопроса, каждый с новой строки")},minLines=3)
-   OutlinedTextField(answer,{answer=it},label={Text("Проверенный ответ")},minLines=4)
+  AlertDialog(onDismissRequest={editing=false},title={Text(if(rule!=null)"Изменить ответ" else "Новый учебный материал")},text={Column(Modifier.fillMaxWidth().heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+   OutlinedTextField(title,{title=it},label={Text("Название набора")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+   OutlinedTextField(questions,{questions=it},label={Text("Варианты вопроса")},supportingText={Text("Каждый вариант с новой строки")},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=5)
+   OutlinedTextField(answer,{answer=it},label={Text("Проверенный ответ")},modifier=Modifier.fillMaxWidth(),minLines=3,maxLines=7)
    Row(verticalAlignment=Alignment.CenterVertically){Checkbox(publicUse,{publicUse=it});Text("Разрешить публичную справку и использование в автоответах",fontSize=12.sp)}
    Text("В автоответах используй только сведения, которые можно сообщать другим людям.",fontSize=11.sp,color=AmenMuted)
    if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
