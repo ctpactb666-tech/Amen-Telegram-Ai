@@ -9,6 +9,17 @@ object WebReplyPolicy {
  // The request must first be observed during the current run within five minutes. Allow bounded local inference time; the DOM destination and message are checked again before sending.
  const val MAX_RESPONSE_AGE_MS=300000L
  const val MAX_ROTATION_CHATS=20
+ fun selectedTargetsReady(targets:List<Target>)=targets.size in 1..MAX_ROTATION_CHATS&&targets.all{it.valid()}&&targets.distinct().size==targets.size
+ /** Round-robin across explicitly enabled groups and personal chats; never open unselected peers. */
+ fun nextSelectedTarget(current:Target,available:List<Target>,requested:Target?=null,returnTo:Target?=null):Target?{
+  val allowed=available.filter{it.valid()}.distinct()
+  if(requested!=null&&requested!=current&&requested in allowed)return requested
+  if(returnTo!=null&&returnTo!=current&&returnTo in allowed)return returnTo
+  if(allowed.isEmpty())return null
+  val index=allowed.indexOf(current)
+  val next=allowed[(index+1)%allowed.size]
+  return next.takeUnless{it==current}
+ }
  // Account-wide automatic send budget, including service and consent replies.
  const val AUTO_SEND_INTERVAL_MS=10000L
  const val AUTO_REPLY_MIN_AGE_MS=5000L

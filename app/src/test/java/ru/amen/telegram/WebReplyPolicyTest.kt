@@ -2,6 +2,23 @@ package ru.amen.telegram
 import org.junit.Test
 import org.junit.Assert.*
 class WebReplyPolicyTest {
+ @Test fun selectedPrivateChatsDoNotRequireGroup(){
+  val a=WebReplyPolicy.Target("123","","#123")
+  val b=WebReplyPolicy.Target("124","","#124")
+  val g=WebReplyPolicy.Target("-125","7","#-125_7")
+  assertTrue(WebReplyPolicy.selectedTargetsReady(listOf(a)))
+  assertTrue(WebReplyPolicy.selectedTargetsReady(listOf(a,b)))
+  assertTrue(WebReplyPolicy.selectedTargetsReady(listOf(a,g)))
+  assertFalse(WebReplyPolicy.selectedTargetsReady(emptyList()))
+  assertFalse(WebReplyPolicy.selectedTargetsReady(listOf(a,a)))
+  assertNull(WebReplyPolicy.nextSelectedTarget(a,listOf(a)))
+  assertEquals(b,WebReplyPolicy.nextSelectedTarget(a,listOf(a,b)))
+  assertEquals(a,WebReplyPolicy.nextSelectedTarget(b,listOf(a,b)))
+  assertEquals(g,WebReplyPolicy.nextSelectedTarget(a,listOf(a,g)))
+  assertEquals(b,WebReplyPolicy.nextSelectedTarget(g,listOf(g,a,b),b))
+  assertEquals(g,WebReplyPolicy.nextSelectedTarget(b,listOf(g,a,b),returnTo=g))
+  assertEquals(a,WebReplyPolicy.nextSelectedTarget(g,listOf(g,a),b))
+ }
  @Test fun automaticSendBudget(){
   assertEquals(0L,WebReplyPolicy.autoSendWait(1000L,0L))
   assertEquals(10000L,WebReplyPolicy.autoSendWait(20000L,20000L))

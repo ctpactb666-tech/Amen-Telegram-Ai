@@ -219,7 +219,7 @@ class MainActivity:ComponentActivity(){
   if(WebBackgroundService.running||AssistantService.running)return
   val selected=webBookmarks.filter{it.enabled}
   if(!WebPrivacyPolicy.ready(s)){webStep(1);nav("Telegram Web без API");status="Сначала примени выбранную видимость в Telegram";return}
-  if(PrivateChatPriority.normal(selected.map{it.target}).isEmpty()){webStep(5);nav("Telegram Web без API");status="Выбери группу или топик для обхода";return}
+  if(selected.isEmpty()){webStep(5);nav("Telegram Web без API");status="Выбери хотя бы один личный чат, группу или топик";return}
   if(selected.size>WebReplyPolicy.MAX_ROTATION_CHATS){webStep(5);nav("Telegram Web без API");status="Выбери до "+WebReplyPolicy.MAX_ROTATION_CHATS+" чатов";return}
   if(selected.any{!WebModelChoice.ready(this@MainActivity,s,it.model.ifBlank{ReplyModel.webDefault(s)})}){webStep(3);nav("Telegram Web без API");status="Назначь доступную онлайн или локальную модель";return}
   if(!s.flag("consent_platform_permission")){webStep(4);nav("Telegram Web без API");return}
@@ -417,8 +417,8 @@ class MainActivity:ComponentActivity(){
    }
    6->{
     AmenPermissionRow("Уведомления",notifications,if(notifications)"Готово" else "Необязательно для запуска")
-    val chatsReady=selected.size in 1..WebReplyPolicy.MAX_ROTATION_CHATS&&PrivateChatPriority.normal(selected.map{it.target}).isNotEmpty()
-    val modelsReady=chatsReady&&selected.all{WebModelChoice.ready(this@MainActivity,s,it.model.ifBlank{webModel})}
+    val chatsReady=WebReplyPolicy.selectedTargetsReady(selected.map{it.target})
+    val modelsReady=selected.isNotEmpty()&&selected.all{WebModelChoice.ready(this@MainActivity,s,it.model.ifBlank{webModel})}
     AmenPermissionRow("Чаты",chatsReady,selected.size.toString()+" выбрано")
     AmenPermissionRow("Модели",modelsReady,if(modelsReady)"Готовы" else "Назначь модели выбранным чатам")
     Tile("Как работает служба","После запуска можно вернуться в меню или свернуть приложение. Рабочий Web показывает именно окно службы. При сбое подключения статус и причина отображаются отдельно.")
@@ -628,7 +628,7 @@ class MainActivity:ComponentActivity(){
  var reopen by remember{mutableStateOf<WebBookmark?>(null)}
  var removeWeb by remember{mutableStateOf<WebBookmark?>(null)}
  var expandedWeb by rememberSaveable{mutableStateOf("")}
- Tile(if(webKind==0)"Обход групп и топиков" else "Разрешённые пользователи",if(webKind==0)"AI проверяет выбранные группы по очереди." else "AI открывает личку по просьбе этого участника. Без входящего сообщения ничего не отправляет.")
+ Tile(if(webKind==0)"Обход групп и топиков" else "Разрешённые пользователи",if(webKind==0)"AI проверяет выбранные группы по очереди." else "AI проверяет выбранные личные чаты, даже если группы не выбраны. Отвечает только на новые входящие сообщения с учётом согласия и правил чата.")
  webBookmarks.filter{it.target.peer.startsWith("-")== (webKind==0)}.groupBy{it.target.peer}.forEach{(peer,rows)->
  val groupName=rows.firstOrNull{it.target.topic.isBlank()}?.title?:if(peer.startsWith("-"))"Группа "+peer else rows.first().title
  if(groupName.contains(webSearch,true)||rows.any{it.title.contains(webSearch,true)}){
@@ -642,7 +642,7 @@ class MainActivity:ComponentActivity(){
   Column(Modifier.background(Brush.horizontalGradient(listOf(if(row.enabled)cyan.copy(alpha=.07f) else violet.copy(alpha=.035f),Color.Transparent))).padding(horizontal=10.dp,vertical=6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
     AmenAvatar(row.title,peer.startsWith("-"))
-    Column(Modifier.weight(1f).clickable{if(webRunning)nav("Рабочий Web") else reopen=row}){Text(row.title,fontWeight=FontWeight.SemiBold,fontSize=14.sp,maxLines=2,overflow=TextOverflow.Ellipsis);Text(if(row.target.topic.isNotBlank())"Топик "+row.target.topic else if(peer.startsWith("-"))"Группа" else "Личка · по запросу",color=AmenMuted,fontSize=11.sp);Text(if(row.enabled&&!peer.startsWith("-"))"● Разрешён · по запросу" else if(row.enabled&&webFresh&&ready)"● AI активен" else if(row.enabled)"● Разрешён · "+if(ready)"ожидание запуска" else "настроить модель" else "○ Ответы выключены",color=if(row.enabled&&webFresh&&ready)AmenGreen else AmenMuted,fontSize=11.sp)}
+    Column(Modifier.weight(1f).clickable{if(webRunning)nav("Рабочий Web") else reopen=row}){Text(row.title,fontWeight=FontWeight.SemiBold,fontSize=14.sp,maxLines=2,overflow=TextOverflow.Ellipsis);Text(if(row.target.topic.isNotBlank())"Топик "+row.target.topic else if(peer.startsWith("-"))"Группа" else "Личный чат",color=AmenMuted,fontSize=11.sp);Text(if(row.enabled&&webFresh&&ready)"● AI активен" else if(row.enabled)"● Разрешён · "+if(ready)"ожидание запуска" else "настроить модель" else "○ Ответы выключены",color=if(row.enabled&&webFresh&&ready)AmenGreen else AmenMuted,fontSize=11.sp)}
     Switch(row.enabled,{enabled->runCatching{WebBookmarks(s).setEnabled(peer,row.target.topic,enabled)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить"}},enabled=!webRunning,modifier=Modifier.scale(.85f),colors=SwitchDefaults.colors(checkedTrackColor=Color(0xFF009E72),checkedThumbColor=Color.White))
     IconButton(onClick={expandedWeb=if(expandedWeb==rowKey)"" else rowKey},modifier=Modifier.size(42.dp)){Icon(Icons.Outlined.Settings,"Настройки чата",tint=cyan)}
    }

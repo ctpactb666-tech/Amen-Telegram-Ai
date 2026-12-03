@@ -153,8 +153,8 @@ class WebBackgroundService:Service(){
   val contextual=session.contextual
   val voiceConsent=session.voiceConsent
   val targets=selected.map{it.target}
-  val regular=PrivateChatPriority.normal(targets)
-  check(regular.isNotEmpty()){"Выбери группу или топик для работы. Пользователи открываются только по запросу."}
+  val regular=targets
+  check(WebReplyPolicy.selectedTargetsReady(regular)){"Выбери хотя бы один личный чат, группу или топик."}
   var row=selected.first{it.target==regular.first()}
   var current=connectInitial(row)
   s.put("web_background_error","")
@@ -186,7 +186,7 @@ class WebBackgroundService:Service(){
     val now=android.os.SystemClock.elapsedRealtime()
     if(pendingPrivate!=null||returnGroup!=null&&checkedPrivate||returnGroup==null&&now-switched>=WebReplyPolicy.rotationDwell(regular.size,idleDelay()>3000)){
      val available=targets.filter{(skipped[it]?:0L)<=now||it==row.target||it==returnGroup}
-     val dest=PrivateChatPriority.next(row.target,available,pendingPrivate,returnGroup)
+     val dest=WebReplyPolicy.nextSelectedTarget(row.target,available,pendingPrivate,returnGroup)
      val other=selected.firstOrNull{it.target==dest}
      if(other==null){pendingPrivate=null;switched=now}else{
      check(allowed(other)){"Один из чатов отключён"}
@@ -212,7 +212,7 @@ class WebBackgroundService:Service(){
      catchUpBudget=0
     }
     val last=baselines[row.target]?:current.mid
-    val next=read(current,last,armed,true,row.target in consent,s.flag("web_voice_premium",true)&&(voiceConsent[row.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(row.target,model(row),onlineSession,returnGroup!=null||regular.size==1&&regular.first()==row.target))
+    val next=read(current,last,armed,true,row.target in consent,s.flag("web_voice_premium",true)&&(voiceConsent[row.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(row.target,model(row),onlineSession,true))
     if(next==null||next.target!=row.target||next.title!=row.title){
      if(next!=null){consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear()}
      publish("Web не подтверждает чат · ожидание")

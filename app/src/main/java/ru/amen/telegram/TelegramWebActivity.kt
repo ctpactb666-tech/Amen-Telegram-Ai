@@ -610,7 +610,7 @@ class TelegramWebActivity:Activity(){
   if(!active||job!=null||visibleTarget==null)return
   if(!WebPrivacyPolicy.ready(s)){label.text="Сначала примени выбранный статус в мастере Web";return}
   val selected=runCatching{bookmarks.all().filter{it.enabled}}.getOrDefault(emptyList())
-  if(PrivateChatPriority.normal(selected.map{it.target}).isEmpty()){label.text="Выбери группу или топик для обхода";return}
+  if(selected.isEmpty()){label.text="Выбери хотя бы один личный чат, группу или топик";return}
   if(selected.size !in 1..WebReplyPolicy.MAX_ROTATION_CHATS){label.text="Выбери от одного до "+WebReplyPolicy.MAX_ROTATION_CHATS+" чатов";return}
   if(selected.any{!WebModelChoice.ready(this,s,it.model.ifBlank{ReplyModel.webDefault(s)})}){label.text="Назначь установленную модель выбранным чатам";return}
   if(!s.flag("consent_platform_permission")){label.text="Проверь разрешение платформы в мастере Web";return}
@@ -665,8 +665,8 @@ class TelegramWebActivity:Activity(){
     var returnGroup:WebReplyPolicy.Target?=null
     var checkedPrivate=false
     val targets=rotation.map{it.target}
-    val regular=PrivateChatPriority.normal(targets)
-    if(!first.target.peer.startsWith("-")||rotation.isNotEmpty()&&first.target !in regular)error("Начни с выбранной группы или топика.")
+    val regular=targets
+    if(rotation.isNotEmpty()&&first.target !in regular)error("Начни с выбранного личного чата, группы или топика.")
     label.text="Работает: "+first.title+" · "+if(useAi)"ожидаю новые сообщения" else "локальный ИИ выключен"
     while(isActive&&active&&epoch==generation){
      delay(1200)
@@ -675,7 +675,7 @@ class TelegramWebActivity:Activity(){
      if(AssistantService.running||ConnectionProfile.WEB !in ConnectionProfiles.selected(s))error("Web отключён или запущена другая служба Amen")
      if(!allowedSaved(first.target,first.title))error("Этот чат больше не разрешён в настройках.")
      if(rotation.isNotEmpty()&&(pendingPrivate!=null||returnGroup!=null&&checkedPrivate||returnGroup==null&&android.os.SystemClock.elapsedRealtime()-switchedAt>=WebReplyPolicy.rotationDwell(regular.size,false))){
-      val dest=PrivateChatPriority.next(first.target,targets,pendingPrivate,returnGroup)
+      val dest=WebReplyPolicy.nextSelectedTarget(first.target,targets,pendingPrivate,returnGroup)
       val nextTarget=rotation.firstOrNull{it.target==dest}
       if(nextTarget==null){pendingPrivate=null;switchedAt=android.os.SystemClock.elapsedRealtime()}else{
       baselines[first.target]=last
@@ -697,7 +697,7 @@ class TelegramWebActivity:Activity(){
       if(state=="loading"){catchUpBudget--;delay(450);switchedAt=android.os.SystemClock.elapsedRealtime();continue}
       catchUpBudget=0
      }
-     val next=withTimeoutOrNull(3000){snapshot(first,last,armedAt,useAi,first.target in privateConsent,s.flag("web_voice_premium",true)&&(voiceConsent[first.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(first.target,modelFor(first.target),onlineSession,returnGroup!=null||rotation.isEmpty()||regular.size==1&&regular.first()==first.target))}?:error("Web-интерфейс изменился или чат закрыт")
+     val next=withTimeoutOrNull(3000){snapshot(first,last,armedAt,useAi,first.target in privateConsent,s.flag("web_voice_premium",true)&&(voiceConsent[first.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(first.target,modelFor(first.target),onlineSession,true))}?:error("Web-интерфейс изменился или чат закрыт")
      if(next.target!=first.target||next.title!=first.title)error("Выбран другой чат или топик. Запусти снова.")
      groupDialogue.rememberNotice(first.target,modelFor(first.target),next.noticeRef,next.noticeStamp)
      if(next.pending){label.text="Распознаю согласие · "+first.title;if(returnGroup!=null&&android.os.SystemClock.elapsedRealtime()-switchedAt>15000L)checkedPrivate=true;continue}
