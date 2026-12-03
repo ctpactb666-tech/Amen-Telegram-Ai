@@ -89,7 +89,7 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
   val who=id(command)?:return null
   if(who in (declined[t]?:emptySet<String>()))return null
   if(!WebChatRules(s).get(t).selected(parts[2].substringBefore('.')))return null
-  return LearnedManuals(s).publicAnswer(parts[2],parts[3])
+  return if(AssistancePolicy.blocked(parts[3]))AssistancePolicy.REDIRECT else LearnedManuals(s).publicAnswer(parts[2],parts[3])?.let(AssistancePolicy::filter)
  }
  fun query(t:WebReplyPolicy.Target,command:String):String?{
   if(!command.startsWith("@group:")||!s.flag("web_group_dialog",false)||!t.peer.startsWith("-")||!WebChatRules(s).get(t).openConversation())return null

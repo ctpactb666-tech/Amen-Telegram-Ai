@@ -770,6 +770,12 @@ class MainActivity:ComponentActivity(){
  Tile("Vision-модель",VisionTools.selected(s).ifBlank{"Не выбрана. Сначала настрой онлайн-модель."})
  visionOptions.forEach{choice->if(choice!=VisionTools.selected(s))TextButton(enabled=!running&&!webRunning&&!busy,onClick={s.putDurable("vision_model",choice);revision++}){Text("Выбрать "+WebModelChoice.label(choice))}}
  Text("Выбирай модель с поддержкой image_url. OpenRouter openrouter/free может подбирать бесплатную Vision-модель; квота ограничена.",fontSize=12.sp,color=AmenMuted)
+ if(VisionTools.selected(s)!=VisionTools.FREE){
+  Action("Выбрать бесплатную Vision OpenRouter",!running&&!webRunning&&!busy){
+   s.putDurable("vision_model",VisionTools.FREE);s.setFlag(ModelPolicy.freeKey("OpenRouter","openrouter/free"),true);revision++
+  }
+ }
+ Tile("Для Telegram Web","Назначь выбранную Vision-модель нужным чатам и включи Vision. Для облака понадобится действующий ключ и новое согласие участника.")
  if(!running&&!webRunning)Flag("Vision в Telegram Web","Только выбранная модель и новое согласие на обработку медиа",s,"web_vision",false)
  LinkTile("Документы и изображения","PDF / TXT / фото · ручная отправка"){nav("Черновики")}
  if(webSelected){
@@ -1108,8 +1114,9 @@ class MainActivity:ComponentActivity(){
  Action("Повернуть фото на 90° · бесплатно",!busy&&attached!=null){val uri=attached!!;scope.launch{workBusy=true;try{fileResult=withContext(Dispatchers.IO){AmenFiles.rotate(this@MainActivity,uri)};fileType="image/jpeg";status="Фото готово"}catch(e:Exception){status="Не удалось обработать фото"}finally{workBusy=false}}}
  OutlinedTextField(imageModel,{imageModel=it.take(180)},label={Text("Модель генерации OpenRouter")},placeholder={Text("ID модели из каталога")},modifier=Modifier.fillMaxWidth(),singleLine=true)
  Text("Генерация и AI-редактирование могут расходовать баланс OpenRouter. Без отдельного подтверждения не запускаются.",fontSize=12.sp,color=AmenMuted)
- Action("Создать / изменить изображение",!busy&&question.isNotBlank()&&imageModel.isNotBlank()){confirmImage=true}
- if(confirmImage)AlertDialog(onDismissRequest={confirmImage=false},title={Text("Разрешить платный запрос?")},text={Text("Запрос будет отправлен OpenRouter: "+imageModel+". Выбранное фото, если есть, станет референсом. Проверь цену и разрешение на передачу данных.")},confirmButton={TextButton(onClick={
+ if(!VisionTools.generationAllowed(s))Tile("Генерация отключена","Текущий режим моделей запрещает платные запросы. PDF, TXT и поворот фото доступны бесплатно.")
+ Action("Создать / изменить изображение",!busy&&VisionTools.generationAllowed(s)&&question.isNotBlank()&&imageModel.isNotBlank()){confirmImage=true}
+ if(confirmImage)AlertDialog(onDismissRequest={confirmImage=false},title={Text("Разрешить платный запрос?")},text={Text("Запрос будет отправлен OpenRouter: "+imageModel+". Выбранное фото, если есть, станет референсом. Проверь цену и разрешение на передачу данных. Запрос может стоить денег.")},confirmButton={TextButton(onClick={
   confirmImage=false;val model=imageModel.trim();val prompt=question;val source=attached
   scope.launch{workBusy=true;status="";try{fileResult=withContext(Dispatchers.IO){
    val ref=source?.let{u->val bitmap=AmenFiles.bitmap(this@MainActivity,u);try{AmenFiles.jpeg(bitmap)}finally{bitmap.recycle()}}

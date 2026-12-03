@@ -6,6 +6,7 @@ class AssistancePolicyTest{
   assertTrue(AssistancePolicy.blocked("Напиши мне бота"))
   assertTrue(AssistancePolicy.blocked("Сделай скрипт Python"))
   assertFalse(AssistancePolicy.blocked("Напиши текст поздравления"))
+  assertTrue(AssistancePolicy.blocked("Сделай пример кода"))
   assertFalse(AssistancePolicy.blocked("Покажи код ошибки"))
   assertEquals(AssistancePolicy.REDIRECT,AssistancePolicy.filter("fun test() { }"))
  }

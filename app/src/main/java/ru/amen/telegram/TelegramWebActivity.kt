@@ -709,7 +709,7 @@ class TelegramWebActivity:Activity(){
      if(next.command.startsWith("@media:")&&!onlineSession.mediaGranted(s,first.target,onlineSession.sender(next.command).orEmpty(),replyModel))continue
      if(next.command.startsWith("@group:")&&groupDialogue.query(first.target,next.command)==null)continue
      if(next.command=="@private-invite"){if(!groupDialogue.invitePending(first.target,modelFor(first.target)))continue;groupDialogue.markAttempt(first.target,modelFor(first.target))}
-     val out=if(next.command=="@private-invite")answer else LocalReplyProtocol.webDisclose(answer)
+     val out=if(next.command=="@private-invite")answer else LocalReplyProtocol.webDisclose(AssistancePolicy.filter(answer))
      if(LearnedManuals(s).revision()!=manualVersion)continue
      if(next.command.startsWith("@manual:")&&groupDialogue.manualAnswer(first.target,next.command)!=answer)continue
      if(next.command.startsWith("@scm:")&&groupDialogue.scmAnswer(first.target,next.command)!=answer)continue

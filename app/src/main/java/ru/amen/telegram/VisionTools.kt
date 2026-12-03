@@ -4,6 +4,8 @@ import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 internal object VisionTools{
+ val FREE=WebModelChoice.encode("OpenRouter","openrouter/free")
+ fun generationAllowed(s:Store)=ModelPolicy.mode(s)==ModelMode.MANUAL
  fun mediaPrompt(command:String):String{
   val p=command.split(':',limit=4)
   require(p.size==4&&p[0]=="@media"&&p[2] in listOf("photo","gif","sticker","animation"))
@@ -30,6 +32,7 @@ internal object VisionTools{
   return AssistancePolicy.filter(result.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim()).take(2200).also{require(it.isNotBlank())}
  }
  fun generate(c:Context,s:Store,model:String,prompt:String,reference:String?):java.io.File{
+  require(generationAllowed(s)){"Платная генерация запрещена текущим режимом моделей"}
   require(model.matches(Regex("[A-Za-z0-9._:/-]{1,180}"))&&prompt.isNotBlank()&&prompt.length<=2000)
   val key=s.secret("key_OpenRouter").trim();require(key.isNotBlank()){"Настрой ключ OpenRouter"}
   val body=JSONObject().put("model",model).put("prompt",prompt)

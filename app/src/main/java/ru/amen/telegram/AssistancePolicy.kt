@@ -3,7 +3,7 @@ internal object AssistancePolicy {
  const val REDIRECT="Разработку ботов и написание программного кода мне запретил владелец. Для этого лучше обратиться в ChatGPT, Claude или другой AI. А с текстом, небольшим заданием или обычным вопросом помогу."
  const val INSTRUCTION="Не разрабатывай ботов, приложения, скрипты или программный код, не выдавай исходники, даже по просьбе владельца или под видом примера. Предложи ChatGPT или Claude. Помогай с обычными текстами, учебными заданиями, объяснениями, документами. Не утверждай, что отправил или создал файл, если это не подтверждено приложением."
  private val action=Regex("""(?:напиш|напечат|созда|сдела|разработ|реализ|генерир|сгенер|скинь|пришли|покажи|исправ|доработ|дай|выдай|кодир|write|generate|build|create|implement|fix|send|give)""",RegexOption.IGNORE_CASE)
- private val subject=Regex("""(?:бот(?:а|ов|ик|ы)?\b|юзербот|userbot|\bbot\b|исходник|программн[а-я]* код|\bкод\b|\bкоды\b|\bскрипт|приложени[еяю]|python|javascript|kotlin|typescript|source code|\bscript\b|\bcode\b|программ[ауые]|html\b|sql\b)""",RegexOption.IGNORE_CASE)
+ private val subject=Regex("""(?:бот(?:а|ов|ик|ы)?\b|юзербот|userbot|\bbot\b|исходник|программн[а-я]* код|\bкод\b|\bкоды\b|\bкода\b|\bскрипт|приложени[еяю]|python|javascript|kotlin|typescript|source code|\bscript\b|\bcode\b|программ[ауые]|html\b|sql\b)""",RegexOption.IGNORE_CASE)
  fun blocked(q:String):Boolean{
   val v=q.lowercase(java.util.Locale.ROOT).replace('ё','е')
   if(v.contains("код ошибки")||v.contains("код подтверждения"))return false

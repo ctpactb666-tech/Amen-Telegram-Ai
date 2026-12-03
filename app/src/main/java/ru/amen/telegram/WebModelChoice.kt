@@ -34,7 +34,7 @@ internal object WebModelChoice {
  fun cloudNotice(s:Store,value:String):String=cloudBody(s,value)?.let{LocalReplyProtocol.webDisclose(it)}.orEmpty()
  fun consentConfig(s:Store,value:String):String?=online(value)?.let{o->endpoint(s,o)?.let{value+"|"+it}}
  fun configured(s:Store)=providers.mapNotNull{p->s.get("model_"+p).trim().takeIf{it.isNotBlank()}?.let{encode(p,it)}?.takeIf{online(it)!=null}}
- fun options(context:Context,s:Store)=configured(s)+ReplyModel.installed(context).map{it.name}
+ fun options(context:Context,s:Store)=(configured(s)+listOf(VisionTools.selected(s)).filter{it.isNotBlank()}+ReplyModel.installed(context).map{it.name}).distinct()
  fun fallback(context:Context,s:Store):String{
   if(!s.flag("web_auto_fallback",true))return ""
   return s.get("web_local_fallback").takeIf{ReplyModel.ready(context,it)}?:ReplyModel.installed(context).singleOrNull()?.name.orEmpty()
@@ -127,7 +127,7 @@ internal class WebOnlineSession {
   }
   if(AssistancePolicy.blocked(query))return AssistancePolicy.REDIRECT
   if(rule.mode=="general"&&participant!=null)PrivateMemoryRules.answer(s,target,participant,query)?.let{return AssistancePolicy.filter(it)}
-  LearnedManuals(s).direct(query,rule::selected)?.let{return it}
+  LearnedManuals(s).direct(query,rule::selected)?.let{return AssistancePolicy.filter(it)}
   if(!rule.openConversation())return null
   val who=sender(command)
   val gameKey=who?.let{key(target,it,WebModelChoice.consentConfig(s,model)?:model)}
