@@ -264,6 +264,7 @@ class MainActivity:ComponentActivity(){
  val screenWidth=maxWidth
  val plan=LayoutPolicy.plan(screenWidth.value.toInt(),left,right,page=="Добро пожаловать")
  val width=plan.wide
+ val wizardPage=page=="Telegram Web без API"&&!webRunning
  val splitTop=horizontal?.let{with(density){(it.bounds.top-origin.y).toDp()}}?.coerceIn(0.dp,maxHeight)
  val splitBottom=horizontal?.let{with(density){(it.bounds.bottom-origin.y).toDp()}}?.coerceIn(0.dp,maxHeight)
  val upperOnly=splitTop!=null&&splitBottom!=null&&splitTop>=maxHeight-splitBottom
@@ -274,11 +275,16 @@ class MainActivity:ComponentActivity(){
   Surface(color=panel,modifier=Modifier.width(plan.railDp.dp).fillMaxHeight()){
    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(40.dp));Column{Text("AMEN",fontSize=19.sp,fontWeight=FontWeight.Bold,color=AmenWhite);Text("TELEGRAM AI",fontSize=10.sp,color=cyan)}}
-    AmenStatus(running||webFresh)
-    HorizontalDivider(Modifier.padding(vertical=8.dp))
-    tabs.forEach{t->SideNav(if(t=="Модели")"AI" else t,"",activeTab==t){tabNav(t)}}
-    HorizontalDivider(Modifier.padding(vertical=8.dp))
-    listOf("Обучение","Правила ответов","Ресурсы","Помощь").forEach{t->SideNav(t,"›",page==t){nav(t)}}
+    if(wizardPage){
+     AmenWizardRail(webSetupStep){webStep(it)}
+     TextButton(onClick={nav("Главная")}){Text("Выйти из мастера")}
+    }else{
+     AmenStatus(running||webFresh)
+     HorizontalDivider(Modifier.padding(vertical=8.dp))
+     tabs.forEach{t->SideNav(if(t=="Модели")"AI" else t,"",activeTab==t){tabNav(t)}}
+     HorizontalDivider(Modifier.padding(vertical=8.dp))
+     listOf("Обучение","Правила ответов","Помощь").forEach{t->SideNav(t,"›",page==t){nav(t)}}
+    }
    }
   }
   if(plan.gapDp>0)Spacer(Modifier.width(plan.gapDp.dp))
@@ -288,7 +294,7 @@ class MainActivity:ComponentActivity(){
  if((page !in tabs||botHub&&page!="Бот") && page!="Добро пожаловать")IconButton(onClick={nav(backDestination())}){Icon(Icons.Outlined.ArrowBack,contentDescription="Назад",tint=cyan)}
  if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(34.dp));Column{Text(androidx.compose.ui.text.buildAnnotatedString{append("Amen Telegram ");pushStyle(androidx.compose.ui.text.SpanStyle(color=cyan));append("AI");pop()},fontSize=17.sp,lineHeight=21.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text("Твой Telegram-помощник",fontSize=10.sp,color=AmenMuted,maxLines=1)}}}else Text(if(botHub&&page!="Бот")"Бот · "+(botSections.firstOrNull{it.first==page}?.second?:page) else if(page=="Telegram Business")"Подключение бота" else if(page=="Отправитель")"Панель подключения" else if(page=="Инструменты")"Поддержка и система" else if(page=="Модели"||page=="Обучение")"AI" else page,fontSize=if(screenWidth<360.dp)17.sp else 19.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
  if(page=="Главная"&&!width)AmenStatus(if(webSelected)webFresh else running&&!AssistantService.botDiscoveryOnly,activeText="Активен",inactiveText=if(webRunning||running)"Ожидание" else "Стоп")
- if(!width&&page=="Главная")IconButton(onClick={nav("Root PRO")}){Icon(Icons.Outlined.StarOutline,contentDescription="Бесплатный Root PRO",tint=cyan)}
+ if(page=="Главная")IconButton(onClick={nav("Настройки")}){Icon(Icons.Outlined.Settings,contentDescription="Настройки",tint=cyan)}
  }
  if(botHub&&page!="Бот")Surface(color=panel,modifier=Modifier.fillMaxWidth()){
  Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
@@ -340,12 +346,7 @@ class MainActivity:ComponentActivity(){
   Action("Открыть рабочий чат"){nav("Рабочий Web")}
   Action("Остановить для изменения настроек"){stopWeb()}
  }else{
-  Text("ШАГ "+(webSetupStep+1)+" ИЗ "+stages.size,color=AmenBlue,fontSize=12.sp,fontWeight=FontWeight.Bold)
-  LinearProgressIndicator(progress={(webSetupStep+1)/stages.size.toFloat()},modifier=Modifier.fillMaxWidth(),color=AmenBlue,trackColor=AmenBorder)
-  Text(stages[webSetupStep],fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
-   stages.forEachIndexed{i,title->Box(Modifier.weight(1f).height(32.dp).background(if(i==webSetupStep)Brush.horizontalGradient(listOf(Color(0xFF0875DC),Color(0xFF8733DD))) else Brush.horizontalGradient(listOf(panel,panel)),RoundedCornerShape(9.dp)).border(1.dp,if(i==webSetupStep)cyan else AmenBorder,RoundedCornerShape(9.dp)).clickable{webStep(i)},contentAlignment=Alignment.Center){Text((i+1).toString(),color=if(i==webSetupStep)Color.White else AmenMuted,fontWeight=FontWeight.Bold,fontSize=12.sp)}}
-  }
+  AmenWizardHeader(webSetupStep,!width){webStep(it)}
   var advanced by rememberSaveable(webSetupStep){mutableStateOf(false)}
   when(webSetupStep){
    0->{
@@ -630,10 +631,25 @@ class MainActivity:ComponentActivity(){
  val personalLists by PersonalDirectory.state.collectAsState()
  val allowedGroups=if(SenderPolicy.mode(s)==SenderMode.PERSONAL)personalLists.chats.count{it.kind=="group"&&PersonalPermissions.enabled(s,personalLists.owner,"group",it.id)} else remember(revision){runCatching{val token=s.secret("bot");if(token.isBlank())0 else ChatDirectory(s,token).let{d->d.all().count{it.group&&it.topic==0L&&d.enabled(it)}}}.getOrDefault(0)}
  val knowledgeCount=remember(revision){KnowledgeFolders.count(s)+runCatching{LearningStore(s).examples().count{it.enabled}}.getOrDefault(0)+runCatching{LearnedManuals(s).active().sumOf{it.rules.size}}.getOrDefault(0)}
- AmenPower(running||webSelected&&webRunning,autoReply=if(webSelected)webFresh&&ActivityGate.allowed(s) else s.flag("auto_send")&&ActivityGate.allowed(s)&&!AssistantService.botDiscoveryOnly,animate=motion,onClick={toggleAssistant()})
- AmenMetrics(s.repliesToday(),if(webSelected&&showWeb)webBookmarks.count{it.enabled} else allowedGroups,knowledgeCount,if(webSelected)"разрешено\nчатов и тем" else "разрешено\nгрупп")
- AmenShortcuts(listOf(AmenShortcut("Подключение","Telegram Web / Бот","Подключение Telegram"),AmenShortcut("Обучение","Методички и знания","Обучение"),AmenShortcut("Модели AI","Онлайн и локальные","Модели"),AmenShortcut("Статистика","Ответы, токены и активность","Статистика ИИ")),nav=nav)
- if(webSelected)Action(if(webRunning)"Открыть рабочий чат" else "Настроить Telegram Web"){nav(if(webRunning)"Рабочий Web" else "Telegram Web без API")}
+ val serviceActive=if(webSelected)webRunning else running
+ val repliesActive=if(webSelected)webFresh&&ActivityGate.allowed(s) else running&&s.flag("auto_send")&&ActivityGate.allowed(s)&&!AssistantService.botDiscoveryOnly
+ val connectionReady=if(webSelected)webFresh else running&&!AssistantService.botDiscoveryOnly
+ val enabledWeb=webBookmarks.filter{it.enabled}
+ val mainModel=if(webSelected)ReplyModel.webDefault(s) else ReplyModel.botDefault(s)
+ val reserve=if(webSelected)WebModelChoice.fallback(this@MainActivity,s) else ""
+ val chatSummary=if(webSelected)"Группы: "+enabledWeb.count{it.target.peer.startsWith("-")&&it.target.topic.isBlank()}+" · темы: "+enabledWeb.count{it.target.topic.isNotBlank()}+" · личные: "+enabledWeb.count{!it.target.peer.startsWith("-")} else "Группы: "+allowedGroups
+ AmenHomeConnection(activeProfile?.label?:"Telegram не выбран",connectionReady,webSelected&&s.flag("web_login_confirmed"),onClick={nav(if(webSelected)"Telegram Web без API" else "Подключение Telegram")})
+ if(width)AmenHomeBanner(serviceActive,repliesActive){toggleAssistant()} else AmenPower(serviceActive,repliesActive,motion){toggleAssistant()}
+ AmenDashboardTiles(listOf(
+  AmenShortcut("Модели AI",WebModelChoice.label(mainModel).ifBlank{"Не выбрана"}+(if(reserve.isNotBlank())"\nРезерв: "+reserve else ""),"Модели"),
+  AmenShortcut("Обучение и память",knowledgeCount.toString()+" материалов и примеров","Обучение"),
+  AmenShortcut("Разрешения",if(webSelected)"Уведомления и фоновая работа" else "Параметры приложения",if(webSelected)"Фоновый Web" else "Настройки"),
+  AmenShortcut("Привязанные чаты",chatSummary,"Чаты")
+ ),nav)
+ LinkTile("Диагностика",if(webSelected)webServiceStatus.ifBlank{"Проверка соединения и службы"} else "Проверка подключения и готовности"){nav("Диагностика")}
+ AmenMetrics(s.repliesToday(),if(webSelected)enabledWeb.size else allowedGroups,knowledgeCount,if(webSelected)"разрешено\nчатов и тем" else "разрешено\nгрупп")
+ if(webSelected)Action(if(webRunning)"Открыть рабочий Telegram" else "Мастер настройки"){nav(if(webRunning)"Рабочий Web" else "Telegram Web без API")}
+ else if(activeProfile==null)Action("Начать настройку"){nav("Подключение Telegram")}
  if(profiles.size>1||activeProfile==null&&profiles.isNotEmpty())LinkTile("Активное подключение",activeProfile?.label?:"Выбери режим"){nav("Отправитель")}
 
  if(running&&AssistantService.botDiscoveryOnly)Tile("Поиск обычного бота","Это не Web. Автоответы отключены.")
@@ -656,13 +672,13 @@ class MainActivity:ComponentActivity(){
  var webSearch by remember{mutableStateOf("")}
  AmenSearch(webSearch){webSearch=it}
  var webKind by rememberSaveable{mutableIntStateOf(0)}
- if(webKind !in 0..1)webKind=0
- FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("Группы и топики ("+webBookmarks.count{it.target.peer.startsWith("-")}+")","Пользователи ("+webBookmarks.count{!it.target.peer.startsWith("-")}+")").forEachIndexed{i,t->AmenFilter(webKind==i,onClick={webKind=i},label={Text(t)})}}
+ if(webKind !in 0..3)webKind=0
+ FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("Все","Группы","Топики","Личные").forEachIndexed{i,t->AmenFilter(webKind==i,onClick={webKind=i},label={Text(t)})}}
  var reopen by remember{mutableStateOf<WebBookmark?>(null)}
  var removeWeb by remember{mutableStateOf<WebBookmark?>(null)}
  var expandedWeb by rememberSaveable{mutableStateOf("")}
- Tile(if(webKind==0)"Обход групп и топиков" else "Разрешённые пользователи",if(webKind==0)"AI проверяет выбранные группы по очереди." else "AI проверяет выбранные личные чаты, даже если группы не выбраны. Отвечает только на новые входящие сообщения с учётом согласия и правил чата.")
- webBookmarks.filter{it.target.peer.startsWith("-")== (webKind==0)}.groupBy{it.target.peer}.forEach{(peer,rows)->
+ Text("Активных: "+webBookmarks.count{it.enabled}+" из "+webBookmarks.size+" · нажми шестерёнку для правил",color=AmenMuted,fontSize=12.sp)
+ webBookmarks.filter{when(webKind){1->it.target.peer.startsWith("-")&&it.target.topic.isBlank();2->it.target.topic.isNotBlank();3->!it.target.peer.startsWith("-");else->true}}.groupBy{it.target.peer}.forEach{(peer,rows)->
  val groupName=rows.firstOrNull{it.target.topic.isBlank()}?.title?:if(peer.startsWith("-"))"Группа "+peer else rows.first().title
  if(groupName.contains(webSearch,true)||rows.any{it.title.contains(webSearch,true)}){
  if(rows.size>1)Text(groupName,fontWeight=FontWeight.SemiBold)
@@ -699,7 +715,7 @@ class MainActivity:ComponentActivity(){
  if(webBookmarks.isEmpty())Tile("Пока нет выбранных чатов","Открой Telegram Web, зайди в группу и нажми «Выбрать чат».")
  reopen?.let{row->AlertDialog(onDismissRequest={reopen=null},title={Text("Открыть "+row.title+"?")},text={Text("Проверь, что Web использует тот же личный аккаунт. Разрешения и модель сохранены; нажми запуск в окне Web.")},confirmButton={TextButton(onClick={reopen=null;openWebBookmark(row)}){Text("Открыть")}},dismissButton={TextButton(onClick={reopen=null}){Text("Отмена")}})}
  removeWeb?.let{row->AlertDialog(onDismissRequest={removeWeb=null},title={Text("Удалить закладку?")},text={Text(row.title+" · сама группа в Telegram не изменится.")},confirmButton={TextButton(onClick={runCatching{WebBookmarks(s).remove(row.target.peer,row.target.topic)}.onSuccess{revision++}.onFailure{status="Ошибка удаления"};removeWeb=null}){Text("Удалить")}},dismissButton={TextButton(onClick={removeWeb=null}){Text("Отмена")}})}
- Action(if(webKind==0)"+ Выбрать группу / топик" else "+ Выбрать пользователя",!running&&!webRunning){openWeb()}
+ Action("+ Добавить чат",!running&&!webRunning){openWeb()}
  LinkTile("Правила общения","Упоминания, согласие и поддержка беседы"){nav("Правила ответов")}
  LinkTile("Настройки Web","Общая модель и запуск"){nav("Telegram Web без API")}
  }else{
@@ -917,6 +933,7 @@ class MainActivity:ComponentActivity(){
  }
  "Обучение"->ScreenContent {
  AmenAiTabs("Обучение",tabNav)
+ AmenSection("Обучение и память","Добавляй знания, исправления и методички")
  val examples=remember(revision){runCatching{LearningStore(s).examples()}.getOrDefault(emptyList())}
  val manuals=remember(revision){runCatching{LearnedManuals(s).all()}.getOrDefault(emptyList())}
  AmenLearningOverview(examples.count{it.enabled},examples.size,manuals.count{it.enabled},manuals.filter{it.enabled}.sumOf{it.rules.size})
@@ -1636,22 +1653,19 @@ class MainActivity:ComponentActivity(){
  Action("Открыть бесплатные настройки"){nav("Root PRO")}
  }
  "Настройки"->ScreenContent {
- Text("Общие параметры приложения",color=AmenMuted,fontSize=12.sp)
+ AmenSection("Настройки","Подключения, разрешения и данные")
  Text("Подключения",fontWeight=FontWeight.Bold)
  LinkTile("Telegram Web",if(webFresh)"На связи" else if(showWeb)"Выбран · настройка и проверка" else "Личный аккаунт · подключить"){nav(if(showWeb)"Telegram Web без API" else "Подключение Telegram")}
  LinkTile("Telegram Bot",if(showBot)"BotFather / Business · настройки" else "Не выбран · подключить"){nav(if(showBot)"Бот" else "Подключение Telegram")}
- LinkTile("Свой AI-помощник","HTTPS-сервер · ключ и модель"){s.put("model_tab","online");s.put("model_provider_open","Свой сервер");nav("Модели")}
  if(profiles.size>1)LinkTile("Активное подключение",activeProfile?.label?:"Выбрать отправителя"){nav("Отправитель")}
  Text("Основные",fontWeight=FontWeight.Bold)
  LinkTile("Поведение AI","Согласие, триггеры и стиль общения"){nav("Правила ответов")}
  LinkTile("Обучение и память","Методички · экономия токенов"){nav("Обучение")}
  LinkTile("Уведомления и разрешения","Статус AI, ошибки и фоновая работа"){if(showWeb)nav("Фоновый Web") else startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,packageName))}
- if(showWeb)LinkTile("Работа в фоне","Статус, батарея и разрешения"){nav("Фоновый Web")}
  LinkTile("Режим активности","Расписание и временная пауза"){nav("Режим активности")}
  Flag("Анимации интерфейса","Тёмный неон · анимация сферы",s,"ui_motion",false)
  Text("Сервис",fontWeight=FontWeight.Bold)
- LinkTile("Root PRO","Бесплатно · производительность и фон"){nav("Root PRO")}
- LinkTile("Данные и память","Управление локальными знаниями"){nav("База знаний")}
+ LinkTile("Архив и память","Сохранить или восстановить знания"){nav("База знаний")}
  LinkTile("Диагностика","Проверить подключение и готовность"){nav("Диагностика")}
  LinkTile("Статистика AI","Реальные запросы, токены и тарифы"){nav("Статистика ИИ")}
  LinkTile("Помощь","Пошаговые инструкции"){nav("Помощь")}
@@ -1659,6 +1673,8 @@ class MainActivity:ComponentActivity(){
  var extraSettings by rememberSaveable{mutableStateOf(false)}
  TextButton(onClick={extraSettings=!extraSettings},modifier=Modifier.fillMaxWidth()){Text(if(extraSettings)"Скрыть дополнительные настройки" else "Дополнительные настройки");Icon(if(extraSettings)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,null)}
  if(extraSettings){
+  LinkTile("Root PRO","Производительность и фон"){nav("Root PRO")}
+  LinkTile("Свой AI-помощник","HTTPS-сервер · ключ и модель"){s.put("model_tab","online");s.put("model_provider_open","Свой сервер");nav("Модели")}
   LinkTile("Инструменты","Поручения, черновики и журнал"){nav("Инструменты")}
   LinkTile("Ресурсы устройства","ОЗУ, нагрузка и производительность"){nav("Ресурсы")}
 
@@ -1911,7 +1927,7 @@ class MainActivity:ComponentActivity(){
  if(fraction==null)LinearProgressIndicator(Modifier.fillMaxWidth(),color=cyan) else LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth(),color=cyan)
  }}
  else if(busy||status.isNotBlank())Box(Modifier.padding(horizontal=12.dp,vertical=4.dp)){AmenResult(status,busy){status=""}}
- if(page!="Добро пожаловать"&&!width)AmenBottomBar(activeTab,running||webRunning,tabNav){toggleAssistant()}
+ if(page!="Добро пожаловать"&&!width&&!wizardPage)AmenBottomBar(activeTab,running||webRunning,tabNav){toggleAssistant()}
  }
  }
  }
@@ -1923,7 +1939,7 @@ class MainActivity:ComponentActivity(){
  private fun formatMb(bytes:Long)=String.format(java.util.Locale.getDefault(),"%.1f МБ",bytes/1048576.0)
  private fun formatNumber(n:Double)=String.format(java.util.Locale.getDefault(),"%.1f",n)
  @Composable private fun SideNav(title:String,icon:String,selected:Boolean,onClick:()->Unit){
- Surface(onClick=onClick,color=if(selected)Color(0xFF303A60) else panel,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){
+ Surface(onClick=onClick,color=if(selected)Color(0xFF0C4035) else panel,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){
  Row(Modifier.padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
  Icon(amenIcon(title),contentDescription=null,tint=if(selected)cyan else AmenMuted,modifier=Modifier.size(23.dp))
  Text(title,color=if(selected)cyan else Color(0xFFEFF4FF),fontWeight=if(selected)FontWeight.Bold else FontWeight.Normal,modifier=Modifier.weight(1f))
@@ -1943,7 +1959,7 @@ class MainActivity:ComponentActivity(){
  }
  @Composable private fun Tile(title:String,description:String){Card(colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),border=BorderStroke(1.dp,AmenBorder)){Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){Text(title,fontSize=14.sp,lineHeight=18.sp,fontWeight=FontWeight.SemiBold,color=Color(0xFFEFF4FF));Text(description,color=Color(0xFFAAB9D7),fontSize=12.sp,lineHeight=17.sp)}}}
  @Composable private fun LinkTile(title:String,description:String,action:()->Unit){
- val tint=if(title.contains("Модел",true)||title.contains("Быстрые",true)||title.contains("Обучение",true))violet else cyan
+ val tint=cyan
  Card(onClick=action,colors=CardDefaults.cardColors(containerColor=panel),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp),border=BorderStroke(1.dp,tint.copy(alpha=.28f))){
  Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(tint.copy(alpha=.07f),Color.Transparent))).padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
  Box(Modifier.size(39.dp).background(Brush.linearGradient(listOf(tint.copy(alpha=.19f),Color(0xFF081824))),RoundedCornerShape(12.dp)).border(1.dp,tint.copy(alpha=.33f),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){Icon(amenIcon(title),contentDescription=null,tint=tint,modifier=Modifier.size(22.dp))}
