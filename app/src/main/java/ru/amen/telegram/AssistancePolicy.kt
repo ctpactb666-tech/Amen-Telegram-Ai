@@ -15,8 +15,19 @@ internal object AssistancePolicy {
  }
 }
 internal object PrivateChatPriority{
- private val phrase=Regex("""(?:(?:в личк[уе]|в личн[а-я ]{0,16}(?:сообщени[яе]|чат|переписк[уе])).{0,35}(?:написал[аи]?|отправил[аи]?|скинул[аи]?|посмотри|проверь)|(?:написал[аи]?|отправил[аи]?|скинул[аи]?|посмотри|проверь).{0,35}(?:в личк[уе]|в личн[а-я ]{0,16}(?:сообщени[яе]|чат|переписк[уе])))""",RegexOption.IGNORE_CASE)
+ private val phrase=Regex("""(?:(?:в личк[уе]|в личн[а-я ]{0,16}(?:сообщени[яе]|чат|переписк[уе])).{0,35}(?:написал[аи]?|отправил[аи]?|скинул[аи]?|посмотри|проверь|загляни|зайди|глянь)|(?:написал[аи]?|отправил[аи]?|скинул[аи]?|посмотри|проверь|загляни|зайди|глянь).{0,35}(?:в личк[уе]|в личн[а-я ]{0,16}(?:сообщени[яе]|чат|переписк[уе])))""",RegexOption.IGNORE_CASE)
  fun requested(command:String)=command.startsWith("@group:")&&phrase.containsMatchIn(command.substringAfter(':').substringAfter(':'))
+ fun normal(selected:List<WebReplyPolicy.Target>):List<WebReplyPolicy.Target>{
+  val groups=selected.filter{it.peer.startsWith("-")}
+  return groups.ifEmpty{selected.takeIf{it.size==1}.orEmpty()}
+ }
+ fun next(current:WebReplyPolicy.Target,selected:List<WebReplyPolicy.Target>,pending:WebReplyPolicy.Target?,back:WebReplyPolicy.Target?):WebReplyPolicy.Target?{
+  if(pending!=null&&pending!=current&&pending in selected&&!pending.peer.startsWith("-"))return pending
+  if(back!=null&&back!=current&&back in selected&&back.peer.startsWith("-"))return back
+  val regular=normal(selected)
+  if(regular.isEmpty())return null
+  return regular[(regular.indexOf(current)+1)%regular.size].takeIf{it!=current}
+ }
  fun target(command:String,selected:List<WebReplyPolicy.Target>):WebReplyPolicy.Target?{
   if(!requested(command))return null
   val id=command.substringAfter(':').substringBefore(':')

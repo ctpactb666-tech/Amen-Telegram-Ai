@@ -14,6 +14,12 @@ class MemoryArchiveValidationTest {
   val result=JSONArray(MemoryArchive.validatedConversations(restored,now))
   assertEquals(1,result.length());assertEquals(now-1000,result.getJSONObject(0).getLong("at"))
  }
+ @Test fun durableRowsRemainAfterSevenDays(){
+  val old=now-SharedConversationPolicy.RETENTION-1
+  val raw=JSONArray().put(row(old).put("durable",true)).put(row(old)).toString()
+  val restored=JSONArray(MemoryArchive.validatedConversations(raw,now))
+  assertEquals(1,restored.length());assertTrue(restored.getJSONObject(0).getBoolean("durable"))
+ }
  @Test fun rejectInvalidScope(){
   val raw=JSONArray().put(row(now).put("scope","other chat")).toString()
   assertTrue(runCatching{MemoryArchive.validatedConversations(raw,now)}.isFailure)

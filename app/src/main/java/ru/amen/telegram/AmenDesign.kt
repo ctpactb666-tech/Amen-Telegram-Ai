@@ -541,7 +541,7 @@ internal data class AmenShortcut(val title:String,val detail:String,val target:S
      }
     }
    }
-   Text("Знания и профили сохраняются до удаления. Реплики — до 7 дней с первоначальной даты.",color=AmenMuted,fontSize=12.sp)
+   Text("Знания и новые разрешённые реплики сохраняются до удаления. Старые согласия сохраняют прежний срок.",color=AmenMuted,fontSize=12.sp)
    HorizontalDivider(color=AmenBorder)
    Text("Последняя копия: "+lastExport,color=AmenWhite,fontSize=12.sp)
    Text("Последнее восстановление: "+lastImport,color=AmenMuted,fontSize=12.sp)

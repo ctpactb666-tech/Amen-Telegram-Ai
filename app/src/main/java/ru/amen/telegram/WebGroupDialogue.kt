@@ -10,11 +10,11 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
  fun clear(){members.clear();helpUntil.clear()}
  fun clearHelp(){helpUntil.clear()}
  private fun noticeKey(t:WebReplyPolicy.Target,model:String):String {
-  val config=WebModelChoice.consentConfig(s,model)?:return "web_notice_v4_local_"+t.peer+"_"+t.topic
+  val config=WebModelChoice.consentConfig(s,model)?:return "web_notice_v5_local_"+t.peer+"_"+t.topic
   val digest=java.security.MessageDigest.getInstance("SHA-256").digest(config.toByteArray(Charsets.UTF_8)).joinToString(""){ "%02x".format(it.toInt() and 255) }
-  return "web_notice_v4_"+t.peer+"_"+t.topic+"_"+digest
+  return "web_notice_v5_"+t.peer+"_"+t.topic+"_"+digest
  }
- fun invitePending(t:WebReplyPolicy.Target,model:String)=t.valid()&&WebChatRules(s).get(t).openConversation()&&WebInvitationRun.due(run,s.get(noticeKey(t,model)),t.peer.startsWith("-")&&s.flag("web_repeat_invite",true),System.currentTimeMillis())&&s.flag("web_auto_invite",true)
+ fun invitePending(t:WebReplyPolicy.Target,model:String)=t.valid()&&WebChatRules(s).get(t).openConversation()&&WebInvitationRun.due(run,s.get(noticeKey(t,model)),false,System.currentTimeMillis())&&s.flag("web_auto_invite",true)
  fun markAttempt(t:WebReplyPolicy.Target,model:String){s.putDurable(noticeKey(t,model),WebInvitationRun.state(run,"attempted:"+System.currentTimeMillis()))}
  fun markSubmitted(t:WebReplyPolicy.Target,model:String){s.putDurable(noticeKey(t,model),WebInvitationRun.state(run,"submitted:"+System.currentTimeMillis()))}
  private fun referenceKey(t:WebReplyPolicy.Target,model:String)=noticeKey(t,model)+"_mid"
@@ -34,11 +34,11 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
  }
  private fun noticeRef(t:WebReplyPolicy.Target,model:String)=WebInvitationRun.read(run,s.get(referenceKey(t,model))).takeIf{it.matches(Regex("[1-9][0-9]{0,18}"))}.orEmpty()
  fun hasMember(t:WebReplyPolicy.Target,sender:String)=sender in (members[t]?:emptySet<String>())
- fun settings(t:WebReplyPolicy.Target?,model:String,online:WebOnlineSession):String{
+ fun settings(t:WebReplyPolicy.Target?,model:String,online:WebOnlineSession,privateVisit:Boolean=true):String{
   if(t==null)return "null"
   val rule=WebChatRules(s).get(t)
   val cloud=WebModelChoice.cloudNotice(s,model)
-  if(!t.peer.startsWith("-"))return JSONObject().put("ignoredIds",JSONArray(IgnoredBotPolicy.ids(s).toList())).put("mediaEnabled",VisionTools.enabled(s,model)&&rule.openConversation()).put("mediaGranted",online.mediaGranted(s,t,"private",model)).put("privateInvite",invitePending(t,model)).put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("noticeStamp",noticeStamp(t,model)).put("noticeSince",WebInvitationRun.since(run)).put("cloudGranted",online.granted(s,t,"private",model)).toString()
+  if(!t.peer.startsWith("-"))return JSONObject().put("ignoredIds",JSONArray(IgnoredBotPolicy.ids(s).toList())).put("mediaEnabled",VisionTools.enabled(s,model)&&rule.openConversation()).put("mediaGranted",online.mediaGranted(s,t,"private",model)).put("privateInvite",privateVisit&&invitePending(t,model)).put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("noticeStamp",noticeStamp(t,model)).put("noticeSince",WebInvitationRun.since(run)).put("cloudGranted",online.granted(s,t,"private",model)).toString()
   return JSONObject().put("ignoredIds",JSONArray(IgnoredBotPolicy.ids(s).toList())).put("mediaEnabled",VisionTools.enabled(s,model)&&rule.openConversation()).put("mediaMembers",JSONArray((members[t]?:emptySet<String>()).filter{online.mediaGranted(s,t,it,model)})).put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("noticeStamp",noticeStamp(t,model)).put("noticeSince",WebInvitationRun.since(run)).put("enabled",s.flag("web_group_dialog",false)&&rule.openConversation())
    .put("scmHelp",rule.allowScm()&&LearnedManuals(s).scmAvailable())
    .put("scmPublic",LearnedManuals(s).scmPublic())

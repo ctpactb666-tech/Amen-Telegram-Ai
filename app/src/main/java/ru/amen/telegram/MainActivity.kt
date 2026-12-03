@@ -375,7 +375,7 @@ class MainActivity:ComponentActivity(){
     Flag("При ответе на моё сообщение","Продолжать адресованную беседу",s,"web_address_reply",true)
     Flag("Поддерживать беседу","Обычные сообщения после согласия",s,"web_address_conversation",true)
     Flag("Автоматическое приглашение","Одно «Да» для начала общения",s,"web_auto_invite",true)
-    Flag("Повторять приглашение раз в час","Только в разрешённых группах и топиках",s,"web_repeat_invite",true)
+    Tile("Без повторных приглашений","Приглашение по просьбе участника; без рассылки по таймеру.")
     LinkTile("Обученные материалы","Добавить или удалить справки и разрешить публичную помощь"){nav("Обучение")}
     TextButton(onClick={advanced=!advanced}){Text(if(advanced)"Скрыть дополнительные правила" else "Дополнительные правила")}
     if(advanced){
@@ -783,8 +783,9 @@ class MainActivity:ComponentActivity(){
  Tile("Разрешённые чаты","Выбери чаты и запусти службу с главного экрана. Ответы только в выбранных чатах.")
  Tile("Обычные сообщения","Одно приглашение для выбранного ИИ (локального или облачного). Собеседник пишет «Да», затем общается обычным текстом. «Отключить ответы ИИ» — отзыв.")
  Flag("Диалог в группах","Автоответы по правилам выбранных тем",s,"web_group_dialog")
- Flag("Автоматическое приглашение к общению","После запуска в группе; в личке — при входящем сообщении. Ответ «Да» без команд.",s,"web_auto_invite",true)
- Flag("Повторять приглашение раз в час","Только в разрешённых группах и топиках. Без повторов в личке.",s,"web_repeat_invite",true)
+ Flag("Приглашение к общению","В группе — по просьбе участника; в разрешённой личке — только после входящего сообщения.",s,"web_auto_invite",true)
+ Tile("Личные сообщения","При обходе групп открываются только по просьбе конкретного собеседника. Без входящего сообщения AI ничего не отправляет.")
+ Tile("Без повторов","AI не рассылает приглашения при обходе чатов.")
  LinkTile("Обученные материалы","Локальные справки и публичные ответы"){nav("Обучение")}
  Tile("Согласие","«Да» после недавнего приглашения или прямой ответ на него принимаются в личке и выбранном топике. Ответ на чужое сообщение не считается согласием. Согласие действует в текущем сеансе.")
  Flag("При упоминании","Обращение по @username",s,"web_address_mention",true)
@@ -873,7 +874,7 @@ class MainActivity:ComponentActivity(){
  LearnedManualsPanel(s,revision){revision++}
  var archiveOpen by rememberSaveable{mutableStateOf(false)}
  var archiveDelete by remember{mutableStateOf(false)}
- LinkTile("Память бесед","Согласившиеся участники · до 7 дней, 100 пар реплик"){archiveOpen=!archiveOpen}
+ LinkTile("Память бесед","Согласившиеся участники · новые записи до удаления"){archiveOpen=!archiveOpen}
  if(archiveOpen){
   val archive=remember(revision){runCatching{WebConversationArchive(s).all()}.getOrDefault(emptyList())}
   Text("Сохранено: "+archive.size+" · разрешено переносить: "+archive.count{it.portable},color=AmenMuted,fontSize=12.sp)
@@ -1205,7 +1206,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Контекстная память","Отдельные временные сеансы и их очистка"){nav("Контекстная память")}
  Flag("Память собеседников","Добровольные прозвища · локально до удаления",s,"participant_memory",true)
  AmenSection("Архив памяти","Перенос знаний и обучения при переустановке")
- Tile("Защищённая копия","Знания, методички, примеры, стиль, профили, шутки, исключения ботов и разрешённые для переноса реплики за последние 7 дней. Без токенов и сессий Telegram.")
+ Tile("Защищённая копия","Знания, методички, примеры, стиль, профили, шутки, исключения ботов и разрешённая история общения. Без токенов и сессий Telegram.")
  val archiveSummary=remember(revision){runCatching{MemoryArchive.summary(s)}}
  archiveSummary.getOrNull()?.let{summary->AmenMemoryOverview(summary,MemoryArchive.operationLabel(s,"memory_archive_last_export"),MemoryArchive.operationLabel(s,"memory_archive_last_import"))}
  if(archiveSummary.isFailure)Tile("Ошибка чтения памяти","Проверь данные до экспорта. Не удаляй приложение без резервной копии.")

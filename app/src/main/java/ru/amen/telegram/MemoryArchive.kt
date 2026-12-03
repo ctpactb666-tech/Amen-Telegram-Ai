@@ -62,15 +62,15 @@ internal object MemoryArchive {
   LearnedManuals(s).all()
   val plain=JSONObject();plainKeys.forEach{plain.put(it,s.get(it))}
   val secret=JSONObject();secretKeys.filterNot{it==WebConversationArchive.KEY}.forEach{secret.put(it,s.secret(it))}
-  val conversations=JSONArray();WebConversationArchive(s).portableRows().forEach{r->conversations.put(JSONObject().put("scope",r.scope).put("config",r.config).put("sender",r.sender).put("name",r.name).put("question",r.question).put("answer",r.answer).put("at",r.at).put("portable",true))}
+  val conversations=JSONArray();WebConversationArchive(s).portableRows().forEach{r->conversations.put(JSONObject().put("scope",r.scope).put("config",r.config).put("sender",r.sender).put("name",r.name).put("question",r.question).put("answer",r.answer).put("at",r.at).put("portable",true).put("durable",r.durable))}
   secret.put(WebConversationArchive.KEY,conversations.toString())
   val flags=JSONObject();flagKeys.forEach{flags.put(it,s.flag(it,it in listOf("participant_memory","learning","learn_examples","reply_social_emoji")))}
-  val payload=JSONObject().put("version",2).put("plain",plain).put("secret",secret).put("flags",flags)
+  val payload=JSONObject().put("version",3).put("plain",plain).put("secret",secret).put("flags",flags)
   val data=payload.toString().toByteArray(Charsets.UTF_8)
   return try{MemoryArchiveCrypto.seal(data,password)}finally{data.fill(0)}
  }
  internal fun validatedConversations(raw:String,now:Long):String{
-  val rows=JSONArray(raw.ifBlank{"[]"});require(rows.length()<=100)
+  val rows=JSONArray(raw.ifBlank{"[]"});require(rows.length()<=SharedConversationPolicy.MAX_ROWS&&raw.toByteArray(Charsets.UTF_8).size<=SharedConversationPolicy.MAX_BYTES)
   val filtered=JSONArray()
   for(i in 0 until rows.length()){
    val o=rows.getJSONObject(i)
@@ -78,14 +78,14 @@ internal object MemoryArchive {
    val sender=o.getString("sender");require(sender=="private"||sender.matches(Regex("[1-9][0-9]{0,18}")))
    require(o.getString("config").length in 1..2048&&o.getString("name").length<=64&&o.getString("question").length in 1..500&&o.getString("answer").length<=900)
    val at=o.getLong("at")
-   if(o.optBoolean("portable",false)&&at>0&&now-at in 0L..SharedConversationPolicy.RETENTION)filtered.put(o)
+   if(o.optBoolean("portable",false)&&SharedConversationPolicy.retained(at,o.optBoolean("durable",false),now))filtered.put(o)
   }
   return filtered.toString()
  }
  fun restore(s:Store,bytes:ByteArray,password:CharArray){
   val decoded=MemoryArchiveCrypto.open(bytes,password)
   val payload=try{JSONObject(String(decoded,Charsets.UTF_8))}finally{decoded.fill(0)}
-  require(payload.getInt("version") in 1..2){"Неподдерживаемая версия архива"}
+  require(payload.getInt("version") in 1..3){"Неподдерживаемая версия архива"}
   val p=payload.getJSONObject("plain");val e=payload.getJSONObject("secret");val f=payload.getJSONObject("flags")
   val plain=plainKeys.associateWith{p.optString(it,"").also{v->require(v.length<=100000);if(it=="ignored_bot_ids"||it=="observed_bot_ids")require(v.isBlank()||v.trim().split(Regex("[,;\\s]+")).all{id->id.matches(Regex("[1-9][0-9]{0,18}"))})}}
   val secret=secretKeys.associateWith{if(it==OwnerContactPolicy.KEY||it==PrivateMemoryRules.KEY||it==WebConversationArchive.KEY)e.optString(it,"") else e.getString(it)}.toMutableMap()
