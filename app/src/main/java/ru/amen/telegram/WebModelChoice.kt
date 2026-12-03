@@ -4,7 +4,7 @@ import android.os.SystemClock
 import java.net.URI
 
 internal object WebModelChoice {
- const val LOCAL_NOTICE="AI: Хочешь пообщаться? Я ИИ. С твоего согласия новые реплики и мои ответы сохраняются на телефоне до 7 дней и используются в беседе согласившихся участников. Напиши «Да» в чат или ответом сюда. Для отказа и удаления памяти беседы напиши «Отменить»."
+ const val LOCAL_NOTICE="AI: Хочешь пообщаться? Я ИИ. С твоего согласия новые реплики и мои ответы сохраняются на телефоне до 7 дней и используются в беседе согласившихся участников. Ответь «Да», если согласен общаться, или «Нет» / «Отмена», если не хочешь. В любой момент напиши «Отменить», чтобы отключить ответы и удалить память беседы."
  val providers=listOf("Groq","OpenRouter","Gemini","OpenAI","Mistral AI","Grok / xAI","DeepSeek","Свой сервер")
  data class Online(val provider:String,val model:String)
  fun encode(provider:String,model:String)="online:"+provider+"|"+model
@@ -29,7 +29,7 @@ internal object WebModelChoice {
   val o=online(value)?:return null
   val endpoint=endpoint(s,o)?:return null
   val host=URI(endpoint).host
-  return "Хочешь пообщаться? Я ИИ. С твоего согласия новые реплики, имя и контекст согласившихся участников обрабатывает "+o.provider+(if(o.provider=="Свой сервер")" ("+host+")" else "")+". Реплики и мои ответы сохраняются на телефоне до 7 дней. Напиши «Да» в чат или ответом сюда. Для отказа и удаления памяти беседы напиши «Отменить»."
+  return "Хочешь пообщаться? Я ИИ. С твоего согласия новые реплики, имя и контекст согласившихся участников обрабатывает "+o.provider+(if(o.provider=="Свой сервер")" ("+host+")" else "")+". Реплики и мои ответы сохраняются на телефоне до 7 дней. Ответь «Да», если согласен общаться, или «Нет» / «Отмена», если не хочешь. В любой момент напиши «Отменить», чтобы отключить ответы и удалить память беседы."
  }
  fun cloudNotice(s:Store,value:String):String=cloudBody(s,value)?.let{LocalReplyProtocol.webDisclose(it)}.orEmpty()
  fun consentConfig(s:Store,value:String):String?=online(value)?.let{o->endpoint(s,o)?.let{value+"|"+it}}
@@ -119,6 +119,7 @@ internal class WebOnlineSession {
    val request=ParticipantMemoryPolicy.parse(query)
    if(request!=null&&(rule.mode=="general"||request==ParticipantMemoryPolicy.Intent.Forget))return ParticipantMemory(s).response(target,participant,request)
   }
+  if(rule.mode=="general"&&participant!=null)PrivateMemoryRules.answer(s,target,participant,query)?.let{return it}
   LearnedManuals(s).direct(query,rule::selected)?.let{return it}
   if(!rule.openConversation())return null
   val who=sender(command)

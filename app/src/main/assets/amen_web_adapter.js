@@ -179,7 +179,7 @@ function groupAddress(c,text,rules){
  if(rules.greeting&&/^(привет|здравствуйте|доброе утро|добрый день|добрый вечер|всем привет|привет всем|спокойной ночи|доброй ночи|сладких снов|спасибо|благодарю|до встречи|до свидания)([!,.\s]|$)/iu.test(text))return true;
  return !!rules.conversation||!!rules.question&&(/\?$/.test(text)||/^(ребята[,! ]+)?(подскажите|как|почему|что делать|помогите)([\s,!:]|$)/iu.test(text));
 }
-const SHORT_LOCAL_NOTICE="AI: Хочешь пообщаться? Я ИИ. С твоего согласия новые реплики и мои ответы сохраняются на телефоне до 7 дней и используются в беседе согласившихся участников. Напиши «Да» в чат или ответом сюда. Для отказа и удаления памяти беседы напиши «Отменить».";
+const SHORT_LOCAL_NOTICE="AI: Хочешь пообщаться? Я ИИ. С твоего согласия новые реплики и мои ответы сохраняются на телефоне до 7 дней и используются в беседе согласившихся участников. Ответь «Да», если согласен общаться, или «Нет» / «Отмена», если не хочешь. В любой момент напиши «Отменить», чтобы отключить ответы и удалить память беседы.";
 const GROUP_NOTICE="🤖 Иван Амен AI · Автоответчик. Разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения в этом топике и отвечать здесь? Ответь на это сообщение «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ». Не отправляй чужие данные и секреты.",PRIVATE_NOTICE="🤖 Иван Амен AI · Автоответчик. Привет! Я автоматический помощник. Если разрешаешь локальному ИИ обрабатывать твои новые текстовые сообщения и отвечать без записи переписки в Amen, напиши «Да». Согласие на текущий сеанс. Для отказа напиши «Отключить ответы ИИ».";
 function noticeKeyText(s){return String(s||'').normalize('NFC').replace(/[\s\u200b-\u200f\u2060\ufeff]/gu,'');}
 function matchesNotice(b,kind,custom=''){
@@ -246,6 +246,9 @@ function sharedQuote(c,group){
  return (senderLabel(row)||'Участник '+id.slice(-4))+': '+messageText(original).slice(0,400);
 }
 function manualNormalize(s){return String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,' ').trim();}
+function askToChat(text){
+ return /^(?:(?:а|ну|слушай|подскажи)[, ]+)*(?:как(?: же| вот| мне| можно)* (?:с тобой )?(?:пообщаться|общаться|поговорить|начать общение)(?: с тобой)?|(?:можно|хочу|давай) (?:с тобой )?(?:пообщаться|общаться|поговорить)(?: с тобой)?|хочу присоединиться|как подключить общение)$/iu.test(text.trim().replace(/[?!.,…]+$/u,'').trim());
+}
 function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
  const b=c.bubble;
  const privateChat=positive(c.target.peer)&&!c.target.topic;
@@ -257,19 +260,22 @@ function command(c,allowAi,ordinary=false,allowVoice=false,group=null){
  if(allowAi&&privateChat&&!ordinary&&group?.privateInvite&&!group.noticeRef&&!chatBubbles(c).some(e=>outgoing(e)&&before(e.dataset.mid,c.mid)))return '@private-invite';
  const text=messageText(b);
  const natural=text.toLowerCase().replace(/[.!…]+$/u,'').trim();
+ if(allowAi&&privateChat&&!ordinary&&group?.privateInvite&&askToChat(natural))return '@private-invite';
  if(allowAi&&privateChat&&['согласен на локальные ответы ии','согласна на локальные ответы ии','согласен на ответы ии','согласна на ответы ии'].includes(natural))return '/amen_ai_chat';
+ if(allowAi&&privateChat&&ordinary&&natural==='отмена')return '/amen_revoke';
  if(allowAi&&privateChat&&['отключить ответы ии','отключить ии','отключить','отменить','не хочу с тобой общаться','не хочу общаться'].includes(natural)&&(ordinary||group?.cloudGranted||natural!=='отключить'||exactNotice(c,'private',group?.cloudNotice||'',group?.noticeRef,group?.noticeStamp,group?.noticeSince||0)))return '/amen_revoke';
- if(allowAi&&privateChat&&group?.cloudNotice&&['да','нет'].includes(natural)&&(!group.cloudGranted||!!b.dataset.replyToMid)&&exactNotice(c,'private',group.cloudNotice,group.noticeRef,group.noticeStamp,group.noticeSince||0))return natural==='да'?'/amen_cloud_chat':'/amen_revoke';
- if(allowAi&&privateChat&&['да','нет'].includes(natural)&&(!ordinary||!!b.dataset.replyToMid)&&exactNotice(c,'private','',group?.cloudNotice?'':group?.noticeRef,group?.cloudNotice?0:group?.noticeStamp,group?.noticeSince||0))return natural==='да'?'/amen_ai_chat':'/amen_revoke';
+ if(allowAi&&privateChat&&group?.cloudNotice&&['да','нет','отмена'].includes(natural)&&(!group.cloudGranted||!!b.dataset.replyToMid)&&exactNotice(c,'private',group.cloudNotice,group.noticeRef,group.noticeStamp,group.noticeSince||0))return natural==='да'?'/amen_cloud_chat':'/amen_revoke';
+ if(allowAi&&privateChat&&['да','нет','отмена'].includes(natural)&&(!ordinary||!!b.dataset.replyToMid)&&exactNotice(c,'private','',group?.cloudNotice?'':group?.noticeRef,group?.cloudNotice?0:group?.noticeStamp,group?.noticeSince||0))return natural==='да'?'/amen_ai_chat':'/amen_revoke';
  if(allowAi&&privateChat&&!ordinary&&group?.privateInvite)return '@private-invite';
  if(allowAi&&!privateChat&&group){
   const sender=groupSender(c);
   if(sender){
    if(['согласен на локальные ответы ии','согласна на локальные ответы ии','согласен на ответы ии','согласна на ответы ии'].includes(natural))return '@join:'+sender;
+   if(natural==='отмена'&&(group.members?.includes(sender)||group.verify))return '@leave:'+sender;
    if(['отключить ответы ии','отключить ии','отключить','отменить','не хочу с тобой общаться','не хочу общаться'].includes(natural)&&(natural!=='отключить'||group.members?.includes(sender)||group.verify||exactNotice(c,'group',group.cloudNotice||'',group.noticeRef,group.noticeStamp,group.noticeSince||0)))return '@leave:'+sender;
-   if(group.enabled&&(/^(хочу (с тобой )?пообщаться|хочу (с тобой )?общаться|хочу присоединиться|давай пообщаемся)$/u.test(natural)||(group.members?.includes(sender)||group.verify)&&/(мож(ем|но)|давай|давайте).*(присоедин|добав|приглас).*(человек|участник|бесед|разговор)/u.test(natural)))return '@invite:'+sender;
-   if(group.enabled&&group.cloudNotice&&['да','нет'].includes(natural)&&(group.verifyJoin||!group.cloudMembers?.includes(sender)||!!b.dataset.replyToMid)&&exactNotice(c,'group',group.cloudNotice,group.noticeRef,group.noticeStamp,group.noticeSince||0))return (natural==='да'?'@joincloud:':'@leave:')+sender;
-   if(group.enabled&&['да','нет'].includes(natural)&&exactNotice(c,'group','',group.cloudNotice?'':group.noticeRef,group.cloudNotice?0:group.noticeStamp,group.noticeSince||0)&&(group.verifyJoin||!group.members?.includes(sender)||!!b.dataset.replyToMid))return (natural==='да'?'@join:':'@leave:')+sender;
+   if(group.enabled&&(askToChat(natural)||(group.members?.includes(sender)||group.verify)&&/(мож(ем|но)|давай|давайте).*(присоедин|добав|приглас).*(человек|участник|бесед|разговор)/u.test(natural)))return '@invite:'+sender;
+   if(group.enabled&&group.cloudNotice&&['да','нет','отмена'].includes(natural)&&(group.verifyJoin||!group.cloudMembers?.includes(sender)||!!b.dataset.replyToMid)&&exactNotice(c,'group',group.cloudNotice,group.noticeRef,group.noticeStamp,group.noticeSince||0))return (natural==='да'?'@joincloud:':'@leave:')+sender;
+   if(group.enabled&&['да','нет','отмена'].includes(natural)&&exactNotice(c,'group','',group.cloudNotice?'':group.noticeRef,group.cloudNotice?0:group.noticeStamp,group.noticeSince||0)&&(group.verifyJoin||!group.members?.includes(sender)||!!b.dataset.replyToMid))return (natural==='да'?'@join:':'@leave:')+sender;
    if(!group.declined?.includes(sender)&&text.length<=500){
     const norm=manualNormalize(text);
     const rule=group.manualRules?.find(r=>norm&&r.questions?.includes(norm)&&/^[a-zA-Z0-9.-]+$/.test(r.id));
@@ -330,7 +336,7 @@ function snapshot(expected,after,armedAt,allowAi,ordinary=false,allowVoice=false
   if(cmd)return result(row,cmd);
   const text=messageText(bubble).toLowerCase().replace(/[.!…]+$/u,'').trim();
   const linked=bubble.dataset.replyToMid;
-  const candidate=allowAi&&group&&bubble.classList.contains('is-in')&&!bubble.matches('.forwarded,.service,.is-error')&&['да','нет'].includes(text)&&
+  const candidate=allowAi&&group&&bubble.classList.contains('is-in')&&!bubble.matches('.forwarded,.service,.is-error')&&['да','нет','отмена'].includes(text)&&
    (group.noticeRef&&(linked?sameMessageId(c,group.noticeRef,linked):!group.cloudGranted)||exactNotice(row,kind,group.cloudNotice||'',group.noticeRef,group.noticeStamp,group.noticeSince||0));
   if(candidate&&now-Number(row.stamp)*1000<12000)return result({...row,mid:after,stamp:'0'},'',true);
  }

@@ -1165,6 +1165,14 @@ class MainActivity:ComponentActivity(){
   Action("Сохранить профили",!busy&&!running&&!webRunning){val value=contactText;work{OwnerContacts(s).save(value);"Персональные профили сохранены"}}
   Text("Заметки хранятся зашифрованно, не публикуются и не отправляются облачной модели.",fontSize=12.sp)
  }
+ var showPrivateRules by rememberSaveable{mutableStateOf(false)}
+ LinkTile("Личные шутки и ответы","Запомнить конкретную реплику для определённого человека"){showPrivateRules=!showPrivateRules}
+ if(showPrivateRules){
+  var privateRules by remember(revision){mutableStateOf(runCatching{s.secret(PrivateMemoryRules.KEY)}.getOrDefault(""))}
+  Tile("Личные воспоминания","Telegram ID | вопрос | ответ. Одна строка на вариант вопроса. Правила срабатывают только для указанного участника в разрешённой беседе после согласия, не отправляются модели.")
+  OutlinedTextField(privateRules,{privateRules=it.take(30000)},label={Text("Шутки, общие истории, ответы")},modifier=Modifier.fillMaxWidth(),minLines=4)
+  Action("Сохранить личные ответы",!busy&&!running&&!webRunning){val value=privateRules;work{PrivateMemoryRules.save(s,value);"Личные ответы сохранены"}}
+ }
  var showAliases by rememberSaveable{mutableStateOf(false)}
  LinkTile("Пользователи","Просмотр и удаление сохранённых прозвищ"){showAliases=!showAliases}
  if(showAliases){

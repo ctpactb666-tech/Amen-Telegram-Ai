@@ -85,6 +85,8 @@ function smoke(source, log) {
  gr.state.message="Друзья, я приехал с отдыха";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,{...rules,conversation:true}).command.startsWith("@group:777:"),"consented conversation without question mark");
  gr.state.message="Как перезагрузить телефон";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command.startsWith("@group:777:"),"Cyrillic question without punctuation");
  gr.state.groupName=false;assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="","unknown sender blocked");
+ gr.state.groupName=true;gr.state.message="А как вот пообщаться с тобой?";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,{...rules,members:[]}).command==="@invite:777","natural request to talk receives invitation");
+ gr.state.message="Отмена";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="@leave:777","explicit cancellation by member");
  gr.state.groupName=true;gr.state.message="Отключить ответы ИИ";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="@leave:777","natural revocation");
  pv.state.voice=false;pv.state.message="Согласен на локальные ответы ИИ";assert(pv.api.snapshot(pd,"11",armedAt,true).command==="/amen_ai_chat","natural private opt-in");
  const inv=fixture(), id=inv.api.inspect();
