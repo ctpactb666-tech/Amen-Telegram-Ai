@@ -1025,7 +1025,7 @@ class MainActivity:ComponentActivity(){
  AmenSection("Персональный стиль","Живое общение от имени помощника")
  Flag("Стиль Ивана","Неформальные ответы, короткие фразы и дружеский юмор; ответы обозначены AI",s,"owner_style_enabled",false)
  Tile("Создатель Amen Telegram AI","Иван Амен — создатель приложения.")
- Tile("Заказчик SCM Bot","Мария Тамана (Мария SCM). Предполагаемый @Scm_maria — пока не подтверждён; не использовать для идентификации.")
+ Tile("Заказчик SCM Bot","Мария (@Scm_maria) — заказчица SCM Bot. Username может измениться; доступ не назначается по нику.")
  LinkTile("Примеры моего общения","Добавляй и утверждай образцы своих ответов"){nav("Примеры ответов")}
  var tone by remember{mutableStateOf(TonePolicy.selected(s))}
  Text("Основной стиль",fontWeight=FontWeight.Bold)

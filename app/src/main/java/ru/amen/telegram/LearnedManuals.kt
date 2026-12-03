@@ -24,8 +24,8 @@ internal class LearnedManuals(private val s:Store){
  private fun creator()=LearnedManual("creator","Иван Амен — создатель Amen Telegram AI",true,true,listOf(
   ManualRule("bio",listOf("Кто такой Иван Амен","Кто такой Иван Амин","Кто такой Ivan Amen","Кто твой хозяин","Кто твой создатель","Кто тебя создал","Кто твой разработчик","Кто разработал тебя","Кто твой владелец","Как зовут твоего создателя","Расскажи об Иване Амене","Кто создал Amen Telegram AI"),"Мой создатель — Иван Амен (Ivan Amen), создатель приложения Amen Telegram AI."),
   ManualRule("work",listOf("Чем занимается Иван Амен","Что разрабатывает Иван Амен","Чем занимается твой создатель","Какие проекты у Ивана Амена"),"Иван Амен создал Amen Telegram AI."),
-  ManualRule("scm_customer",listOf("Кто заказчик SCM Bot","Кто заказал SCM бот","Кто такая Мария SCM","Кто такая Мария Тамана"),"Мария Тамана (Мария SCM) — заказчица SCM Bot."),
-  ManualRule("scm_developer",listOf("Кто разработчик SCM Bot","Кто создал SCM Bot","Кто создал бота SCM","Кто разработал SCM бот"),"Мария Тамана — заказчица SCM Bot. Имя разработчика SCM Bot не подтверждено.")
+  ManualRule("scm_customer",listOf("Кто заказчик SCM Bot","Кто заказал SCM бот","Кто такая Мария SCM","Кто такая Мария Тамана","Кто такая @Scm_maria","Кто @Scm_maria"),"Мария (@Scm_maria) — заказчица SCM Bot."),
+  ManualRule("scm_developer",listOf("Кто разработчик SCM Bot","Кто создал SCM Bot","Кто создал бота SCM","Кто разработал SCM бот"),"Мария (@Scm_maria) — заказчица SCM Bot. Имя разработчика SCM Bot не подтверждено.")
  ))
  private fun product()=LearnedManual("amen_product","Amen Telegram AI — программа и приобретение",true,true,listOf(
   ManualRule("description",listOf("Что умеет эта программа","Что умеет программа","Что умеет Amen Telegram AI","Что ты умеешь","Что ты можешь","Какие у тебя возможности","Расскажи о своих возможностях","Что умеет приложение","Расскажи о программе Amen Telegram AI","Что такое Amen Telegram AI","Что за программа","Для чего нужна эта программа","Что ты умеешь делать","Как работает Amen Telegram AI"),"Amen Telegram AI — персональный ИИ-помощник для Telegram, созданный Иваном Аменом. Он подключается к личному аккаунту через Telegram Web либо к боту через BotFather и Telegram Business. В разрешённых чатах, группах и топиках помощник может вести переписку, отвечать на вопросы, помогать с программами, компьютерами, телефонами, учебой, рассказывать анекдоты и играть в текстовые игры. Поддерживает облачные модели, включая Groq и OpenAI, локальные GGUF-модели и собственный совместимый HTTPS AI-сервер. Есть редактируемая база знаний, методички, примеры общения, экономия облачных токенов, локальный резерв и бесплатные расширенные настройки Root PRO. Фоновая работа предусмотрена, но зависит от Android и Telegram Web. Пользователь сам выбирает разрешённые чаты, модель и правила ответов. Для обычной беседы требуется согласие собеседника; публичные справки могут отвечать на явные вопросы без него. Для прекращения общения можно написать «Отключить»."),
@@ -77,13 +77,13 @@ internal class LearnedManuals(private val s:Store){
    s.setFlag("creator_manual_seed_v1",true)
    rows=updated
   }
-  if(!s.flag("scm_roles_corrected_v2")){
+  if(!s.flag("scm_roles_corrected_v3")){
    val canonical=creator()
    val reserved=canonical.rules.map{it.id}.toSet()+setOf("city")
    rows=read().map{m->
     if(m.id=="creator")m.copy(title=canonical.title,rules=canonical.rules+m.rules.filterNot{it.id in reserved}) else if(m.id=="amen_product")m.copy(rules=m.rules.map{r->if(r.id=="name")r.copy(answer="Я общаюсь через Amen Telegram AI — приложение, созданное Иваном Аменом.") else r}) else m
    }
-   write(rows);s.setFlag("scm_roles_corrected_v2",true)
+   write(rows);s.setFlag("scm_roles_corrected_v3",true)
   }
   rows
  }
