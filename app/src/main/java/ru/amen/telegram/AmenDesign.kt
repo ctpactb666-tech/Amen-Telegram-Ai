@@ -35,12 +35,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal val AmenBackground=Color(0xFF030D14)
-internal val AmenPanel=Color(0xFF0B1C29)
+internal val AmenBackground=Color(0xFF02070F)
+internal val AmenPanel=Color(0xFF091725)
 internal val AmenBlue=Color(0xFF28F1EF)
 internal val AmenViolet=Color(0xFFB68AFF)
-internal val AmenBorder=Color(0xFF29495D)
-internal val AmenMuted=Color(0xFFAAB9D7)
+internal val AmenBorder=Color(0xFF34546D)
+internal val AmenMuted=Color(0xFFB8C6DA)
 internal val AmenGreen=Color(0xFF39E6A0)
 internal val AmenWhite=Color(0xFFF2F5FF)
 internal fun amenIcon(title:String):ImageVector=when{
@@ -115,7 +115,7 @@ internal fun amenIcon(title:String):ImageVector=when{
 @Composable internal fun AmenAtmosphere(modifier:Modifier=Modifier,intensity:Float=.55f){
  Spacer(modifier.drawWithCache{
   val w=size.width;val h=size.height
-  val base=Brush.verticalGradient(listOf(Color(0xFF04131F),AmenBackground,Color(0xFF071523)))
+  val base=Brush.verticalGradient(listOf(Color(0xFF071624),AmenBackground,Color(0xFF09111E)))
   val violetCenter=Offset(w*.96f,h*.12f);val blueCenter=Offset(w*.05f,h*.83f)
   val vr=(w*.7f).coerceAtLeast(1f);val br=(w*.75f).coerceAtLeast(1f)
   val halo=Brush.radialGradient(listOf(AmenViolet.copy(alpha=.27f*intensity),Color.Transparent),center=violetCenter,radius=vr)
@@ -159,6 +159,21 @@ internal fun amenIcon(title:String):ImageVector=when{
     val aura=pulse.value
     val bright=if(active)AmenBlue else AmenMuted
     drawCircle(Brush.radialGradient(listOf(bright.copy(alpha=.28f*aura),Color.Transparent),center=c,radius=r*1.65f),radius=r*1.65f,center=c)
+    // Static city silhouette, drawn behind the sphere without a video decoder.
+    val horizon=size.height*.79f
+    for(i in 0..26){
+     val x=size.width*i/27f
+     val bw=(size.width/35f).coerceAtLeast(1f)
+     val bh=size.height*(.055f+((i*17)%11)*.016f)
+     val top=horizon-bh
+     drawRect(Color(0xFF061523),topLeft=Offset(x,top),size=androidx.compose.ui.geometry.Size(bw,bh))
+     drawLine(bright.copy(alpha=.20f),Offset(x,top),Offset(x+bw,top),strokeWidth=1.dp.toPx())
+     for(j in 0..3){
+      val yy=top+bh*(j+1)/5f
+      drawCircle(if(i%4==0)AmenViolet.copy(alpha=.35f) else bright.copy(alpha=.30f),radius=.7.dp.toPx(),center=Offset(x+bw*.48f,yy))
+     }
+    }
+    drawLine(Brush.horizontalGradient(listOf(Color.Transparent,AmenViolet,bright,Color.Transparent)),Offset(0f,horizon),Offset(size.width,horizon),strokeWidth=2.dp.toPx(),alpha=.65f)
     val floor=Offset(c.x,size.height*.89f)
     for(i in 0..3){
      val w=r*(2.25f+i*.30f);val h=r*(.24f+i*.09f)
@@ -211,21 +226,21 @@ internal fun amenIcon(title:String):ImageVector=when{
  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
   listOf("Модели" to Icons.Outlined.Memory,"Обучение" to Icons.Outlined.Psychology).forEachIndexed{i,pair->
    val selected=learning==(i==1)
-   Surface(onClick={nav(pair.first)},modifier=Modifier.weight(1f).heightIn(min=46.dp).semantics{this.selected=selected},color=if(selected)Color(0xFF103D49) else AmenPanel,shape=RoundedCornerShape(13.dp),border=BorderStroke(1.dp,if(selected)AmenBlue else AmenBorder)){
+   Surface(onClick={nav(pair.first)},modifier=Modifier.weight(1f).heightIn(min=46.dp).semantics{this.selected=selected},color=if(selected)Color(0xFF10404E) else AmenPanel,shape=RoundedCornerShape(13.dp),border=BorderStroke(1.dp,if(selected)AmenBlue else AmenBorder)){
     Row(Modifier.padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center){Icon(pair.second,null,tint=if(selected)AmenBlue else AmenViolet,modifier=Modifier.size(20.dp));Spacer(Modifier.width(6.dp));Text(pair.first,color=if(selected)AmenBlue else AmenWhite,fontWeight=FontWeight.SemiBold,fontSize=13.sp)}
    }
   }
  }
 }
 @Composable internal fun AmenBottomBar(active:String,running:Boolean,nav:(String)->Unit,toggle:()->Unit){
- Surface(color=Color(0xFF06131E),border=BorderStroke(1.dp,AmenBorder),shape=RoundedCornerShape(topStart=18.dp,topEnd=18.dp),modifier=Modifier.fillMaxWidth()){
+ Surface(color=Color(0xFF07111F),border=BorderStroke(1.dp,AmenBlue.copy(alpha=.36f)),shape=RoundedCornerShape(topStart=18.dp,topEnd=18.dp),modifier=Modifier.fillMaxWidth()){
   Row(Modifier.fillMaxWidth().heightIn(min=66.dp).padding(horizontal=3.dp,vertical=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceEvenly){
    listOf("Главная","Чаты","power","Модели","Настройки").forEach{item->
     if(item=="power"){
      val tint=if(running)AmenGreen else AmenBlue
      Box(Modifier.weight(1f),contentAlignment=Alignment.Center){
       Surface(onClick=toggle,shape=CircleShape,color=Color(0xFF0B2735),border=BorderStroke(2.dp,tint),modifier=Modifier.size(54.dp)){
-       Box(Modifier.background(Brush.radialGradient(listOf(tint.copy(alpha=.24f),Color.Transparent))),contentAlignment=Alignment.Center){Icon(Icons.Outlined.PowerSettingsNew,if(running)"Остановить AI" else "Запустить AI",tint=tint,modifier=Modifier.size(27.dp))}
+       Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(tint.copy(alpha=.22f),Color(0xFF071321),AmenViolet.copy(alpha=.25f)))),contentAlignment=Alignment.Center){Icon(Icons.Outlined.PowerSettingsNew,if(running)"Остановить AI" else "Запустить AI",tint=tint,modifier=Modifier.size(27.dp))}
       }
      }
     }else{
@@ -275,9 +290,11 @@ internal data class AmenShortcut(val title:String,val detail:String,val target:S
  Image(painterResource(R.drawable.ic_amen),contentDescription=null,modifier=modifier)
 }
 @Composable internal fun AmenGradientButton(title:String,enabled:Boolean=true,onClick:()->Unit){
- val colors=if(enabled)listOf(Color(0xFF0B4854),Color(0xFF133C58),Color(0xFF38245E)) else listOf(Color(0xFF242D3A),Color(0xFF242D3A))
+ val destructive=title.startsWith("Удалить",true)||title.startsWith("Очистить",true)
+ val accent=if(destructive)Color(0xFFFF8496) else AmenBlue
+ val colors=if(!enabled)listOf(Color(0xFF242D3A),Color(0xFF242D3A)) else if(destructive)listOf(Color(0xFF431C2C),Color(0xFF72293D)) else listOf(Color(0xFF0B4854),Color(0xFF133C58),Color(0xFF38245E))
  Surface(onClick=onClick,enabled=enabled,shape=RoundedCornerShape(14.dp),color=Color.Transparent,modifier=Modifier.fillMaxWidth().heightIn(min=46.dp)){
- Box(Modifier.background(Brush.horizontalGradient(colors),RoundedCornerShape(14.dp)).border(1.dp,if(enabled)AmenBlue.copy(alpha=.8f) else AmenBorder,RoundedCornerShape(14.dp)).padding(horizontal=13.dp,vertical=11.dp),contentAlignment=Alignment.Center){
+ Box(Modifier.background(Brush.horizontalGradient(colors),RoundedCornerShape(14.dp)).border(1.dp,if(enabled)accent.copy(alpha=.85f) else AmenBorder,RoundedCornerShape(14.dp)).padding(horizontal=13.dp,vertical=11.dp),contentAlignment=Alignment.Center){
  val icon=when{
   title.startsWith("+")||title.startsWith("Добавить")->Icons.Outlined.Add
   title.contains("Сохранить")||title.contains("Запомнить")->Icons.Outlined.Check
@@ -289,7 +306,7 @@ internal data class AmenShortcut(val title:String,val detail:String,val target:S
   else->null
  }
  Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-  if(icon!=null)Icon(icon,null,tint=if(enabled)AmenBlue else AmenMuted,modifier=Modifier.size(19.dp))
+  if(icon!=null)Icon(icon,null,tint=if(enabled)accent else AmenMuted,modifier=Modifier.size(19.dp))
   Text(title,color=if(enabled)Color.White else AmenMuted,fontSize=14.sp,lineHeight=19.sp,fontWeight=FontWeight.SemiBold,textAlign=TextAlign.Center)
  }
  }
@@ -310,7 +327,7 @@ internal data class AmenShortcut(val title:String,val detail:String,val target:S
  Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
  entries.chunked(count).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
  row.forEachIndexed{i,item->Surface(color=AmenPanel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,AmenBorder),modifier=Modifier.weight(1f).height(76.dp)){
- Column(Modifier.fillMaxSize().padding(5.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+ Column(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(if(i==1)AmenViolet.copy(alpha=.16f) else AmenBlue.copy(alpha=.12f),Color.Transparent))).padding(5.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
  Icon(item.third,contentDescription=null,tint=if(i==1)AmenViolet else AmenBlue,modifier=Modifier.size(21.dp))
  Text(item.second,fontSize=19.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold)
  Text(item.first,fontSize=10.sp,lineHeight=13.sp,color=AmenMuted,textAlign=TextAlign.Center,maxLines=2)
@@ -367,9 +384,9 @@ internal data class AmenShortcut(val title:String,val detail:String,val target:S
  }
 }
 @Composable internal fun AmenFilter(selected:Boolean,onClick:()->Unit,label:@Composable ()->Unit){
- val shape=RoundedCornerShape(22.dp)
+ val shape=RoundedCornerShape(13.dp)
  Surface(onClick=onClick,shape=shape,color=Color.Transparent,modifier=Modifier.heightIn(min=40.dp).semantics{this.selected=selected}){
- Box(Modifier.background(if(selected)Brush.horizontalGradient(listOf(Color(0xFF0B4A55),Color(0xFF16314F))) else Brush.horizontalGradient(listOf(AmenPanel,AmenPanel)),shape).border(1.dp,if(selected)AmenBlue.copy(alpha=.6f) else AmenBorder,shape).padding(horizontal=12.dp,vertical=8.dp),contentAlignment=Alignment.Center){
+ Box(Modifier.background(if(selected)Brush.horizontalGradient(listOf(Color(0xFF0B4A55),Color(0xFF16314F))) else Brush.horizontalGradient(listOf(AmenPanel,AmenPanel)),shape).border(1.dp,if(selected)AmenBlue.copy(alpha=.85f) else AmenBorder,shape).padding(horizontal=12.dp,vertical=8.dp),contentAlignment=Alignment.Center){
  CompositionLocalProvider(LocalContentColor provides if(selected)Color.White else AmenMuted){ProvideTextStyle(MaterialTheme.typography.labelMedium.copy(fontSize=11.sp,lineHeight=14.sp)){label()}}
  }
  }
