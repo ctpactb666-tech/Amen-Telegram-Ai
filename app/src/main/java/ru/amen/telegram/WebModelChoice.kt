@@ -59,6 +59,8 @@ internal class WebOnlineSession {
  fun revokeArchive(s:Store,t:WebReplyPolicy.Target,sender:String?=null){
   val prefix=SharedConversationPolicy.scope(t)+"|"+(sender?.let{it+"|"}?:"")
   archiveGrants.removeAll{it.startsWith(prefix)}
+  turns.removePrefix(SharedConversationPolicy.scope(t)+"|")
+  games.removePrefix(SharedConversationPolicy.scope(t)+"|")
   // Assistant replies may contain another participant's earlier words; clear the whole chat archive on withdrawal.
   runCatching{WebConversationArchive(s).clearScope(SharedConversationPolicy.scope(t))}
  }
@@ -117,7 +119,8 @@ internal class WebOnlineSession {
   val common=who?.let{shared(s,target,model,it)}.orEmpty()
   if(!rule.matches(query)&&!(common.isNotEmpty()&&query.length<=60&&rule.mode=="clients"))return null
   val group=target.peer.startsWith("-")&&who!=null&&archiveGranted(s,target,who,model)
-  val prompt=if(group)(("Текущий участник: "+name.ifBlank{"Участник "+who?.takeLast(4)}+"\n"+query)+(if(quoted.isNotBlank())"\nЦитата согласившегося участника: "+quoted else "")).take(1000) else query
+  val verifiedQuote=quoted.takeIf{q->common.any{turn->q==turn.name+": "+turn.question.take(400)}}.orEmpty()
+  val prompt=if(group)(("Текущий участник: "+name.ifBlank{"Участник "+who?.takeLast(4)}+"\n"+query)+(if(verifiedQuote.isNotBlank())"\nЦитата согласившегося участника: "+verifiedQuote else "")).take(1000) else query
   val memory=if(common.isEmpty())conversation else common.joinToString("\n"){it.name+": "+it.question+"\nAI: "+it.answer}.takeLast(2200)
   val o=WebModelChoice.online(model)?:return WeatherReply.answer(s,query)?:Api.localReply(context,s,prompt,memory,model,chatInstruction=rule.instruction(),manualFilter=rule::selected)
   val endpoint=WebModelChoice.endpoint(s,o)?:return null

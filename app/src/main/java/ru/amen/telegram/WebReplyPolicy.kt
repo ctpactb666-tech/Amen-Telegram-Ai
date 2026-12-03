@@ -8,7 +8,7 @@ object WebReplyPolicy {
  }
  // The request must first be observed within 30 seconds. Allow bounded local inference time; the DOM destination and message are checked again before sending.
  const val MAX_RESPONSE_AGE_MS=120000L
- const val MAX_ROTATION_CHATS=3
+ const val MAX_ROTATION_CHATS=6
  const val CHECK_TTL_MS=25000L
  const val CONNECT_ATTEMPTS=3
  const val CONNECT_TIMEOUT_MS=45000L

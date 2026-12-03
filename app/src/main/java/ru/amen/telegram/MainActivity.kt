@@ -202,7 +202,7 @@ class MainActivity:ComponentActivity(){
   if(WebBackgroundService.running||AssistantService.running)return
   val selected=webBookmarks.filter{it.enabled}
   if(selected.isEmpty()){webStep(4);nav("Telegram Web без API");return}
-  if(selected.size>WebReplyPolicy.MAX_ROTATION_CHATS){webStep(4);nav("Telegram Web без API");status="Выбери до трёх чатов";return}
+  if(selected.size>WebReplyPolicy.MAX_ROTATION_CHATS){webStep(4);nav("Telegram Web без API");status="Выбери до "+WebReplyPolicy.MAX_ROTATION_CHATS+" чатов";return}
   if(selected.any{!WebModelChoice.ready(this@MainActivity,s,it.model.ifBlank{ReplyModel.webDefault(s)})}){webStep(2);nav("Telegram Web без API");status="Назначь доступную онлайн или локальную модель";return}
   if(!s.flag("consent_platform_permission")){webStep(3);nav("Telegram Web без API");return}
   runCatching{
@@ -415,10 +415,11 @@ class MainActivity:ComponentActivity(){
   }
  }
  val live by WebBackgroundService.preview.collectAsState()
- if(live!=null&&screenVisible){
-  Text("Живой чат · "+webBookmarks.count{it.enabled}+" разрешено",color=AmenMuted,fontSize=11.sp)
-  LiveWebPreview(live)
+ if(live&&screenVisible){
+  Text("Рабочий Web · "+webBookmarks.count{it.enabled}+" разрешено · предпросмотр",color=AmenMuted,fontSize=11.sp)
+  LiveWebPreview()
  }else Tile("WebView","Служба ещё создаёт клиент или ожидает повторного подключения.")
+ if(webRunning)Action("Свернуть рабочий Web · AI продолжит работу"){nav("Главная")}
  val lastSendIssue=s.get("web_background_last_send_issue")
  if(lastSendIssue.isNotBlank())Tile("Последняя ошибка отправки",lastSendIssue)
  if(webRunning)Action("Остановить AI и открыть Telegram"){
@@ -437,6 +438,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Каналы уведомлений","Включи статус службы и предупреждения"){startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,packageName))}
  AmenPermissionRow("Интернет и фоновая служба",true,"Встроенные разрешения приложения")
  AmenPermissionRow("Удержание CPU",s.flag("web_background_wake",true),"Работа при выключенном экране")
+ Tile("Рабочее окно",if(s.get("web_renderer")=="private-display")"Приватный дисплей службы · не зависит от окна приложения" else "Резервный режим / ещё не запущен")
  if(!notifications)Action("Разрешить уведомления"){notify.launch(Manifest.permission.POST_NOTIFICATIONS)}
  AmenPermissionRow("Оптимизация батареи",unrestricted,if(unrestricted)"Разрешено · исключение Android активно" else "Не исключено из оптимизации Android")
  Action("Батарея приложения"){startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))}
@@ -454,7 +456,7 @@ class MainActivity:ComponentActivity(){
  Flag("Удержание CPU на время проверки","Автоматически при включённом AI, кроме перегрева и экономии батареи.",s,"web_background_wake",true)
  if(webRunning)Action("Остановить AI"){stopWeb()}
  else Action("Включить AI",!running&&selected.size in 1..WebReplyPolicy.MAX_ROTATION_CHATS){startWeb()}
- if(selected.size>WebReplyPolicy.MAX_ROTATION_CHATS)Tile("Лимит Web","Выбери не более трёх чатов.")
+ if(selected.size>WebReplyPolicy.MAX_ROTATION_CHATS)Tile("Лимит Web","Выбери не более "+WebReplyPolicy.MAX_ROTATION_CHATS+" чатов.")
  val issue=s.get("web_background_last_send_issue")
  if(issue.isNotBlank())Tile("Последняя ошибка отправки",issue)
  LinkTile("Выбрать чаты","Список разрешений и моделей"){nav("Чаты")}
@@ -1194,7 +1196,7 @@ class MainActivity:ComponentActivity(){
  Tile("1. Модель и вход","Открой подключение Telegram Web, выбери локальную модель. Войди в официальный Web по QR или номеру. Бот в группе не нужен.")
  Tile("2. Чат","Открой нужную группу, личку или топик, нажми «Проверить чат». Добавь закладку при необходимости.")
  Tile("3. Автоответы","При наличии необходимого разрешения включи локальный ИИ и запусти автоответы. После приглашения собеседник пишет «Да», затем общается обычным текстом. Для отказа — «Отключить». В группе включи нужные правила. Ответы помечаются как автоматические.")
- Tile("4. Несколько чатов и ограничения","Выбери до трёх чатов и запусти службу с главного экрана. Она проверяет чаты по очереди, при потере сети переподключается. Android может ограничить WebView в фоне; возможны пропуски.")
+ Tile("4. Несколько чатов и ограничения","Выбери до шести чатов и запусти службу с главного экрана. Она проверяет чаты по очереди, при потере сети переподключается. Android может ограничить WebView в фоне; возможны пропуски.")
  LinkTile("Настройка Telegram Web","Подключение личного аккаунта"){nav("Telegram Web без API")}
  }
  "Бот"->ScreenContent {
@@ -1741,15 +1743,22 @@ class MainActivity:ComponentActivity(){
  @Composable private fun Action(title:String,enabled:Boolean=true,onClick:()->Unit){AmenGradientButton(title,enabled,onClick)}
  @Composable private fun Field(label:String,s:Store,k:String,d:String="",minLines:Int=1){var value by remember(k){mutableStateOf(s.get(k,d))};OutlinedTextField(value,{value=it;s.put(k,it)},label={Text(label)},minLines=minLines,modifier=Modifier.fillMaxWidth())}
  @Composable private fun SecretField(label:String,s:Store,k:String,onSaved:()->Unit={}){val focus=LocalFocusManager.current;val keyboard=LocalSoftwareKeyboardController.current;var value by remember(k){mutableStateOf(runCatching{s.secret(k)}.getOrDefault(""))};var note by remember{mutableStateOf("")};OutlinedTextField(value,{value=it},label={Text(label)},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth());TextButton(onClick={note=runCatching{s.saveSecret(k,value.trim());onSaved();focus.clearFocus();keyboard?.hide();"Сохранено в Android Keystore"}.getOrElse{"Не удалось сохранить ключ"}}){Text("Сохранить ключ")};if(note.isNotEmpty())Text(note)}
- @Composable private fun LiveWebPreview(view:WebView?){
-  val container=remember{FrameLayout(this)}
-  DisposableEffect(container,view){
-   if(view!=null){(view.parent as? ViewGroup)?.removeView(view);container.addView(view,FrameLayout.LayoutParams(-1,-1))}
-   onDispose{if(view?.parent===container)container.removeView(view)}
+ @Composable private fun LiveWebPreview(){
+  var frame by remember{mutableStateOf<android.graphics.Bitmap?>(null)}
+  LaunchedEffect(Unit){
+   while(isActive){WebBackgroundService.previewFrame()?.let{frame=it};delay(1600)}
   }
   val height=(androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp*.59f).coerceIn(260f,700f).dp
   Surface(shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,AmenBorder),modifier=Modifier.fillMaxWidth()){
-   AndroidView(factory={container},modifier=Modifier.fillMaxWidth().height(height))
+   Box(Modifier.fillMaxWidth().height(height),contentAlignment=Alignment.Center){
+    val bitmap=frame
+    if(bitmap!=null)Image(bitmap.asImageBitmap(),"Предпросмотр рабочего Telegram",modifier=Modifier.fillMaxSize(),contentScale=androidx.compose.ui.layout.ContentScale.Fit)
+    else Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){
+     Icon(Icons.Outlined.Language,null,tint=cyan,modifier=Modifier.size(42.dp))
+     Text("Web работает отдельно от окна приложения",fontWeight=FontWeight.SemiBold)
+     Text("Ожидание кадра · управление через службу",color=AmenMuted,fontSize=12.sp)
+    }
+   }
   }
  }
  @Composable private fun ChatToggle(title:String,desc:String,on:Boolean,avatar:Boolean=false,group:Boolean=false,enabled:Boolean=true,photoOwner:Long=0,photoId:Int=0,change:(Boolean)->Unit){

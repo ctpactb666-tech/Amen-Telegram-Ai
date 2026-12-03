@@ -28,7 +28,8 @@ class WebReplyPolicyTest {
   assertFalse(WebReplyPolicy.rotationAllowed(listOf(t,t)))
   assertFalse(WebReplyPolicy.rotationAllowed(listOf(t)))
   assertFalse(WebReplyPolicy.rotationAllowed(listOf(t,t.copy(topic="6"))))
-  assertFalse(WebReplyPolicy.rotationAllowed(listOf(t,t.copy(topic="6",route="#-123_6"),t.copy(topic="7",route="#-123_7"),t.copy(topic="8",route="#-123_8"))))
+  assertTrue(WebReplyPolicy.rotationAllowed((5..10).map{t.copy(topic=it.toString(),route="#-123_"+it)}))
+  assertFalse(WebReplyPolicy.rotationAllowed((5..11).map{t.copy(topic=it.toString(),route="#-123_"+it)}))
  }
  @Test fun savedBookmarkRequiresExactConfirmation(){
   assertTrue(WebReplyPolicy.matchesBookmark(t,"Test",t,"Test"))

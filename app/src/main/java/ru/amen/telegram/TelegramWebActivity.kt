@@ -540,7 +540,7 @@ class TelegramWebActivity:Activity(){
  private fun requestStart(){
   if(!active||job!=null||visibleTarget==null)return
   val selected=runCatching{bookmarks.all().filter{it.enabled}}.getOrDefault(emptyList())
-  if(selected.size !in 1..WebReplyPolicy.MAX_ROTATION_CHATS){label.text="Выбери от одного до трёх чатов";return}
+  if(selected.size !in 1..WebReplyPolicy.MAX_ROTATION_CHATS){label.text="Выбери от одного до "+WebReplyPolicy.MAX_ROTATION_CHATS+" чатов";return}
   if(selected.any{!WebModelChoice.ready(this,s,it.model.ifBlank{ReplyModel.webDefault(s)})}){label.text="Назначь установленную модель выбранным чатам";return}
   if(!s.flag("consent_platform_permission")){label.text="Проверь разрешение платформы в мастере Web";return}
   if(AssistantService.running||WebBackgroundService.running)return
@@ -641,8 +641,8 @@ class TelegramWebActivity:Activity(){
       }else when(next.command){
       "@private-invite"->WebModelChoice.cloudNotice(s,replyModel).ifBlank{WebModelChoice.LOCAL_NOTICE}
       LocalReplyProtocol.HELP->if(useAi)WebReplyPolicy.NOTICE else "Это автоматический помощник Amen AI. Сейчас включены только служебные ответы, локальный ИИ отключён."
-      "/amen_cloud_chat"->{if(!onlineSession.acceptNotice(s,first.target,"private",replyModel,next.cloudNotice))continue;privateConsent.add(first.target);contextual.remove(first.target);dialogue.forget(first.target);"Отлично, давай общаться! 😊"}
-      "/amen_ai_chat"->{if(next.archiveConsent)onlineSession.grantArchive(s,first.target,"private",replyModel);privateConsent.add(first.target);contextual.remove(first.target);dialogue.forget(first.target);"Отлично, давай общаться! 😊"}
+      "/amen_cloud_chat"->{if(!onlineSession.acceptNotice(s,first.target,"private",replyModel,next.cloudNotice))continue;privateConsent.add(first.target);contextual.remove(first.target);dialogue.forget(first.target);WebChatRules(s).get(first.target).welcome()}
+      "/amen_ai_chat"->{if(next.archiveConsent)onlineSession.grantArchive(s,first.target,"private",replyModel);privateConsent.add(first.target);contextual.remove(first.target);dialogue.forget(first.target);WebChatRules(s).get(first.target).welcome()}
        "/amen_ai_dialog"->{privateConsent.add(first.target);contextual.add(first.target);dialogue.forget(first.target);"Диалог с краткой памятью включён. Для отказа напиши «Отключить ответы ИИ»."}
       "/amen_ai_voice"->{if(s.flag("web_voice_premium",true)){voiceConsent[first.target]=now+120000L;"Отправь одно голосовое в течение двух минут. Telegram расшифрует его, а локальный ИИ подготовит ответ."}else "Распознавание голосовых выключено владельцем."}
       "/amen_revoke"->"Согласие отозвано. Обычные сообщения и голосовые больше не обрабатываются."

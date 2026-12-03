@@ -19,6 +19,7 @@ class WebBackgroundService:Service(){
  private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
  private lateinit var s:Store
  private var web:WebView?=null
+ private var host:WebServiceDisplay?=null
  private lateinit var bookmarks:WebBookmarks
  private lateinit var adapter:String
  private var task:Job?=null
@@ -139,7 +140,7 @@ class WebBackgroundService:Service(){
  private suspend fun runSession(session:SessionState){
   var lastResourceCheck=0L
   val monitor=ResourceMonitor(applicationContext)
-  val selected=rows();check(selected.size in 1..WebReplyPolicy.MAX_ROTATION_CHATS){"Выбери от одного до трёх чатов"}
+  val selected=rows();check(selected.size in 1..WebReplyPolicy.MAX_ROTATION_CHATS){"Выбери от одного до "+WebReplyPolicy.MAX_ROTATION_CHATS+" чатов"}
   check(selected.all{WebModelChoice.ready(applicationContext,s,model(it))}){"Назначь доступную модель всем выбранным чатам"}
   if(selected.all{WebModelChoice.online(model(it))!=null}&&LocalEngine.isResident())LocalEngine.requestRelease()
   if(!::adapter.isInitialized)adapter=assets.open("amen_web_adapter.js").bufferedReader().use{it.readText().trim()}.replace(Regex("\\}\\)\\(\\)\\s*$"),"})(true)")
@@ -154,7 +155,7 @@ class WebBackgroundService:Service(){
   var row=selected.first()
   var current=connectInitial(row)
   s.put("web_background_error","")
-  if(!baselines.containsKey(row.target))baselines[row.target]=current.mid
+  if(!baselines.containsKey(row.target))baselines[row.target]=0L
   var switched=android.os.SystemClock.elapsedRealtime()
   var lastSend=0L
   while(currentCoroutineContext().isActive&&permitted()){
@@ -175,6 +176,15 @@ class WebBackgroundService:Service(){
     if(NetworkRecovery.snapshot(applicationContext).offline)throw RetryConnection("Нет сети Android")
     check(allowed(row)){"Разрешения или модель изменились. Перезапусти службу."}
     if(!ActivityGate.allowed(s)){publish("Пауза по расписанию");consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear();continue}
+    if(selected.size>1&&android.os.SystemClock.elapsedRealtime()-switched>=(if(idleDelay()>3000)15000L else 7000L)){
+     val other=selected[(selected.indexOf(row)+1)%selected.size]
+     check(allowed(other)){"Один из чатов отключён"}
+     val state=call("navigate",current.expected().toString()+","+JSONObject.quote(other.target.route))
+     if(state!="navigation-requested"){sendIssue(state,row.title);switched=android.os.SystemClock.elapsedRealtime();continue}
+     row=other;current=awaitTarget(row)
+     if(!baselines.containsKey(row.target))baselines[row.target]=0L
+     switched=android.os.SystemClock.elapsedRealtime()
+    }
     if(row.target.peer.startsWith("-")&&s.flag("web_group_dialog",false)&&groupDialogue.invitePending(row.target,model(row))){
      groupDialogue.markAttempt(row.target,model(row))
      val result=sendGroupNotice(current,row)
@@ -218,8 +228,8 @@ class WebBackgroundService:Service(){
        }else when(cmd){
        "@private-invite"->WebModelChoice.cloudNotice(s,replyModel).ifBlank{WebModelChoice.LOCAL_NOTICE}
        LocalReplyProtocol.HELP->WebReplyPolicy.NOTICE
-       "/amen_cloud_chat"->{if(!onlineSession.acceptNotice(s,row.target,"private",replyModel,next.cloudNotice))continue;consent.add(row.target);contextual.remove(row.target);dialogue.forget(row.target);"Отлично, давай общаться! 😊"}
-       "/amen_ai_chat"->{if(next.archiveConsent)onlineSession.grantArchive(s,row.target,"private",replyModel);consent.add(row.target);contextual.remove(row.target);dialogue.forget(row.target);"Отлично, давай общаться! 😊"}
+       "/amen_cloud_chat"->{if(!onlineSession.acceptNotice(s,row.target,"private",replyModel,next.cloudNotice))continue;consent.add(row.target);contextual.remove(row.target);dialogue.forget(row.target);WebChatRules(s).get(row.target).welcome()}
+       "/amen_ai_chat"->{if(next.archiveConsent)onlineSession.grantArchive(s,row.target,"private",replyModel);consent.add(row.target);contextual.remove(row.target);dialogue.forget(row.target);WebChatRules(s).get(row.target).welcome()}
         "/amen_ai_dialog"->{consent.add(row.target);contextual.add(row.target);dialogue.forget(row.target);"Диалог с памятью в ОЗУ до 5 минут включён. Отзыв: /amen_revoke."}
        "/amen_ai_voice"->{if(s.flag("web_voice_premium",true)){voiceConsent[row.target]=System.currentTimeMillis()+120000L;"Отправь одно голосовое в течение двух минут для расшифровки Telegram."}else "Расшифровка отключена."}
        "/amen_revoke"->"Согласие отозвано."
@@ -259,15 +269,7 @@ class WebBackgroundService:Service(){
      }
     }
     current=next
-    if(selected.size>1&&android.os.SystemClock.elapsedRealtime()-switched>=(if(idleDelay()>3000)15000L else 7000L)){
-     val other=selected[(selected.indexOf(row)+1)%selected.size]
-     check(allowed(other)){"Один из чатов отключён"}
-     val state=call("navigate",current.expected().toString()+","+JSONObject.quote(other.target.route))
-     if(state!="navigation-requested"){sendIssue(state,row.title);switched=android.os.SystemClock.elapsedRealtime();continue}
-     row=other;current=awaitTarget(row)
-     if(!baselines.containsKey(row.target))baselines[row.target]=current.mid
-     switched=android.os.SystemClock.elapsedRealtime()
-    }
+
    }finally{release()}
   }
  }
@@ -284,7 +286,7 @@ class WebBackgroundService:Service(){
     override fun onReceivedError(view:WebView,request:WebResourceRequest,error:WebResourceError){if(request.isForMainFrame){lastLoadError="Ошибка сети Web: "+error.errorCode;failed=true;loading=false}}
     override fun onReceivedHttpError(view:WebView,request:WebResourceRequest,errorResponse:WebResourceResponse){if(request.isForMainFrame){lastLoadError=WebReplyPolicy.httpFailure(errorResponse.statusCode);terminalHttp=WebReplyPolicy.requiresManualHttp(errorResponse.statusCode);failed=true;loading=false}}
     override fun onRenderProcessGone(view:WebView,detail:RenderProcessGoneDetail):Boolean{
-     if(web===view){web=null;gone=true;failed=true;lastLoadError="Процесс WebView завершён Android";liveView.value=null}
+     if(web===view){web=null;gone=true;failed=true;lastLoadError="Процесс WebView завершён Android";previewReady.value=false}
      (view.parent as? ViewGroup)?.removeView(view);view.destroy();return true
     }
    }
@@ -292,8 +294,13 @@ class WebBackgroundService:Service(){
    val height=resources.displayMetrics.heightPixels.coerceIn(800,1920)
    measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));layout(0,0,width,height)
   }
-  web?.onResume()
-  liveView.value=web
+  web?.let{v->
+   val display=WebServiceDisplay(this)
+   try{display.attach(v);host=display;activeHost=display;s.put("web_renderer","private-display")}
+   catch(e:Exception){display.close();s.put("web_renderer","detached-fallback");s.log("Web: приватный дисплей недоступен ("+e.javaClass.simpleName+")");alert("Ограничение WebView","Android не разрешил отдельное рабочее окно. Используется резервный режим.")}
+   v.onResume()
+  }
+  previewReady.value=web!=null
  }
  private fun ensureViewport(){
   val v=web?:return
@@ -328,8 +335,10 @@ class WebBackgroundService:Service(){
   }.getOrNull()
  }
  private fun closeClient(){
-  liveView.value=null
+  previewReady.value=false
   val old=web;web=null;gone=true
+  activeHost=null
+  host?.close();host=null
   if(old!=null){
    runCatching{(old.parent as? ViewGroup)?.removeView(old)}
    runCatching{old.stopLoading()}
@@ -431,13 +440,15 @@ class WebBackgroundService:Service(){
   return null
  }
  override fun onTaskRemoved(rootIntent:Intent?){
-  if(permitted())s.log("Web: окно приложения закрыто, фоновая служба продолжает работу")
+  if(permitted()){s.log("Web: окно приложения закрыто, фоновая служба продолжает работу");web?.onResume();ensureViewport()}
   super.onTaskRemoved(rootIntent)
  }
  override fun onDestroy(){LocalEngine.requestRelease();stopping=true;running=false;verified=false;lastCheck=0L;scope.cancel();release();closeClient();if(!s.flag("web_background_requested")&&s.get("web_background_error").isBlank())status="Служба остановлена";s.put("web_background_status",status);stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()}
  companion object{
-  private val liveView=MutableStateFlow<WebView?>(null)
-  val preview=liveView.asStateFlow()
+  private val previewReady=MutableStateFlow(false)
+  val preview=previewReady.asStateFlow()
+  @Volatile private var activeHost:WebServiceDisplay?=null
+  fun previewFrame():android.graphics.Bitmap?=activeHost?.preview()
   @Volatile var running=false;private set
   @Volatile var verified=false;private set
   @Volatile var status="Служба не запущена";private set

@@ -3,7 +3,7 @@ import org.json.JSONObject
 import org.json.JSONArray
 internal data class ChatRule(val mode:String="general",val topics:String="",val manuals:Set<String> = emptySet(),val custom:Boolean=false){
  fun valid()=mode in listOf("general","scm","clients","custom")&&topics.length<=800&&manuals.size<=30
- fun selected(id:String)=if(!custom)true else id in manuals
+ fun selected(id:String)=when{custom->id in manuals;mode=="scm"->id=="scm";mode=="clients"->id!="scm";else->true}
  fun allowScm()=if(mode=="scm")selected("scm") else mode=="general"&&selected("scm")||mode=="custom"&&selected("scm")
  fun openConversation()=mode!="scm"
  fun terms()=topics.split(',', ';','\n').map{ManualMatch.normalize(it)}.filter{it.length>=3}.distinct().take(30)
@@ -14,6 +14,7 @@ internal data class ChatRule(val mode:String="general",val topics:String="",val 
   val choices=terms().ifEmpty{if(mode=="clients")listOf("компьют","ноутбук","windows","виндовс","телефон","програм","ошиб","интернет","ремонт","настро","помощ","привет","здравствуйте","спасибо") else emptyList()}
   return choices.any{t.contains(it)}
  }
+ fun welcome()=if(mode=="clients")"Я AI-помощник Ивана. Могу помочь, пока он не ответил. Напиши, что случилось, какое у тебя устройство и какую ошибку видишь." else "Отлично, давай общаться! 😊"
  fun instruction()=when(mode){
   "clients"->"Режим поддержки клиентов. Представляйся как AI помощник Ивана, а не Иван. Не утверждай, что Иван отсутствует, если его статус неизвестен. Уточни проблему, устройство и ошибку. Не обещай заказ, цену, сроки или доступ к устройству. Тематика: "+topics
   "custom"->"Режим тематической поддержки. Разрешённые темы владельца: "+topics+". Не уходи за их пределы."
