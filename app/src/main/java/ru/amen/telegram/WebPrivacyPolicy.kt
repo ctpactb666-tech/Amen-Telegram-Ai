@@ -8,5 +8,5 @@ internal object WebPrivacyPolicy {
  fun label(mode:String)=when(mode){"hidden"->"Никто";"contacts"->"Мои контакты";"open"->"Все";else->"Не менять"}
  fun ready(mode:String,verified:String)=mode=="keep"||(mode in modes&&verified==mode)
  fun ready(s:Store)=ready(mode(s),s.get(VERIFIED))
- fun select(s:Store,value:String){require(value in modes);s.putDurable(VERIFIED,"");s.putDurable(MODE,value)}
+ fun select(s:Store,value:String){require(value in modes);if(mode(s)==value)return;s.putDurable(VERIFIED,"");s.putDurable(MODE,value)}
 }

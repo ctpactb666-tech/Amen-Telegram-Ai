@@ -146,7 +146,7 @@ class TelegramWebActivity:Activity(){
    }
   }
   val back=Button(this).apply{text="‹ Меню";setOnClickListener{finish()}}
-  loginContinue=Button(this).apply{text="Продолжить настройку";visibility=if(loginWizard())View.VISIBLE else View.GONE;isEnabled=false;setOnClickListener{if(loginConfirmed){CookieManager.getInstance().flush();s.setFlag("web_login_confirmed",true);s.putDurable("web_setup_step","1");finish()}}}
+  loginContinue=Button(this).apply{text="Продолжить настройку";visibility=if(loginWizard())View.VISIBLE else View.GONE;isEnabled=false;setOnClickListener{if(loginConfirmed){CookieManager.getInstance().flush();s.setFlag("web_login_confirmed",true);s.putDurable("web_setup_step","2");finish()}}}
   buttonStyle(loginContinue,true)
   settingsButton=Button(this).apply{text="Настройки"}
   fun row(vararg buttons:Button)=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;buttons.forEach{button->addView(button,LinearLayout.LayoutParams(0,-2,1f).apply{setMargins(dp(3),dp(3),dp(3),dp(3))})}}
@@ -210,7 +210,7 @@ class TelegramWebActivity:Activity(){
       "done"->{
        if(!saved)break
        s.putDurable(WebPrivacyPolicy.VERIFIED,mode)
-       s.putDurable("web_setup_step","2")
+       if(wizard&&s.get("web_setup_step")=="3")s.putDurable("web_setup_step","4")
        label.text="Видимость подтверждена · "+WebPrivacyPolicy.label(mode)
        if(wizard){finish();return@launch}
        val selected=runCatching{bookmarks.all().firstOrNull{it.enabled&&it.target.peer==intent.getStringExtra("web_peer")&&it.target.topic==intent.getStringExtra("web_topic")}}.getOrNull()

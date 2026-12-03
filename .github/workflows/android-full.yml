@@ -57,19 +57,6 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Require permanent signing key
-        if: env.AMEN_TEST_SIGNING == 'false'
-        env:
-          AMEN_SIGNING_BASE64: ${{ secrets.AMEN_SIGNING_BASE64 }}
-          AMEN_SIGNING_STORE_PASSWORD: ${{ secrets.AMEN_SIGNING_STORE_PASSWORD }}
-          AMEN_SIGNING_ALIAS: ${{ secrets.AMEN_SIGNING_ALIAS }}
-          AMEN_SIGNING_KEY_PASSWORD: ${{ secrets.AMEN_SIGNING_KEY_PASSWORD }}
-        run: bash scripts/prepare-signing.sh
-      - name: Test signing mode
-        if: env.AMEN_TEST_SIGNING == 'true'
-        run: |
-          echo "FULL TEST APK: temporary Android debug signing; paid Root sales disabled."
-          test "$ORG_GRADLE_PROJECT_amenRootSales" = false
       - name: Native build tools
         run: |
           sudo apt-get update
@@ -88,7 +75,42 @@ jobs:
       # Preflight v0.33.1: do not extract old Web messages; check consent and target before sending.
       - name: Verify Kotlin, unit tests and lint before native compilation
         run: gradle --no-daemon --stacktrace :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug
+      - name: Check APK signing availability
+        id: signing
+        env:
+          AMEN_SIGNING_BASE64: ${{ secrets.AMEN_SIGNING_BASE64 }}
+          AMEN_SIGNING_STORE_PASSWORD: ${{ secrets.AMEN_SIGNING_STORE_PASSWORD }}
+          AMEN_SIGNING_ALIAS: ${{ secrets.AMEN_SIGNING_ALIAS }}
+          AMEN_SIGNING_KEY_PASSWORD: ${{ secrets.AMEN_SIGNING_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          if [[ "$AMEN_TEST_SIGNING" == true ]]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          elif [[ -n "$AMEN_SIGNING_BASE64" && -n "$AMEN_SIGNING_STORE_PASSWORD" && -n "$AMEN_SIGNING_ALIAS" && -n "$AMEN_SIGNING_KEY_PASSWORD" ]]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.event_name }}" == workflow_dispatch ]]; then
+            echo "::error::Permanent signing secrets are missing. Restore the original key in repository Actions secrets."
+            exit 1
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Code checks completed; APK publication skipped because permanent signing secrets are missing."
+            echo "No APK published: permanent signing secrets missing." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Require permanent signing key
+        if: steps.signing.outputs.build == 'true' && env.AMEN_TEST_SIGNING == 'false'
+        env:
+          AMEN_SIGNING_BASE64: ${{ secrets.AMEN_SIGNING_BASE64 }}
+          AMEN_SIGNING_STORE_PASSWORD: ${{ secrets.AMEN_SIGNING_STORE_PASSWORD }}
+          AMEN_SIGNING_ALIAS: ${{ secrets.AMEN_SIGNING_ALIAS }}
+          AMEN_SIGNING_KEY_PASSWORD: ${{ secrets.AMEN_SIGNING_KEY_PASSWORD }}
+        run: bash scripts/prepare-signing.sh
+      - name: Test signing mode
+        if: steps.signing.outputs.build == 'true' && env.AMEN_TEST_SIGNING == 'true'
+        run: |
+          echo "FULL TEST APK: temporary Android debug signing; paid Root sales disabled."
+          test "$ORG_GRADLE_PROJECT_amenRootSales" = false
       - name: Fetch pinned llama.cpp
+        if: steps.signing.outputs.build == 'true'
         run: |
           git init app/src/main/cpp/llama.cpp
           git -C app/src/main/cpp/llama.cpp remote add origin https://github.com/ggml-org/llama.cpp.git
@@ -96,6 +118,7 @@ jobs:
           git -C app/src/main/cpp/llama.cpp checkout --detach FETCH_HEAD
           test "$(git -C app/src/main/cpp/llama.cpp rev-parse HEAD)" = "$LLAMA_COMMIT"
       - name: Build native APK and verify
+        if: steps.signing.outputs.build == 'true'
         shell: bash
         run: |
           if [[ "$AMEN_TEST_SIGNING" == true ]]; then
@@ -104,15 +127,17 @@ jobs:
             python3 scripts/local-build.py --full --build
           fi
       - name: Verify expected update certificate
-        if: env.AMEN_TEST_SIGNING == 'false'
+        if: steps.signing.outputs.build == 'true' && env.AMEN_TEST_SIGNING == 'false'
         shell: bash
         run: |
           test -n "${AMEN_SIGNING_CERT_SHA256:-}"
           actual=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
           [[ "$actual" == "$AMEN_SIGNING_CERT_SHA256" ]] || { echo "Certificate mismatch; refusing artifact"; exit 1; }
       - name: Package verified versioned APK
+        if: steps.signing.outputs.build == 'true'
         run: node scripts/package-apk.cjs full-arm64
       - name: Upload full debug APK
+        if: steps.signing.outputs.build == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.AMEN_TEST_SIGNING == 'true' && 'amen-test-full-arm64' || 'amen-debug-full-arm64' }}
