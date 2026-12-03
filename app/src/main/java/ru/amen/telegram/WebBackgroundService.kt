@@ -159,6 +159,8 @@ class WebBackgroundService:Service(){
   var switched=android.os.SystemClock.elapsedRealtime()
   var lastSend=0L
   var catchUpBudget=if(selected.size>1)4 else 0
+  var pendingPrivate:WebReplyPolicy.Target?=null
+  var returnGroup:WebReplyPolicy.Target?=null
   while(currentCoroutineContext().isActive&&permitted()){
    acquire(60000L)
    delay(idleDelay())
@@ -177,12 +179,14 @@ class WebBackgroundService:Service(){
     if(NetworkRecovery.snapshot(applicationContext).offline)throw RetryConnection("Нет сети Android")
     check(allowed(row)){"Разрешения или модель изменились. Перезапусти службу."}
     if(!ActivityGate.allowed(s)){publish("Пауза по расписанию");consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear();continue}
-    if(selected.size>1&&android.os.SystemClock.elapsedRealtime()-switched>=WebReplyPolicy.rotationDwell(selected.size,idleDelay()>3000)){
-     val other=selected[(selected.indexOf(row)+1)%selected.size]
+    if(selected.size>1&&(pendingPrivate!=null||android.os.SystemClock.elapsedRealtime()-switched>=WebReplyPolicy.rotationDwell(selected.size,idleDelay()>3000))){
+     val other=selected.firstOrNull{it.target==(pendingPrivate?:returnGroup)}?:selected[(selected.indexOf(row)+1)%selected.size]
      check(allowed(other)){"Один из чатов отключён"}
      val state=call("navigate",current.expected().toString()+","+JSONObject.quote(other.target.route))
      if(state!="navigation-requested"){sendIssue(state,row.title);switched=android.os.SystemClock.elapsedRealtime();continue}
+     val previous=row.target
      row=other;current=awaitTarget(row)
+     if(row.target==pendingPrivate){returnGroup=previous;pendingPrivate=null}else if(row.target==returnGroup)returnGroup=null
      if(!baselines.containsKey(row.target))baselines[row.target]=0L
      switched=android.os.SystemClock.elapsedRealtime();catchUpBudget=4
     }
@@ -226,6 +230,7 @@ class WebBackgroundService:Service(){
       if(cmd.startsWith("@join")||cmd=="/amen_cloud_chat"||cmd=="/amen_ai_chat"){publish("Согласие распознано · "+row.title,true);s.log("Web: получено согласие на диалог")}
       val replyModel=model(row)
       var rememberedQuestion:String?=null
+      val jump=PrivateChatPriority.target(cmd,selected.map{it.target})
       val answer=if(cmd.startsWith("@manual:"))groupDialogue.manualAnswer(row.target,cmd)?:continue else if(cmd.startsWith("@scm:"))groupDialogue.scmAnswer(row.target,cmd)?:continue else if(cmd.startsWith("@invite:")){WebModelChoice.cloudNotice(s,replyModel).ifBlank{WebModelChoice.LOCAL_NOTICE}} else if(groupDialogue.isControl(cmd)){
         val sender=cmd.substringAfter(':')
         if(cmd.startsWith("@joincloud:")&&next.cloudNotice!=WebModelChoice.cloudNotice(s,replyModel))continue
@@ -254,7 +259,7 @@ class WebBackgroundService:Service(){
            if(DialoguePolicy.acknowledgment(query)&&!onlineSession.hasConversation(row.target,cmd,replyModel,s))continue
            rememberedQuestion=query
            publish("ИИ готовит ответ · "+WebModelChoice.label(replyModel),true)
-           try{withContext(Dispatchers.IO){onlineSession.answer(applicationContext,s,row.target,cmd,query,replyModel,context,next.senderName,next.quoted)}}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Web: ошибка обработки модели ("+e.javaClass.simpleName+")");publish("Модель временно недоступна · ожидаю следующие сообщения");alert("Ошибка модели","Не удалось сформировать ответ. AI продолжает ожидание.");null}?:continue
+           if(PrivateChatPriority.requested(cmd)){if(jump!=null)"Хорошо, проверю личку и вернусь сюда." else "Эта личка не включена владельцем в список разрешённых чатов."} else try{withContext(Dispatchers.IO){onlineSession.answer(applicationContext,s,row.target,cmd,query,replyModel,context,next.senderName,next.quoted)}}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Web: ошибка обработки модели ("+e.javaClass.simpleName+")");publish("Модель временно недоступна · ожидаю следующие сообщения");alert("Ошибка модели","Не удалось сформировать ответ. AI продолжает ожидание.");null}?:continue
           }
        }
       }
@@ -271,6 +276,7 @@ class WebBackgroundService:Service(){
        lastSend=System.currentTimeMillis()
        if(result=="submitted"){
         if(cmd=="@private-invite")groupDialogue.markSubmitted(row.target,model(row))
+        if(jump!=null)pendingPrivate=jump
         rememberedQuestion?.let{q->if(row.target in contextual)dialogue.record(row.target,q,answer,System.currentTimeMillis());withContext(Dispatchers.IO){onlineSession.recordAnswer(s,row.target,cmd,replyModel,q,answer,next.senderName)}}
         s.log("Web фон: исходящее сообщение обнаружено в чате");publish("Ответ появился в чате · "+row.title,true)
        }else{s.log(WebReplyPolicy.sendFailure(result));publish("Ответ без подтверждения · без повтора · "+row.title,true)}

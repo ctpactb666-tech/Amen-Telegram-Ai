@@ -764,6 +764,14 @@ class MainActivity:ComponentActivity(){
  }
  "Правила ответов"->ScreenContent {
  if(!botHub)AmenAiTabs("Правила ответов",tabNav)
+ Tile("Ограничение владельца","Не создавать ботов и не выдавать программный код. Помощь с текстами и обычными заданиями разрешена.")
+ AmenSection("Vision и файлы","Фото, скриншоты, отдельные кадры GIF")
+ val visionOptions=WebModelChoice.configured(s)
+ Tile("Vision-модель",VisionTools.selected(s).ifBlank{"Не выбрана. Сначала настрой онлайн-модель."})
+ visionOptions.forEach{choice->if(choice!=VisionTools.selected(s))TextButton(enabled=!running&&!webRunning&&!busy,onClick={s.putDurable("vision_model",choice);revision++}){Text("Выбрать "+WebModelChoice.label(choice))}}
+ Text("Выбирай модель с поддержкой image_url. OpenRouter openrouter/free может подбирать бесплатную Vision-модель; квота ограничена.",fontSize=12.sp,color=AmenMuted)
+ if(!running&&!webRunning)Flag("Vision в Telegram Web","Только выбранная модель и новое согласие на обработку медиа",s,"web_vision",false)
+ LinkTile("Документы и изображения","PDF / TXT / фото · ручная отправка"){nav("Черновики")}
  if(webSelected){
  AmenSection("Правила Telegram Web","Отдельный режим")
  Tile("Разрешённые чаты","Выбери чаты и запусти службу с главного экрана. Ответы только в выбранных чатах.")
@@ -1074,6 +1082,49 @@ class MainActivity:ComponentActivity(){
  "Черновики"->ScreenContent {
  var question by remember{mutableStateOf("")}
  var answer by remember{mutableStateOf("")}
+ AmenSection("Документы и медиа","Создание файлов, чтение изображений и редактирование")
+ var attached by remember{mutableStateOf<Uri?>(null)}
+ var fileResult by remember{mutableStateOf<java.io.File?>(null)}
+ var fileType by remember{mutableStateOf("application/octet-stream")}
+ var imageModel by remember{mutableStateOf(s.get("image_generation_model"))}
+ var confirmImage by remember{mutableStateOf(false)}
+ val attachPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->attached=uri;fileResult=null}
+ val saveFile=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
+  val file=fileResult
+  if(uri!=null&&file!=null)work{contentResolver.openOutputStream(uri,"wt")?.use{out->file.inputStream().use{it.copyTo(out)}}?:error("Файл недоступен");"Файл сохранён"}
+ }
+ Action(if(attached==null)"Выбрать фото / GIF / PDF" else "Заменить вложение",!busy){attachPicker.launch(arrayOf("image/*","application/pdf"))}
+ if(attached!=null)TextButton(onClick={attached=null}){Text("Убрать вложение")}
+ Tile("Vision",VisionTools.selected(s).ifBlank{"Выбери совместимую онлайн-модель в правилах ответов"})
+ Action("Прочитать изображение / первую страницу PDF",!busy&&attached!=null&&VisionTools.selected(s).isNotBlank()){
+  val uri=attached!!;val model=VisionTools.selected(s);val prompt=question.ifBlank{"Опиши изображение и прочитай видимый текст."}
+  scope.launch{workBusy=true;status=""
+   try{answer=withContext(Dispatchers.IO){
+    val bitmap=if(contentResolver.getType(uri)=="application/pdf")AmenFiles.firstPdfPage(this@MainActivity,uri) else AmenFiles.bitmap(this@MainActivity,uri)
+    try{VisionTools.understand(this@MainActivity,s,model,prompt,listOf(AmenFiles.jpeg(bitmap)))}finally{bitmap.recycle()}
+   }}catch(e:CancellationException){throw e}catch(e:Exception){status="Vision недоступна: проверь модель, ключ и квоту"}finally{workBusy=false}
+  }
+ }
+ Action("Повернуть фото на 90° · бесплатно",!busy&&attached!=null){val uri=attached!!;scope.launch{workBusy=true;try{fileResult=withContext(Dispatchers.IO){AmenFiles.rotate(this@MainActivity,uri)};fileType="image/jpeg";status="Фото готово"}catch(e:Exception){status="Не удалось обработать фото"}finally{workBusy=false}}}
+ OutlinedTextField(imageModel,{imageModel=it.take(180)},label={Text("Модель генерации OpenRouter")},placeholder={Text("ID модели из каталога")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+ Text("Генерация и AI-редактирование могут расходовать баланс OpenRouter. Без отдельного подтверждения не запускаются.",fontSize=12.sp,color=AmenMuted)
+ Action("Создать / изменить изображение",!busy&&question.isNotBlank()&&imageModel.isNotBlank()){confirmImage=true}
+ if(confirmImage)AlertDialog(onDismissRequest={confirmImage=false},title={Text("Разрешить платный запрос?")},text={Text("Запрос будет отправлен OpenRouter: "+imageModel+". Выбранное фото, если есть, станет референсом. Проверь цену и разрешение на передачу данных.")},confirmButton={TextButton(onClick={
+  confirmImage=false;val model=imageModel.trim();val prompt=question;val source=attached
+  scope.launch{workBusy=true;status="";try{fileResult=withContext(Dispatchers.IO){
+   val ref=source?.let{u->val bitmap=AmenFiles.bitmap(this@MainActivity,u);try{AmenFiles.jpeg(bitmap)}finally{bitmap.recycle()}}
+   VisionTools.generate(this@MainActivity,s,model,prompt,ref)
+  };fileType=when(fileResult?.extension){"png"->"image/png";"webp"->"image/webp";else->"image/jpeg"};s.put("image_generation_model",model);status="Изображение создано"}catch(e:CancellationException){throw e}catch(e:Exception){status="Не удалось создать изображение: "+Api.errorMessage(e)}finally{workBusy=false}}
+ }){Text("Подтверждаю")}},dismissButton={TextButton(onClick={confirmImage=false}){Text("Отмена")}})
+ if(fileResult!=null){
+  Tile("Готовый файл",fileResult!!.name)
+  Action("Сохранить файл",!busy){saveFile.launch(fileResult!!.name)}
+  Action("Поделиться файлом",!busy){
+   val uri=AmenFiles.uri(this@MainActivity,fileResult!!)
+   val send=Intent(Intent.ACTION_SEND).apply{type=fileType;putExtra(Intent.EXTRA_STREAM,uri);clipData=android.content.ClipData.newRawUri("Amen",uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)}
+   runCatching{startActivity(Intent.createChooser(send,"Выбери Telegram и получателя"))}.onFailure{status="Не удалось открыть отправку"}
+  }
+ }
  Text("Используй собственный текст или данные, на обработку которых есть согласие. Черновики не отправляются в Telegram автоматически.")
  OutlinedTextField(question,{question=it},label={Text("Ситуация / вопрос")},modifier=Modifier.fillMaxWidth(),minLines=3)
  Text("Модель: "+ModelPolicy.provider(s)+" · "+s.get("model_"+ModelPolicy.provider(s)))
@@ -1086,6 +1137,12 @@ class MainActivity:ComponentActivity(){
  }
  }
  OutlinedTextField(answer,{answer=it},label={Text("Ответ — можно исправить")},modifier=Modifier.fillMaxWidth(),minLines=4)
+ Action("Сформировать PDF",!busy&&answer.isNotBlank()){
+  val text=answer;scope.launch{workBusy=true;try{fileResult=withContext(Dispatchers.IO){AmenFiles.pdf(this@MainActivity,text)};fileType="application/pdf";status="PDF готов"}catch(e:Exception){status="Ошибка создания PDF"}finally{workBusy=false}}
+ }
+ Action("Сформировать TXT",!busy&&answer.isNotBlank()){
+  val text=answer;scope.launch{workBusy=true;try{fileResult=withContext(Dispatchers.IO){AmenFiles.text(this@MainActivity,text)};fileType="text/plain";status="TXT готов"}catch(e:Exception){status="Ошибка создания TXT"}finally{workBusy=false}}
+ }
  Action("Скопировать ответ",!busy&&answer.isNotBlank()){
  val cb=getSystemService(android.content.ClipboardManager::class.java);cb.setPrimaryClip(android.content.ClipData.newPlainText("Amen",answer));status="Ответ скопирован"
  }

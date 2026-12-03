@@ -122,7 +122,8 @@ internal class WebOnlineSession {
    val request=ParticipantMemoryPolicy.parse(query)
    if(request!=null&&(rule.mode=="general"||request==ParticipantMemoryPolicy.Intent.Forget))return ParticipantMemory(s).response(target,participant,request)
   }
-  if(rule.mode=="general"&&participant!=null)PrivateMemoryRules.answer(s,target,participant,query)?.let{return it}
+  if(AssistancePolicy.blocked(query))return AssistancePolicy.REDIRECT
+  if(rule.mode=="general"&&participant!=null)PrivateMemoryRules.answer(s,target,participant,query)?.let{return AssistancePolicy.filter(it)}
   LearnedManuals(s).direct(query,rule::selected)?.let{return it}
   if(!rule.openConversation())return null
   val who=sender(command)

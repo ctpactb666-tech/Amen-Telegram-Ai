@@ -1,0 +1,88 @@
+package ru.amen.telegram
+import android.content.Context
+import android.graphics.*
+import android.graphics.pdf.PdfDocument
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import androidx.core.content.FileProvider
+import java.io.File
+import java.util.UUID
+import java.io.ByteArrayOutputStream
+import android.util.Base64
+
+internal object AmenFiles{
+ private fun output(c:Context,ext:String):File{
+  val dir=File(c.cacheDir,"share");check(dir.exists()||dir.mkdirs())
+  dir.listFiles()?.filter{System.currentTimeMillis()-it.lastModified()>86400000L}?.forEach{it.delete()}
+  return File(dir,"amen-"+UUID.randomUUID().toString().take(8)+"."+ext)
+ }
+ fun uri(c:Context,f:File):Uri=FileProvider.getUriForFile(c,c.packageName+".files",f)
+ fun pdf(c:Context,body:String):File{
+  require(body.isNotBlank()&&body.length<=50000){"Текст до 50 000 символов"}
+  val file=output(c,"pdf")
+  val doc=PdfDocument()
+  try{
+   val paint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.BLACK;textSize=12f;typeface=Typeface.create("sans-serif",Typeface.NORMAL)}
+   val layout=StaticLayout.Builder.obtain(body,0,body.length,paint,499).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(3f,1f).setIncludePad(true).build()
+   var line=0;var pageNo=1
+   while(line<layout.lineCount){
+    val top=layout.getLineTop(line)
+    var end=line+1
+    while(end<layout.lineCount&&layout.getLineTop(end+1)-top<=722)end++
+    val page=doc.startPage(PdfDocument.PageInfo.Builder(595,842,pageNo).create())
+    val cv=page.canvas
+    cv.drawText("Amen Telegram AI",48f,35f,Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.DKGRAY;textSize=11f})
+    cv.save();cv.clipRect(48f,56f,547f,56f+layout.getLineTop(end)-top);cv.translate(48f,56f-top);layout.draw(cv);cv.restore()
+    cv.drawText(pageNo.toString(),535f,815f,paint)
+    doc.finishPage(page);line=end;pageNo++
+   }
+   file.outputStream().use{doc.writeTo(it)}
+   return file
+  }catch(e:Exception){file.delete();throw e}finally{doc.close()}
+ }
+ fun text(c:Context,body:String):File{
+  require(body.isNotBlank()&&body.length<=50000)
+  return output(c,"txt").apply{writeText(body,Charsets.UTF_8)}
+ }
+ fun bitmap(c:Context,uri:Uri):Bitmap{
+  val source=ImageDecoder.createSource(c.contentResolver,uri)
+  return ImageDecoder.decodeBitmap(source){decoder,info,_->
+   val size=info.size;require(size.width>0&&size.height>0&&size.width.toLong()*size.height<=100000000L){"Слишком большое изображение"}
+   val scale=minOf(1.0,1600.0/maxOf(size.width,size.height))
+   decoder.setTargetSize((size.width*scale).toInt().coerceAtLeast(1),(size.height*scale).toInt().coerceAtLeast(1))
+   decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
+  }
+ }
+ fun firstPdfPage(c:Context,uri:Uri):Bitmap{
+  val fd=c.contentResolver.openFileDescriptor(uri,"r")?:error("Файл недоступен")
+  fd.use{PdfRenderer(it).use{pdf->
+   require(pdf.pageCount>0)
+   pdf.openPage(0).use{page->
+    val scale=minOf(2.0,1600.0/maxOf(page.width,page.height))
+    return Bitmap.createBitmap((page.width*scale).toInt().coerceAtLeast(1),(page.height*scale).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888).also{b->b.eraseColor(Color.WHITE);page.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)}
+   }
+  }}
+ }
+ fun jpeg(b:Bitmap):String{
+  val out=ByteArrayOutputStream()
+  check(b.compress(Bitmap.CompressFormat.JPEG,82,out))
+  return "data:image/jpeg;base64,"+Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP)
+ }
+ fun rotate(c:Context,source:Uri):File{
+  val b=bitmap(c,source)
+  try{val rotated=Bitmap.createBitmap(b,0,0,b.width,b.height,Matrix().apply{postRotate(90f)},true)
+   try{return output(c,"jpg").apply{outputStream().use{check(rotated.compress(Bitmap.CompressFormat.JPEG,92,it))}}}finally{if(rotated!==b)rotated.recycle()}
+  }finally{b.recycle()}
+ }
+ fun imageResult(c:Context,bytes:ByteArray):File{
+  require(bytes.size in 1..8*1024*1024)
+  val opts=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+  BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
+  require(opts.outWidth>0&&opts.outHeight>0&&opts.outWidth.toLong()*opts.outHeight<=25000000L){"Некорректный результат изображения"}
+  val ext=when(opts.outMimeType){"image/png"->"png";"image/jpeg"->"jpg";"image/webp"->"webp";else->error("Неподдерживаемый формат изображения")}
+  return output(c,ext).apply{writeBytes(bytes)}
+ }
+}
