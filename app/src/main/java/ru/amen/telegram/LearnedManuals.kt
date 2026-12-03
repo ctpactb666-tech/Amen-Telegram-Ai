@@ -21,6 +21,11 @@ internal class LearnedManuals(private val s:Store){
   private var cachedCipher:String?=null
   private var cachedItems:List<LearnedManual> = emptyList()
  }
+ private fun creator()=LearnedManual("creator","Иван Амен — разработчик",true,true,listOf(
+  ManualRule("bio",listOf("Кто такой Иван Амен","Кто такой Иван Амин","Кто такой Ivan Amen","Кто твой хозяин","Кто твой создатель","Кто тебя создал","Кто твой разработчик","Кто разработал тебя","Кто твой владелец","Как зовут твоего создателя","Кто разработчик SCM Bot","Кто создал SCM Bot","Расскажи об Иване Амене","Кто создал бота SCM","Кто разработал SCM бот"),"Мой создатель — Иван Амен (Ivan Amen), разработчик Amen Telegram AI и SCM Bot. Он занимается созданием Android-приложений, Telegram-ботов, сайтов и сервисов автоматизации, объединяя их в удобные цифровые продукты. Живёт в Москве. Его проекты ориентированы на практическую пользу и удобство пользователей."),
+  ManualRule("work",listOf("Чем занимается Иван Амен","Что разрабатывает Иван Амен","Чем занимается твой создатель","Какие проекты у Ивана Амена"),"Иван Амен разрабатывает приложения, Telegram-ботов, сайты и автоматизированные сервисы. Среди его проектов — SCM Bot и Amen Telegram AI."),
+  ManualRule("city",listOf("Где живет Иван Амен","Откуда Иван Амен","Где живет твой создатель"),"По информации, которую предоставил мой создатель, Иван Амен живёт в Москве.")
+ ))
  private fun seed():List<LearnedManual>{
   val aliases=mapOf(
    "start" to listOf("Как пользоваться SCM Bot","Помогите с ботом","Как пользоваться ботом"),
@@ -53,7 +58,15 @@ internal class LearnedManuals(private val s:Store){
   return items
  }
  fun revision():Pair<String,String>{all();return s.get("secret_learned_manuals_v1") to s.get("secret_learning_examples")}
- fun all()=synchronized(lock){read()}
+ fun all()=synchronized(lock){
+  val rows=read()
+  if(!s.flag("creator_manual_seed_v1")){
+   val updated=if(rows.any{it.id=="creator"})rows else rows+creator()
+   write(updated)
+   s.setFlag("creator_manual_seed_v1",true)
+   updated
+  }else rows
+ }
  fun active()=if(s.flag("learning",true))all().filter{it.enabled} else emptyList()
  fun remove(ids:Set<String>)=synchronized(lock){write(read().filterNot{it.id in ids})}
  fun configure(id:String,enabled:Boolean,publicUse:Boolean)=synchronized(lock){write(read().map{if(it.id==id)it.copy(enabled=enabled,publicUse=publicUse) else it})}
