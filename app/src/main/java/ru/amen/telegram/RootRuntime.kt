@@ -12,7 +12,8 @@ object RootRuntimePolicy{
  fun wake(enabled:Boolean,requested:Boolean,discovery:Boolean,allowed:Boolean,saver:Boolean,thermal:Int)=enabled&&requested&&!discovery&&allowed&&!saver&&thermal<2
 }
 object RootRuntime{
- fun enabled(s:Store)=s.flag("root_mode")&&RootRuntimePolicy.enabled(ManualRootLicense(s).active(),true,s.get("root_verified_at").toLongOrNull()?:0L)
+ // Runtime optimizations affect only this app and no longer require a purchased license.
+ fun enabled(s:Store)=s.flag("root_mode")
  fun bootAllowed(s:Store)=RootRuntimePolicy.boot(enabled(s),s.flag("root_boot"),ServiceRecovery.eligible(s))
  fun wakeAllowed(context:Context,s:Store,discovery:Boolean):Boolean{
   if(!s.flag("root_wake")||!enabled(s))return false

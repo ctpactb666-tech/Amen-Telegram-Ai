@@ -10,10 +10,10 @@ object ServiceRecoveryPolicy {
 object ServiceRecovery {
  private const val KEY="service_recovery_token"
  fun hash(s:Store)=runCatching{s.secret("bot").takeIf{it.matches(Regex("[0-9]+:[A-Za-z0-9_-]+"))}?.let{BotConsentPolicy.hash(it)}.orEmpty()}.getOrDefault("")
- fun eligible(s:Store,discovery:Boolean=false)=ConnectionProfile.BOT in ConnectionProfiles.selected(s)&&ServiceRecoveryPolicy.permitted(s.flag("bot_recovery"),SenderPolicy.mode(s)==SenderMode.BOT,s.flag("web_mode_selected"),discovery,hash(s),s.get(KEY))
+ fun eligible(s:Store,discovery:Boolean=false)=ConnectionProfile.BOT in ConnectionProfiles.selected(s)&&ServiceRecoveryPolicy.permitted(s.flag("bot_recovery",true),SenderPolicy.mode(s)==SenderMode.BOT,s.flag("web_mode_selected"),discovery,hash(s),s.get(KEY))
  fun rememberStart(s:Store,discovery:Boolean){
   val h=hash(s)
-  s.putDurable(KEY,if(ServiceRecoveryPolicy.permitted(s.flag("bot_recovery"),SenderPolicy.mode(s)==SenderMode.BOT,s.flag("web_mode_selected"),discovery,h,h))h else "")
+  s.putDurable(KEY,if(ServiceRecoveryPolicy.permitted(s.flag("bot_recovery",true),SenderPolicy.mode(s)==SenderMode.BOT,s.flag("web_mode_selected"),discovery,h,h))h else "")
  }
  fun clear(s:Store){s.putDurable(KEY,"")}
  fun failure(s:Store,message:String){clear(s);s.putDurable("service_last_failure",message.take(300))}

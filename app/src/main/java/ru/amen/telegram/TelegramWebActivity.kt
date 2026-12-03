@@ -542,24 +542,19 @@ class TelegramWebActivity:Activity(){
   val selected=runCatching{bookmarks.all().filter{it.enabled}}.getOrDefault(emptyList())
   if(selected.size !in 1..WebReplyPolicy.MAX_ROTATION_CHATS){label.text="Выбери от одного до трёх чатов";return}
   if(selected.any{!WebModelChoice.ready(this,s,it.model.ifBlank{ReplyModel.webDefault(s)})}){label.text="Назначь установленную модель выбранным чатам";return}
-  if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){label.text="Вернись в мастер Web и разреши уведомления";return}
   if(!s.flag("consent_platform_permission")){label.text="Проверь разрешение платформы в мастере Web";return}
   if(AssistantService.running||WebBackgroundService.running)return
-  AlertDialog.Builder(this,R.style.AmenWebDialog).setTitle("Запустить фоновый Web?")
-   .setMessage("Служба продолжит работу при переходе в меню. Ответы отправляются по выбранным правилам и с согласием собеседников. Открой «Рабочий чат» на главном экране для наблюдения.")
-   .setNegativeButton("Отмена",null).setPositiveButton("Запустить"){_,_->
-    if(active&&job==null){
-     runCatching{
-      CookieManager.getInstance().flush()
-      ConnectionProfiles.activate(s,ConnectionProfile.WEB)
-      s.setFlag("web_background_start_confirmed",true)
-      WebInvitationRun.begin(s)
-      s.setFlag("web_background_requested",true)
-      startForegroundService(android.content.Intent(this,WebBackgroundService::class.java))
-      finish()
-     }.onFailure{s.setFlag("web_background_requested",false);label.text="Не удалось запустить фоновый Web"}
-    }
-   }.show()
+  if(active&&job==null){
+   runCatching{
+    CookieManager.getInstance().flush()
+    ConnectionProfiles.activate(s,ConnectionProfile.WEB)
+    s.setFlag("web_background_start_confirmed",true)
+    WebInvitationRun.begin(s)
+    s.setFlag("web_background_requested",true)
+    startForegroundService(android.content.Intent(this,WebBackgroundService::class.java))
+    finish()
+   }.onFailure{s.setFlag("web_background_requested",false);label.text="Не удалось запустить фоновый Web"}
+  }
  }
  private fun start(rotation:List<Destination> = emptyList()){
   if(job!=null||inspectJob?.isActive==true||!active||pageLoading||pageFailed||rendererGone)return
@@ -618,7 +613,7 @@ class TelegramWebActivity:Activity(){
       groupDialogue.markAttempt(first.target,modelFor(first.target))
       label.text="Отправляю приглашение · "+first.title
       val noticeState=submit(first.expected(),WebModelChoice.cloudNotice(s,modelFor(first.target)),false,notice=true)
-      if(!WebReplyPolicy.canContinueAfterSend(noticeState))error(WebReplyPolicy.sendFailure(noticeState))
+      if(!WebReplyPolicy.canContinueAfterSend(noticeState)){s.log(WebReplyPolicy.sendFailure(noticeState));label.text=WebReplyPolicy.sendFailure(noticeState);continue}
       if(noticeState=="submitted"){groupDialogue.markSubmitted(first.target,modelFor(first.target));label.text="Приглашение появилось в чате · "+first.title}else{s.log(WebReplyPolicy.sendFailure(noticeState));label.text="Приглашение без подтверждения · без повтора · "+first.title}
      }
      val next=withTimeoutOrNull(3000){snapshot(first,last,armedAt,useAi,first.target in privateConsent,s.flag("web_voice_premium",true)&&(voiceConsent[first.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(first.target,modelFor(first.target),onlineSession))}?:error("Web-интерфейс изменился или чат закрыт")
@@ -665,7 +660,7 @@ class TelegramWebActivity:Activity(){
         val context=if(conversational)dialogue.context(first.target,System.currentTimeMillis()) else ""
         if(DialoguePolicy.acknowledgment(query))continue
         rememberedQuestion=query
-        withContext(Dispatchers.IO){onlineSession.answer(applicationContext,s,first.target,next.command,query,replyModel,context)}?:continue
+        try{withContext(Dispatchers.IO){onlineSession.answer(applicationContext,s,first.target,next.command,query,replyModel,context)}}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Web: ошибка модели ("+e.javaClass.simpleName+")");label.text="Модель недоступна · ожидаю новые сообщения";null}?:continue
        }
       }
      }
@@ -679,7 +674,7 @@ class TelegramWebActivity:Activity(){
      if(next.command.startsWith("@manual:")&&groupDialogue.manualAnswer(first.target,next.command)!=answer)continue
      if(next.command.startsWith("@scm:")&&groupDialogue.scmAnswer(first.target,next.command)!=answer)continue
      val state=submit(next.expected(),out,false)
-     if(!WebReplyPolicy.canContinueAfterSend(state))error(WebReplyPolicy.sendFailure(state))
+     if(!WebReplyPolicy.canContinueAfterSend(state)){s.log(WebReplyPolicy.sendFailure(state));label.text=WebReplyPolicy.sendFailure(state);continue}
      sentAt=System.currentTimeMillis()
      if(state=="submitted"){
       if(next.command=="@private-invite")groupDialogue.markSubmitted(first.target,modelFor(first.target))

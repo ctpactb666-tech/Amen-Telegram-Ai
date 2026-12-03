@@ -81,7 +81,7 @@ class MainActivity:ComponentActivity(){
  LaunchedEffect(screenVisible){if(screenVisible)webCapture=s.flag("web_capture_allowed",true)}
  DisposableEffect(page,webCapture){
   val cabinetPage=page=="Лицензии Root PRO"
-  val secure=cabinetPage||page=="Root PRO"||(page=="Рабочий Web"&&!webCapture)
+  val secure=cabinetPage||(page=="Рабочий Web"&&!webCapture)
   val already=(window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0
   if(secure&&!already)window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
   onDispose{if(secure&&!already)window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);if(cabinetPage)cabinetSession.lock()}
@@ -188,11 +188,11 @@ class MainActivity:ComponentActivity(){
   if(selected.isEmpty()){webStep(4);nav("Telegram Web без API");return}
   if(selected.size>WebReplyPolicy.MAX_ROTATION_CHATS){webStep(4);nav("Telegram Web без API");status="Выбери до трёх чатов";return}
   if(selected.any{!WebModelChoice.ready(this@MainActivity,s,it.model.ifBlank{ReplyModel.webDefault(s)})}){webStep(2);nav("Telegram Web без API");status="Назначь доступную онлайн или локальную модель";return}
-  if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){webStep(1);nav("Telegram Web без API");return}
-  if(!s.flag("web_background_start_confirmed")){webStep(0);nav("Telegram Web без API");return}
+  if(!s.flag("consent_platform_permission")){webStep(3);nav("Telegram Web без API");return}
   runCatching{
    ConnectionProfiles.activate(s,ConnectionProfile.WEB)
    WebInvitationRun.begin(s)
+   s.setFlag("web_background_start_confirmed",true)
    s.setFlag("web_background_requested",true)
    startForegroundService(Intent(this@MainActivity,WebBackgroundService::class.java));revision++
   }.onFailure{s.setFlag("web_background_requested",false);status="Не удалось запустить службу Web"}
@@ -252,7 +252,7 @@ class MainActivity:ComponentActivity(){
  if((page !in tabs||botHub&&page!="Бот") && page!="Добро пожаловать")IconButton(onClick={nav(backDestination())}){Icon(Icons.Outlined.ArrowBack,contentDescription="Назад",tint=cyan)}
  if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(34.dp));Column{Text("Amen Telegram AI",fontSize=17.sp,lineHeight=21.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text("Твой Telegram-помощник",fontSize=10.sp,color=AmenMuted,maxLines=1)}}}else Text(if(botHub&&page!="Бот")"Бот · "+(botSections.firstOrNull{it.first==page}?.second?:page) else if(page=="Telegram Business")"Подключение бота" else if(page=="Отправитель")"Панель подключения" else if(page=="Инструменты")"Поддержка и система" else if(page=="Модели"||page=="Обучение")"AI" else page,fontSize=if(screenWidth<360.dp)17.sp else 19.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
  if(page=="Главная"&&!width)AmenStatus(if(webSelected)webFresh else running&&!AssistantService.botDiscoveryOnly,activeText="Активен",inactiveText=if(webRunning||running)"Ожидание" else "Стоп")
- if(!width&&page=="Главная")IconButton(onClick={nav("Root PRO")}){Icon(Icons.Outlined.StarOutline,contentDescription="Root PRO",tint=cyan)}
+ if(!width&&page=="Главная")IconButton(onClick={nav("Root PRO")}){Icon(Icons.Outlined.StarOutline,contentDescription="Бесплатный Root PRO",tint=cyan)}
  }
  if(botHub&&page!="Бот")Surface(color=panel,modifier=Modifier.fillMaxWidth()){
  Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
@@ -319,15 +319,15 @@ class MainActivity:ComponentActivity(){
     Text("После входа вернись кнопкой «Меню» и продолжи настройку.",color=AmenMuted,fontSize=12.sp)
    }
    1->{
-    AmenPermissionRow("Уведомления",notifications,if(notifications)"Разрешены" else "Нужно разрешить")
-    if(!notifications)Action("Разрешить уведомления"){notify.launch(Manifest.permission.POST_NOTIFICATIONS)}
+    AmenPermissionRow("Уведомления",notifications,if(notifications)"Разрешены" else "Необязательно · только для шторки")
+    if(!notifications)Action("Показывать статус в шторке"){notify.launch(Manifest.permission.POST_NOTIFICATIONS)}
     AmenPermissionRow("Оптимизация батареи",unrestricted,if(unrestricted)"Исключение Android активно" else "Настрой работу без ограничений")
     Action("Настройки батареи"){startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))}
     TextButton(onClick={runCatching{startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))}}){Text("Проверить исключения Android")}
     Text("Samsung: Батарея → Без ограничений. Также проверь список спящих приложений.",color=AmenMuted,fontSize=12.sp)
     TextButton(onClick={advanced=!advanced}){Text(if(advanced)"Скрыть дополнительные параметры" else "Дополнительные параметры")}
     if(advanced){Flag("Экономия при выключенном экране","Более редкая проверка в фоне",s,"web_background_economy",true)
-    Flag("Удержание CPU","Ограниченное удержание процессора во время проверки",s,"web_background_wake",false)}
+    Flag("Удержание CPU","Автоматическое удержание во время фоновой работы, если позволяет устройство",s,"web_background_wake",true)}
    }
    2->{
     Tile("Модель ответов",if(modelReady)"Готова: "+WebModelChoice.label(webModel) else "Настрой онлайн-провайдера или скачай локальную модель")
@@ -368,13 +368,13 @@ class MainActivity:ComponentActivity(){
     LinkTile("Управление списком","Включение, отключение и отдельные модели"){nav("Чаты")}
    }
    5->{
-    AmenPermissionRow("Уведомления",notifications,if(notifications)"Готово" else "Нужны уведомления")
+    AmenPermissionRow("Уведомления",notifications,if(notifications)"Готово" else "Необязательно для запуска")
     val chatsReady=selected.size in 1..WebReplyPolicy.MAX_ROTATION_CHATS
     val modelsReady=chatsReady&&selected.all{WebModelChoice.ready(this@MainActivity,s,it.model.ifBlank{webModel})}
     AmenPermissionRow("Чаты",chatsReady,selected.size.toString()+" выбрано")
     AmenPermissionRow("Модели",modelsReady,if(modelsReady)"Готовы" else "Назначь модели выбранным чатам")
     Tile("Как работает служба","После запуска можно вернуться в меню или свернуть приложение. Рабочий Web показывает именно окно службы. При сбое подключения статус и причина отображаются отдельно.")
-    Action("Запустить и открыть рабочий чат",notifications&&chatsReady&&modelsReady&&!running&&s.flag("consent_platform_permission")){
+    Action("Включить AI",chatsReady&&modelsReady&&!running&&s.flag("consent_platform_permission")){
      s.setFlag("web_background_start_confirmed",true);startWeb()
      if(s.flag("web_background_requested"))nav("Рабочий Web")
     }
@@ -403,7 +403,7 @@ class MainActivity:ComponentActivity(){
   Text("Живой чат · "+webBookmarks.count{it.enabled}+" разрешено",color=AmenMuted,fontSize=11.sp)
   LiveWebPreview(live)
  }else Tile("WebView","Служба ещё создаёт клиент или ожидает повторного подключения.")
- if(webRunning)Action("Остановить и открыть обычный Web"){
+ if(webRunning)Action("Остановить AI и открыть Telegram"){
   stopWeb()
   scope.launch{repeat(30){if(!WebBackgroundService.running){openWeb();return@launch};delay(100)};status="Служба ещё останавливается"}
  }else Action("Открыть обычный Web",!running){openWeb()}
@@ -424,20 +424,17 @@ class MainActivity:ComponentActivity(){
  Tile("Разрешённые чаты",selected.size.toString()+" · "+selected.take(3).joinToString(" · "){it.title})
  AmenWebState(webRunning,webFresh,webServiceStatus,selected.size,webBookmarks.size)
  if(webRunning)Action("Открыть рабочий Web"){nav("Рабочий Web")}
- if(!webRunning&&s.get("web_background_error").isNotBlank()){
-  Tile("Причина остановки",s.get("web_background_error"))
-  Action("Открыть Web и проверить вход",!running){openWeb()}
+ if(s.get("web_background_error").isNotBlank()){
+  Tile("Последняя ошибка связи",s.get("web_background_error"))
+  if(!webRunning)Action("Открыть Web и проверить вход",!running){openWeb()}
  }
  Flag("Экономия при выключенном экране","Примерно 12 секунд вместо 3; Android может увеличить задержку.",s,"web_background_economy",true)
- Flag("Удержание CPU на время проверки","Короткие блокировки сна только при работающей службе.",s,"web_background_wake",false)
- var confirmWeb by remember{mutableStateOf(false)}
- if(webRunning)Action("Остановить службу Web"){stopWeb()}
- else Action("Запустить службу Web",notifications&&!running&&selected.size in 1..WebReplyPolicy.MAX_ROTATION_CHATS){if(s.flag("web_background_start_confirmed"))startWeb() else confirmWeb=true}
- if(selected.size>WebReplyPolicy.MAX_ROTATION_CHATS)Tile("Лимит тестового режима","Выбери не более трёх чатов.")
- if(confirmWeb)AlertDialog(onDismissRequest={confirmWeb=false},title={Text("Запустить независимый Web?")},text={Text("Проверь вход в нужный личный аккаунт и разрешение на автоматизацию. Только выбранные чаты и добровольные запросы. В фоне WebView может не получать события. При временном сбое связи служба продолжит ожидание и переподключение. При неопределённом результате отправки или отказе Telegram потребуется ручная проверка.")},confirmButton={TextButton(onClick={
- confirmWeb=false
- s.setFlag("web_background_start_confirmed",true);startWeb()
- }){Text("Запустить")}},dismissButton={TextButton(onClick={confirmWeb=false}){Text("Отмена")}})
+ Flag("Удержание CPU на время проверки","Автоматически при включённом AI, кроме перегрева и экономии батареи.",s,"web_background_wake",true)
+ if(webRunning)Action("Остановить AI"){stopWeb()}
+ else Action("Включить AI",!running&&selected.size in 1..WebReplyPolicy.MAX_ROTATION_CHATS){startWeb()}
+ if(selected.size>WebReplyPolicy.MAX_ROTATION_CHATS)Tile("Лимит Web","Выбери не более трёх чатов.")
+ val issue=s.get("web_background_last_send_issue")
+ if(issue.isNotBlank())Tile("Последняя ошибка отправки",issue)
  LinkTile("Выбрать чаты","Список разрешений и моделей"){nav("Чаты")}
  }
  "Telegram Business"->ScreenContent {
@@ -1348,61 +1345,25 @@ class MainActivity:ComponentActivity(){
  Text("Без отправки сообщений, запросов к ИИ и раскрытия ключей. Доступность файлов не подтверждает работоспособность нативных библиотек.",color=AmenMuted,fontSize=12.sp)
  }
  "Root PRO"->ScreenContent {
- AmenSection("Root PRO","Бессрочная лицензия · без сервера")
- val license=remember{ManualRootLicense(s)}
- val enabled=ManualRootLicense.configured()
- val sales=ManualRootLicense.salesEnabled()
- val active=remember(revision){license.active()}
- var request by remember{mutableStateOf("")}
- var activation by remember{mutableStateOf("")}
- Tile("Лицензия",if(active)"Активна бессрочно" else if(enabled)"Готова к активации" else "В сборке отсутствует ключ выпуска")
- Tile("Что открывает Root PRO","Диагностика Root/Magisk, сведения о нагрузке и дополнительные настройки фоновой работы. Нужны уже установленные Root-права; покупка сама по себе их не устанавливает.")
- if(!active){
-  Tile("Стоимость","10 TON · один раз")
-  if(sales){
-   Tile("Кошелёк TON",RootPro.WALLET)
-   Action("Скопировать адрес кошелька"){copyRootText("Кошелёк TON",RootPro.WALLET);status="Адрес скопирован"}
-   Text("Переведи ровно 10 TON только в сети TON. Сохрани хеш транзакции и отправь его вместе с кодом запроса администратору.")
-  }else Tile("Продажи закрыты","Оплата пока не принимается. При настроенном ключе доступна бесплатная тестовая активация владельца.")
-  if(enabled){
-   Text("1. Код запроса",fontWeight=FontWeight.Bold)
-   Action("Получить код этой установки",!busy){work{val code=license.requestCode();withContext(Dispatchers.Main){request=code};"Код готов"}}
-   if(request.isNotBlank()){
-    Tile("Код запроса",request)
-    Action("Скопировать код запроса"){copyRootText("Запрос Root PRO",request);status="Код скопирован"}
-    Action("Поделиться запросом"){shareRootText("Запрос Root PRO",request)}
-   }
-  }
-  Action("Написать @Ivan_Amen в Telegram"){runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(ManualRootLicense.CONTACT)))}.onFailure{status="Не удалось открыть Telegram"}}
-  if(enabled){
-   Text("2. Получи ключ администратора и активируй",fontWeight=FontWeight.Bold)
-   OutlinedTextField(activation,{activation=it.take(4096)},label={Text("Ключ активации")},modifier=Modifier.fillMaxWidth(),minLines=3)
-   Action("Активировать Root PRO",!busy&&activation.isNotBlank()){val code=activation;work{license.activate(code);withContext(Dispatchers.Main){activation=""};"Бессрочная лицензия активирована"}}
-  }
- }else{
-  Tile("Root на устройстве",if((s.get("root_verified_at").toLongOrNull()?:0L)>0L)"Ранее подтверждён. Повтори диагностику для текущего состояния." else "Права ещё не проверены")
-  Action("Проверить Root / Magisk",!busy){work{RootPro(s).diagnostics(applicationContext)}}
-  val verified=(s.get("root_verified_at").toLongOrNull()?:0L)>0L
-  val rootOn=RootRuntime.enabled(s)
-  Text("Дополнительные функции",fontWeight=FontWeight.Bold)
-  ChatToggle("Root-режим","Включается после успешной проверки Root",rootOn,enabled=verified){on->s.setFlag("root_mode",on);if(!on){s.setFlag("root_boot",false);s.setFlag("root_wake",false);s.setFlag("root_priority",false)};s.log(if(on)"Root PRO: режим включён" else "Root PRO: режим выключен");revision++}
-  if(rootOn){
-   Flag("Автозапуск после перезагрузки","Только ранее запущенный Bot API. Нужны восстановление службы и разрешение Android.",s,"root_boot",false,enabled=!running)
-   Flag("Удерживать CPU при выключенном экране","Ограниченное удержание во время получения событий бота; увеличивает расход батареи. Не действует при перегреве, паузе или экономии.",s,"root_wake",false)
-   Flag("Приоритет локального ИИ","Пытается повысить приоритет только потока Amen до обычного уровня; без изменения системных процессов.",s,"root_priority",false)
-   if(!s.flag("bot_recovery"))LinkTile("Восстановление службы","Для автозапуска включи восстановление, затем запусти бота вручную"){nav("Настройки")}
-   Tile("Ограничения","После ручной остановки бот не запускается сам. Web не включаются этим автозапуском. Android и энергосбережение могут прервать службу.")
-  }
-  if(rootOn)LinkTile("Центр Root PRO","Профили, диагностика, обслуживание"){nav("Центр Root PRO")}
-  LinkTile("Ресурсы устройства","Оперативная память, CPU, батарея"){nav("Ресурсы")}
-  LinkTile("История операций","Диагностика Root и события службы"){nav("История")}
+ AmenSection("Root PRO","Бесплатные расширенные функции · без лицензии")
+ val rootOn=RootRuntime.enabled(s)
+ ChatToggle("Расширенный режим",if(rootOn)"Включён" else "Включи нужные настройки",rootOn){on->s.setFlag("root_mode",on);revision++}
+ if(rootOn){
+  Flag("Автозапуск бота после перезагрузки","Для ранее запущенного Telegram Bot. Android может ограничить автозапуск.",s,"root_boot",false,enabled=!running)
+  Flag("Удержание CPU для бота","При выключенном экране, если позволяет батарея.",s,"root_wake",false)
+  Flag("Приоритет локального ИИ","Только вычислительный поток Amen.",s,"root_priority",false)
+  Flag("Удержание CPU для Web","Поддержание фоновой службы",s,"web_background_wake",true)
+  LinkTile("Центр Root PRO","Производительность, диагностика и обслуживание"){nav("Центр Root PRO")}
  }
- if(enabled)LinkTile("Кабинет владельца","Вход с закрытым ключом выпуска"){nav("Лицензии Root PRO")}
- Text("Лицензия привязана к установке. После удаления данных нужен новый ключ. Защита от модификации APK на Root-устройстве не абсолютна.",fontSize=12.sp,color=AmenMuted)
+ LinkTile("Фоновый Web","Работа и восстановление связи"){nav("Фоновый Web")}
+ LinkTile("Ресурсы устройства","ОЗУ, CPU и батарея"){nav("Ресурсы")}
+ LinkTile("История операций","Диагностика и события"){nav("История")}
+ Tile("Системный Root","Не требуется для обычных расширенных функций. Проверка Root/Magisk — отдельно, при необходимости.")
+ Action("Проверить Root / Magisk",!busy){work{RootPro(s).diagnostics(applicationContext)}}
  }
  "Центр Root PRO"->ScreenContent {
  AmenSection("Центр Root PRO","Производительность и обслуживание")
- if(!RootRuntime.enabled(s)){Tile("Закрыто","Нужна активная лицензия и подтверждённый Root-режим");Action("Открыть Root PRO"){nav("Root PRO")}}
+ if(!RootRuntime.enabled(s)){Tile("Закрыто","Включи бесплатный расширенный режим");Action("Открыть Root PRO"){nav("Root PRO")}}
  else{
   var profile by remember{mutableStateOf(s.get("root_profile","BALANCED"))}
   var threads by remember{mutableStateOf(s.get("root_threads"))}
@@ -1425,129 +1386,8 @@ class MainActivity:ComponentActivity(){
  }
  }
  "Лицензии Root PRO"->ScreenContent {
- AmenSection("Кабинет лицензий","Только обладатель закрытого ключа выпуска")
- var unlocked by remember{mutableStateOf(false)}
- val confirmCredential=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
-  if(result.resultCode==android.app.Activity.RESULT_OK&&page=="Лицензии Root PRO"&&keyguard.isDeviceSecure){cabinetSession.unlock(android.os.SystemClock.elapsedRealtime());unlocked=cabinetAllowed();revision++}else{cabinetSession.lock();unlocked=false;status="Вход не подтверждён"}
- }
- LaunchedEffect(Unit){while(true){if(!cabinetAllowed()){cabinetSession.lock();unlocked=false};delay(500)}}
- if(!unlocked||!cabinetAllowed()){
-  Tile("Кабинет закрыт",if(keyguard.isDeviceSecure)"Подтверди PIN, пароль или графический ключ Android. Сеанс действует 5 минут." else "Сначала установи защищённую блокировку экрана в настройках Android.")
-  Action("Подтвердить вход",!busy&&keyguard.isDeviceSecure){val intent=keyguard.createConfirmDeviceCredentialIntent("Кабинет Amen Root PRO","Подтверди право доступа к выпуску лицензий");if(intent!=null)confirmCredential.launch(intent) else status="Android не предоставил подтверждение"}
-  if(!keyguard.isDeviceSecure)Action("Настройки блокировки экрана"){startActivity(Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS))}
- }else{
- Action("Заблокировать кабинет",!busy){cabinetSession.lock();unlocked=false;status="Кабинет закрыт"}
- val license=remember{ManualRootLicense(s)}
- val ready=remember(revision){license.issuerReady()}
- var key by remember{mutableStateOf("")}
- var request by remember{mutableStateOf("")}
- var issued by remember{mutableStateOf("")}
- var payment by remember{mutableStateOf("")}
- var free by remember{mutableStateOf(false)}
- var checkedPayment by remember{mutableStateOf(false)}
- var confirmation by remember{mutableStateOf(false)}
- var ledgerRevision by remember{mutableIntStateOf(0)}
- var recordCount by remember{mutableStateOf(0L)}
- var recent by remember{mutableStateOf(emptyList<IssuedLicense>())}
- var paidCount by remember{mutableStateOf(0L)}
- var days by remember{mutableIntStateOf(0)}
- var salesStats by remember{mutableStateOf(LicenseStats(0,0))}
- val exportStats=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")){uri->if(uri!=null){val period=days;work{
-  requireCabinet();check(license.issuerReady()){"Кабинет закрыт"}
-  val stats=LicenseLedger(applicationContext).use{it.statistics(LicenseStatsPolicy.start(period))}
-  contentResolver.openOutputStream(uri,"wt")?.use{it.write(LicenseStatsPolicy.csv(period,stats).toByteArray(Charsets.UTF_8))}?:error("Файл недоступен")
-  "Отчёт сохранён без идентификаторов покупателей"
- }}}
- LaunchedEffect(ready,ledgerRevision,days){if(ready){try{salesStats=withContext(Dispatchers.IO){LicenseLedger(applicationContext).use{it.statistics(LicenseStatsPolicy.start(days))}}}catch(e:CancellationException){throw e}catch(_:Exception){status="Не удалось загрузить статистику"}}}
- var search by remember{mutableStateOf("")}
- var offset by remember{mutableIntStateOf(0)}
- val importIssuer=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)work{
-  requireCabinet()
-  val raw=contentResolver.openInputStream(uri)?.use{input->val data=ByteArray(16001);var n=0;while(n<data.size){val read=input.read(data,n,data.size-n);if(read<0)break;n+=read};require(n<=16000){"Файл ключа слишком большой"};String(data,0,n,Charsets.UTF_8)}?:error("Файл недоступен")
-  requireCabinet();license.importIssuer(raw);withContext(Dispatchers.Main){key=""};"Ключ владельца подключён"
- }}
- val exportLedger=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->
-  if(uri!=null)work{
-   requireCabinet();check(license.issuerReady()){"Кабинет закрыт"}
-   val rows=LicenseLedger(applicationContext).use{it.allForBackup()}
-   contentResolver.openOutputStream(uri,"wt")?.use{LicenseBackup.write(it,rows,license)}?:error("Файл недоступен")
-   "Резервная копия создана: "+rows.size+" записей"
-  }
- }
- val importLedger=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
-  if(uri!=null)work{
-   requireCabinet();check(license.issuerReady()){"Кабинет закрыт"}
-   val rows=contentResolver.openInputStream(uri)?.use{LicenseBackup.read(it,license)}?:error("Файл недоступен")
-   requireCabinet()
-   val added=LicenseLedger(applicationContext).use{it.merge(rows)}
-   withContext(Dispatchers.Main){ledgerRevision++}
-   "Восстановлено: "+added+" · совпадающие записи сохранены без изменений"
-  }
- }
- var backupConfirm by remember{mutableStateOf(false)}
- LaunchedEffect(ready,ledgerRevision,search,offset){if(ready){try{delay(150);withContext(Dispatchers.IO){LicenseLedger(applicationContext).use{Triple(it.count(),it.paidCount(),it.search(search,offset))}}.let{(count,paid,rows)->recordCount=count;paidCount=paid;recent=rows}}catch(e:CancellationException){throw e}catch(_:Exception){recent=emptyList();status="Проверь формат поиска или реестр"}}}
- Tile("Доступ",if(ready)"Ключ администратора подтверждён" else "Нужен закрытый ключ выпуска. Telegram ID не выдаёт право подписи.")
- if(!ready){
-  Action("Импортировать файл ключа владельца",!busy&&ManualRootLicense.configured()){importIssuer.launch(arrayOf("application/x-pem-file","application/octet-stream","text/plain","*/*"))}
-  OutlinedTextField(key,{key=it.take(16000)},label={Text("Закрытый ключ RSA PKCS#8 (вручную)")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
-  Action("Подключить ключ администратора",key.isNotBlank()){runCatching{requireCabinet();license.importIssuer(key);key="";revision++;status="Ключ администратора подключён"}.onFailure{status="Ключ не принят. Проверь соответствие публичному ключу сборки."}}
- }else{
-  Tile("Реестр лицензий","Всего: "+recordCount+" · оплачено: "+paidCount+" · бесплатно: "+(recordCount-paidCount))
-  Text("Статистика выдачи",fontWeight=FontWeight.Bold)
-  FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf(7,30,90,0).forEach{n->FilterChip(days==n,{days=n},label={Text(if(n==0)"Всё" else "$n дн.")})}}
-  Tile("За период","Оплачено: "+salesStats.paid+" · бесплатно: "+salesStats.free+" · всего: "+salesStats.total)
-  Tile("Расчётная выручка",salesStats.estimatedTon.toString()+" TON · по вручную отмеченным платежам, не проверка блокчейна")
-  Action("Экспорт статистики CSV",!busy){exportStats.launch("amen-sales-"+java.time.LocalDate.now()+".csv")}
-  if(!ManualRootLicense.salesEnabled())Tile("Тестовый режим","Разрешена только бесплатная выдача; платные лицензии после включения продаж в сборке.")
-  Text("Проверь поступление 10 TON вручную. Введи хеш подтверждённой транзакции в HEX (64 символа) или выбери бесплатную выдачу владельцу.",fontSize=13.sp)
-  OutlinedTextField(request,{request=it.take(128);issued=""},label={Text("Код запроса покупателя")},modifier=Modifier.fillMaxWidth())
-  ChatToggle("Бесплатная выдача","Без оплаты · владелец или разрешённый подарок",free){free=it;checkedPayment=false}
-  if(!free&&ManualRootLicense.salesEnabled()){
-   OutlinedTextField(payment,{payment=it.take(100);checkedPayment=false},label={Text("Хеш платежа TON (HEX)")},modifier=Modifier.fillMaxWidth())
-   ChatToggle("Платёж проверен вручную","Сумма, получатель и успешная транзакция",checkedPayment){checkedPayment=it}
-  }
-  Action("Выпустить бессрочный ключ",!busy&&LicenseLedgerPolicy.target(request)!=null&&(free||ManualRootLicense.salesEnabled()&&checkedPayment&&LicenseLedgerPolicy.paymentHash(payment)!=null)){confirmation=true}
-  if(confirmation)AlertDialog(onDismissRequest={confirmation=false},title={Text("Подтвердить выдачу?")},text={Text(if(free)"Будет выпущена бесплатная лицензия." else "Одна подтверждённая транзакция — одна установка. Серверной проверки нет.")},confirmButton={TextButton(onClick={
-   confirmation=false
-   val req=request;val gift=free;val verified=checkedPayment;val hash=payment
-   val tx=if(gift)null else LicenseLedgerPolicy.paymentHash(hash)
-   work{
-    requireCabinet()
-    check(gift||ManualRootLicense.salesEnabled()&&verified&&tx!=null){"Продажи закрыты или платёж не подтверждён"}
-    val target=LicenseLedgerPolicy.target(req)?:error("Неверный запрос")
-    val code=LicenseLedger(applicationContext).use{ledger->
-     check(ledger.find(target)==null){"Лицензия уже выдана. Используй повторную выдачу."}
-     val serial=license.newSerial()
-     val signed=license.issue(req,serial)
-     requireCabinet();ledger.add(IssuedLicense(target,serial,tx,System.currentTimeMillis()))
-     signed
-    }
-    withContext(Dispatchers.Main){issued=code;ledgerRevision++;checkedPayment=false;payment=""}
-    "Лицензия выдана и зарегистрирована"
-   }
-  }){Text("Выдать")}},dismissButton={TextButton(onClick={confirmation=false}){Text("Отмена")}})
-  Action("Повторно получить ключ по запросу",!busy&&LicenseLedgerPolicy.target(request)!=null){val req=request;work{
-   requireCabinet()
-   val target=LicenseLedgerPolicy.target(req)?:error("Неверный запрос")
-   val row=LicenseLedger(applicationContext).use{it.find(target)}?:error("Запрос не найден в реестре")
-   val code=license.issue(req,row.serial)
-   withContext(Dispatchers.Main){issued=code};"Исходный ключ восстановлен без повторной оплаты"
-  }}
-  Text("Резервные копии",fontWeight=FontWeight.Bold)
-  Tile("Реестр","Подписанная копия до 50 000 записей. В файле нет закрытого ключа и кодов активации, но есть идентификаторы установок и хеши платежей. Храни файл в защищённом месте.")
-  Action("Экспорт реестра",!busy){exportLedger.launch("amen-root-ledger-"+java.time.LocalDate.now()+".json")}
-  Action("Восстановить реестр",!busy){backupConfirm=true}
-  if(backupConfirm)AlertDialog(onDismissRequest={backupConfirm=false},title={Text("Импорт резервной копии")},text={Text("Будут добавлены только отсутствующие записи. При конфликте весь импорт отменится. Нужен тот же ключ администратора.")},confirmButton={TextButton(onClick={backupConfirm=false;importLedger.launch(arrayOf("application/json","text/plain","application/octet-stream"))}){Text("Выбрать файл")}},dismissButton={TextButton(onClick={backupConfirm=false}){Text("Отмена")}})
-  Text("Все выданные лицензии",fontWeight=FontWeight.Bold)
-  OutlinedTextField(search,{search=it.take(100);offset=0},label={Text("Поиск: запрос, серийный номер, хеш")},singleLine=true,modifier=Modifier.fillMaxWidth())
-  if(recent.isEmpty())Text("Нет записей по этому запросу",color=AmenMuted)
-  recent.take(50).forEach{row->LinkTile(row.serial.take(12),DateFormat.getDateTimeInstance().format(Date(row.created))+" · "+(if(row.payment==null)"Бесплатно" else "Оплата отмечена")){request="AMEN-REQUEST-V1:"+row.target;issued=""}}
-  Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){TextButton(enabled=offset>0,onClick={offset=(offset-50).coerceAtLeast(0)}){Text("Назад")};Text("Стр. "+(offset/50+1),modifier=Modifier.align(Alignment.CenterVertically));TextButton(enabled=recent.size>50,onClick={offset+=50}){Text("Далее")}}
-  if(issued.isNotBlank()){Tile("Ключ активации",issued);Action("Скопировать ключ"){if(cabinetAllowed()){copyRootText("Ключ Root PRO",issued);status="Ключ скопирован"}};Action("Отправить ключ покупателю"){if(cabinetAllowed())shareRootText("Ключ Root PRO",issued)}}
-  Action("Удалить ключ выпуска с устройства",!busy){if(cabinetAllowed()){license.removeIssuer();issued="";request="";payment="";cabinetSession.lock();unlocked=false;revision++}}
- }
- Tile("Безопасность","Не передавай закрытый ключ покупателям. Он не входит в обычную сборку. Каждый ключ подписан для конкретного запроса; число выпусков не ограничено.")
- }
+ AmenSection("Root PRO","Лицензионная система отключена")
+ Action("Открыть бесплатные настройки"){nav("Root PRO")}
  }
  "Настройки"->ScreenContent {
  Text("Общие параметры приложения",color=AmenMuted,fontSize=12.sp)
@@ -1564,6 +1404,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Режим активности","Расписание и временная пауза"){nav("Режим активности")}
  Flag("Анимации интерфейса","Тёмный неон · анимация сферы",s,"ui_motion",false)
  Text("Сервис",fontWeight=FontWeight.Bold)
+ LinkTile("Root PRO","Бесплатно · производительность и фон"){nav("Root PRO")}
  LinkTile("Данные и память","Управление локальными знаниями"){nav("База знаний")}
  LinkTile("Диагностика","Проверить подключение и готовность"){nav("Диагностика")}
  LinkTile("Статистика AI","Реальные запросы, токены и тарифы"){nav("Статистика ИИ")}
@@ -1574,11 +1415,10 @@ class MainActivity:ComponentActivity(){
  if(extraSettings){
   LinkTile("Инструменты","Поручения, черновики и журнал"){nav("Инструменты")}
   LinkTile("Ресурсы устройства","ОЗУ, нагрузка и производительность"){nav("Ресурсы")}
-  LinkTile("Root PRO","Описание и связь с администратором"){nav("Root PRO")}
-  LinkTile("Кабинет лицензий",if(ManualRootLicense.configured())"Защищённый вход" else "Требуется ключ сборки"){nav("Лицензии Root PRO")}
+
   if(showBot)LinkTile("Владелец бота","Привязка Telegram ID"){nav("Владелец бота")}
-  if(showBot)Flag("Восстановление службы бота","Android может восстановить службу после выгрузки; не относится к Web.",s,"bot_recovery",false,enabled=!running)
-  Text("Принудительная остановка Android и ограничения батареи могут прервать фоновую работу. Автозапуска после перезагрузки нет.",fontSize=12.sp,color=AmenMuted)
+  if(showBot)Flag("Восстановление службы бота","Android может восстановить ранее запущенную службу после выгрузки.",s,"bot_recovery",true,enabled=!running)
+  Text("Принудительная остановка Android и ограничения батареи могут прервать фоновую работу. Автозапуск бота настраивается отдельно в Root PRO.",fontSize=12.sp,color=AmenMuted)
  }
  }
  "Модели"->ScreenContent {

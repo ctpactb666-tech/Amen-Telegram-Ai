@@ -20,7 +20,7 @@ class ManualRootLicense(private val s:Store){
   private fun digest(v:String)=hex(MessageDigest.getInstance("SHA-256").digest(v.toByteArray(Charsets.UTF_8)))
   private fun publicKey()=KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(Base64.decode(BuildConfig.ROOT_LICENSE_PUBLIC_KEY,Base64.DEFAULT)))
   fun configured()=runCatching{(publicKey() as java.security.interfaces.RSAPublicKey).modulus.bitLength()>=3072}.getOrDefault(false)
-  fun salesEnabled()=configured()&&SALES_ENABLED
+  fun salesEnabled()=false
  }
  fun installation():String=synchronized(lock){
   val current=s.secret("offline_root_install")
