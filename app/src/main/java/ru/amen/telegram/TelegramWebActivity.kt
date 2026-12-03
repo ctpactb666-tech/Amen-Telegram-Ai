@@ -71,7 +71,7 @@ class TelegramWebActivity:Activity(){
  private var job:Job?=null
  private var active=false
  private var generation=0L
- private data class Snapshot(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String,val cloudNotice:String="",val noticeRef:String="",val noticeStamp:Long=0L,val noticeSince:Long=0L,val pending:Boolean=false,val senderName:String="",val quoted:String="",val archiveConsent:Boolean=false){
+ private data class Snapshot(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String,val cloudNotice:String="",val noticeRef:String="",val noticeStamp:Long=0L,val noticeSince:Long=0L,val pending:Boolean=false,val senderName:String="",val quoted:String="",val archiveConsent:Boolean=false,val observedBotId:String=""){
   fun expected()=JSONObject().put("peer",target.peer).put("topic",target.topic).put("route",target.route).put("title",title).put("mid",mid.toString()).put("command",command).put("cloudNotice",cloudNotice).put("noticeRef",noticeRef).put("noticeStamp",noticeStamp).put("noticeSince",noticeSince)
  }
  @SuppressLint("SetJavaScriptEnabled")
@@ -495,7 +495,7 @@ class TelegramWebActivity:Activity(){
    val o=JSONObject(value);val t=o.getJSONObject("target")
    val target=WebReplyPolicy.Target(t.getString("peer"),t.getString("topic"),t.getString("route"))
    if(!target.valid())return null
-   Snapshot(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"),o.optString("cloudNotice"),o.optString("noticeRef"),o.optLong("noticeStamp"),o.optLong("noticeSince"),o.optBoolean("pending"),o.optString("senderName").take(64),o.optString("quoted").take(500),o.optBoolean("archiveConsent"))
+   Snapshot(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"),o.optString("cloudNotice"),o.optString("noticeRef"),o.optLong("noticeStamp"),o.optLong("noticeSince"),o.optBoolean("pending"),o.optString("senderName").take(64),o.optString("quoted").take(500),o.optBoolean("archiveConsent"),o.optString("observedBotId"))
   }.getOrNull()
  }
  private suspend fun transcribeVoice(next:Snapshot):String?{
@@ -623,6 +623,7 @@ class TelegramWebActivity:Activity(){
      val now=System.currentTimeMillis()
      if(!WebReplyPolicy.eligible(first.target,next.target,next.mid,last,next.stamp,armedAt,now))continue
      last=next.mid;baselines[first.target]=last
+     if(next.observedBotId.isNotBlank()){IgnoredBotPolicy.learn(s,next.observedBotId);continue}
      if(next.command.startsWith("@leave:")){val who=next.command.substringAfter(":");onlineSession.forget(first.target,who);withContext(Dispatchers.IO){onlineSession.revokeArchive(s,first.target,who)}}
      if(next.command=="/amen_revoke"){onlineSession.forget(first.target);withContext(Dispatchers.IO){onlineSession.revokeArchive(s,first.target)};privateConsent.remove(first.target);voiceConsent.remove(first.target);dialogue.forget(first.target);contextual.remove(first.target)}
      val control=groupDialogue.isControl(next.command)||next.command in listOf("/amen_ai_chat","/amen_cloud_chat","/amen_ai_dialog","/amen_ai_voice","/amen_revoke")

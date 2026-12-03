@@ -114,6 +114,7 @@ internal class WebOnlineSession {
  fun answer(context:Context,s:Store,target:WebReplyPolicy.Target,command:String,query:String,model:String,conversation:String,name:String="",quoted:String=""):String?{
   val rule=WebChatRules(s).get(target)
   val participant=sender(command)
+  if(IgnoredBotPolicy.blocked(s,target,participant?:if(target.peer.startsWith("-"))"" else "private"))return null
   if(participant!=null&&ParticipantMemoryPolicy.participant(target,participant)!=null){
    val request=ParticipantMemoryPolicy.parse(query)
    if(request!=null&&(rule.mode=="general"||request==ParticipantMemoryPolicy.Intent.Forget))return ParticipantMemory(s).response(target,participant,request)

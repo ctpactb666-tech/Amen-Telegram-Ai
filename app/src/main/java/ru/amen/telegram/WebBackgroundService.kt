@@ -52,7 +52,7 @@ class WebBackgroundService:Service(){
   alert("Ошибка отправки",reason)
  }
  private var wake:PowerManager.WakeLock?=null
- private data class Snap(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String,val cloudNotice:String="",val noticeRef:String="",val noticeStamp:Long=0L,val noticeSince:Long=0L,val pending:Boolean=false,val senderName:String="",val quoted:String="",val archiveConsent:Boolean=false){
+ private data class Snap(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String,val cloudNotice:String="",val noticeRef:String="",val noticeStamp:Long=0L,val noticeSince:Long=0L,val pending:Boolean=false,val senderName:String="",val quoted:String="",val archiveConsent:Boolean=false,val observedBotId:String=""){
   fun expected()=JSONObject().put("peer",target.peer).put("topic",target.topic).put("route",target.route).put("title",title).put("mid",mid.toString()).put("command",command).put("cloudNotice",cloudNotice).put("noticeRef",noticeRef).put("noticeStamp",noticeStamp).put("noticeSince",noticeSince)
  }
  override fun onBind(intent:Intent?):IBinder?=null
@@ -208,6 +208,7 @@ class WebBackgroundService:Service(){
     if(lastAlertKind=="Потеря связи")recovered()
     if(WebReplyPolicy.eligible(row.target,next.target,next.mid,last,next.stamp,armed,System.currentTimeMillis())){
      baselines[row.target]=next.mid
+     if(next.observedBotId.isNotBlank()){IgnoredBotPolicy.learn(s,next.observedBotId);continue}
      val cmd=next.command
      if(cmd.startsWith("@leave:")){val who=cmd.substringAfter(":");onlineSession.forget(row.target,who);withContext(Dispatchers.IO){onlineSession.revokeArchive(s,row.target,who)}}
      if(cmd=="/amen_revoke"){onlineSession.forget(row.target);withContext(Dispatchers.IO){onlineSession.revokeArchive(s,row.target)};consent.remove(row.target);voiceConsent.remove(row.target);dialogue.forget(row.target);contextual.remove(row.target)}
@@ -331,7 +332,7 @@ class WebBackgroundService:Service(){
    val o=JSONObject(JSONTokener(raw).nextValue() as String);val t=o.getJSONObject("target")
    val target=WebReplyPolicy.Target(t.getString("peer"),t.getString("topic"),t.getString("route"))
    if(!target.valid())return null
-   Snap(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"),o.optString("cloudNotice"),o.optString("noticeRef"),o.optLong("noticeStamp"),o.optLong("noticeSince"),o.optBoolean("pending"),o.optString("senderName").take(64),o.optString("quoted").take(500),o.optBoolean("archiveConsent"))
+   Snap(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"),o.optString("cloudNotice"),o.optString("noticeRef"),o.optLong("noticeStamp"),o.optLong("noticeSince"),o.optBoolean("pending"),o.optString("senderName").take(64),o.optString("quoted").take(500),o.optBoolean("archiveConsent"),o.optString("observedBotId"))
   }.getOrNull()
  }
  private fun closeClient(){

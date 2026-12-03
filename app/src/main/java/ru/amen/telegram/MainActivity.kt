@@ -1148,6 +1148,13 @@ class MainActivity:ComponentActivity(){
  Text(if(archiveAction=="export")"Сохрани файл вне приложения. Без пароля его восстановить невозможно." else "Текущие знания, примеры и прозвища будут заменены. Импортируй только собственную копию; удалённые ранее записи могут вернуться.")
  OutlinedTextField(archivePassword,{archivePassword=it.take(128)},label={Text("Пароль (от 8 символов)")},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth())
  }},confirmButton={TextButton(enabled=archivePassword.length>=8,onClick={val export=archiveAction=="export";archiveAction="";archivePending=true;if(export)exportArchive.launch("amen-memory-"+java.time.LocalDate.now()+".amenmem") else importArchive.launch(arrayOf("application/octet-stream","*/*"))}){Text("Продолжить")}},dismissButton={TextButton(onClick={archiveAction="";archivePassword=""}){Text("Отмена")}})
+ AmenSection("Игнорирование ботов","Без ответов и передачи сообщений в модель")
+ Tile("Карл · @RulezzzBot","Игнорировать")
+ Tile("SCM База · @Scmbazabot","Игнорировать")
+ Tile("Распознанные боты",IgnoredBotPolicy.ids(s).size.toString()+" ID в исключениях. Аватар и имя не определяют тип аккаунта.")
+ var ignoredIds by remember(revision){mutableStateOf(s.get("ignored_bot_ids"))}
+ OutlinedTextField(ignoredIds,{ignoredIds=it.take(1000)},label={Text("Telegram ID ботов")},supportingText={Text("Числовые ID через пробел. В Web ник и тип отправителя не всегда доступны.")},modifier=Modifier.fillMaxWidth())
+ Action("Сохранить исключения",!busy&&!running&&!webRunning){s.putDurable("ignored_bot_ids",ignoredIds);revision++;status="Исключения сохранены"}
  AmenSection("Мои собеседники","Локальные роли и предпочтения владельца")
  var showContacts by rememberSaveable{mutableStateOf(false)}
  LinkTile("Персональные профили","Друзья, тестеры, администраторы и заказчики"){showContacts=!showContacts}

@@ -38,8 +38,8 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
   if(t==null)return "null"
   val rule=WebChatRules(s).get(t)
   val cloud=WebModelChoice.cloudNotice(s,model)
-  if(!t.peer.startsWith("-"))return JSONObject().put("privateInvite",invitePending(t,model)).put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("noticeStamp",noticeStamp(t,model)).put("noticeSince",WebInvitationRun.since(run)).put("cloudGranted",online.granted(s,t,"private",model)).toString()
-  return JSONObject().put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("noticeStamp",noticeStamp(t,model)).put("noticeSince",WebInvitationRun.since(run)).put("enabled",s.flag("web_group_dialog",false)&&rule.openConversation())
+  if(!t.peer.startsWith("-"))return JSONObject().put("ignoredIds",JSONArray(IgnoredBotPolicy.ids(s).toList())).put("privateInvite",invitePending(t,model)).put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("noticeStamp",noticeStamp(t,model)).put("noticeSince",WebInvitationRun.since(run)).put("cloudGranted",online.granted(s,t,"private",model)).toString()
+  return JSONObject().put("ignoredIds",JSONArray(IgnoredBotPolicy.ids(s).toList())).put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("noticeStamp",noticeStamp(t,model)).put("noticeSince",WebInvitationRun.since(run)).put("enabled",s.flag("web_group_dialog",false)&&rule.openConversation())
    .put("scmHelp",rule.allowScm()&&LearnedManuals(s).scmAvailable())
    .put("scmPublic",LearnedManuals(s).scmPublic())
    .put("manualRules",LearnedManuals(s).publicRules(rule::selected))
@@ -57,7 +57,7 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
    .put("greeting",s.flag("web_address_greeting",false))
    .put("conversation",s.flag("web_address_conversation",true)).toString()
  }
- private fun id(command:String)=command.substringAfter(':').substringBefore(':').takeIf{it.matches(Regex("[1-9][0-9]{0,18}"))}
+ private fun id(command:String)=command.substringAfter(':').substringBefore(':').takeIf{it.matches(Regex("[1-9][0-9]{0,18}"))&&it !in IgnoredBotPolicy.ids(s)}
  fun isControl(command:String)=command.startsWith("@join:")||command.startsWith("@joincloud:")||command.startsWith("@leave:")||command.startsWith("@invite:")
  fun control(t:WebReplyPolicy.Target,command:String):String?{
   if(!t.peer.startsWith("-"))return null
