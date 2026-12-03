@@ -1,5 +1,11 @@
 package ru.amen.telegram
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -22,35 +28,38 @@ import androidx.compose.ui.unit.sp
  var expanded by remember{mutableStateOf(emptySet<String>())}
  var note by remember{mutableStateOf("")}
  fun mutate(action:()->Unit){runCatching(action).onSuccess{refresh++;changed();note=""}.onFailure{note=it.message?:"Не удалось сохранить"}}
- Text("Обученные материалы",fontSize=17.sp,fontWeight=FontWeight.Bold)
+ Text("Общая база знаний",fontSize=17.sp,fontWeight=FontWeight.Bold)
  Text("Наборы знаний · "+items.size+" · "+items.sumOf{it.rules.size}+" ответов. Готовые ответы не расходуют токены API.",fontSize=12.sp,color=AmenMuted)
- Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-  Button(onClick={pack=null;rule=null;editing=true},modifier=Modifier.weight(1f)){Text("+ Добавить")}
-  TextButton(onClick={delete=true},enabled=selected.isNotEmpty()){Text("Удалить ("+selected.size+")")}
- }
  if(items.isEmpty())Text("Нет методичек. Добавь свой вопрос и проверенный ответ.",color=AmenMuted)
  items.forEach{m->
-  Card(colors=CardDefaults.cardColors(containerColor=AmenPanel),modifier=Modifier.fillMaxWidth()){
+  Card(colors=CardDefaults.cardColors(containerColor=AmenPanel),shape=RoundedCornerShape(14.dp),border=BorderStroke(1.dp,if(m.enabled)AmenBlue.copy(alpha=.34f) else AmenBorder),modifier=Modifier.fillMaxWidth()){
    Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
     Row(verticalAlignment=Alignment.CenterVertically){
      Checkbox(m.id in selected,{v->selected=if(v)selected+m.id else selected-m.id})
-     Column(Modifier.weight(1f)){Text(m.title,fontWeight=FontWeight.SemiBold);Text(m.rules.size.toString()+" ответов · "+if(m.enabled)"Активен" else "Выключен",fontSize=11.sp,color=AmenMuted)}
-     Switch(m.enabled,{v->mutate{store.configure(m.id,v,m.publicUse)}})
+     Column(Modifier.weight(1f)){Text(m.title,fontWeight=FontWeight.SemiBold,fontSize=13.sp);Text(m.rules.size.toString()+" ответов · "+if(m.enabled)"Активен" else "Выключен",fontSize=11.sp,color=if(m.enabled)AmenGreen else AmenMuted)}
+     Switch(m.enabled,{v->mutate{store.configure(m.id,v,m.publicUse)}},colors=SwitchDefaults.colors(checkedTrackColor=Color(0xFF009E72),checkedThumbColor=Color.White))
+     IconButton(onClick={expanded=if(m.id in expanded)expanded-m.id else expanded+m.id},modifier=Modifier.size(40.dp)){Icon(Icons.Outlined.MoreVert,"Настройки методички",tint=AmenBlue)}
     }
+    if(m.id in expanded){
     Row(verticalAlignment=Alignment.CenterVertically){
      Checkbox(m.publicUse,{v->mutate{store.configure(m.id,m.enabled,v)}})
      Text("Разрешить публичную помощь без согласия на беседу",fontSize=12.sp,modifier=Modifier.weight(1f))
     }
-    Row{TextButton(onClick={expanded=if(m.id in expanded)expanded-m.id else expanded+m.id}){Text(if(m.id in expanded)"Свернуть" else "Просмотреть")}
-     TextButton(onClick={pack=m;rule=null;editing=true}){Text("Добавить ответ")}}
-    if(m.id in expanded)m.rules.forEach{r->
+    Row{TextButton(onClick={pack=m;rule=null;editing=true}){Text("Добавить ответ")}
+     TextButton(onClick={expanded=expanded-m.id}){Text("Свернуть")}}
+    m.rules.forEach{r->
      HorizontalDivider(color=AmenBorder)
      Text(r.questions.firstOrNull()?:r.id,fontWeight=FontWeight.Medium)
      Text(r.answer,fontSize=12.sp,color=AmenMuted)
      Row{TextButton(onClick={pack=m;rule=r;editing=true}){Text("Изменить")};TextButton(onClick={mutate{store.removeRule(m.id,r.id)}}){Text("Удалить ответ")}}
     }
+    }
    }
   }
+ }
+ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
+  Box(Modifier.weight(1f)){AmenGradientButton("+ Добавить"){pack=null;rule=null;editing=true}}
+  OutlinedButton(onClick={delete=true},enabled=selected.isNotEmpty(),colors=ButtonDefaults.outlinedButtonColors(contentColor=Color(0xFFFF9AAB))){Icon(Icons.Outlined.Delete,null,modifier=Modifier.size(18.dp));Text(" "+selected.size+" Удалить",fontSize=12.sp)}
  }
  if(note.isNotBlank())Text(note,color=MaterialTheme.colorScheme.error,fontSize=12.sp)
  if(delete)AlertDialog(onDismissRequest={delete=false},title={Text("Удалить выбранные наборы?")},text={Text("Все ответы внутри выбранных наборов удалятся из рабочей памяти. Они не будут восстановлены при перезапуске.")},confirmButton={TextButton(onClick={mutate{store.remove(selected)};selected=emptySet();delete=false}){Text("Удалить")}},dismissButton={TextButton(onClick={delete=false}){Text("Отмена")}})
