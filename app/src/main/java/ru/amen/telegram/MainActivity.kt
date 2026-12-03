@@ -432,7 +432,11 @@ class MainActivity:ComponentActivity(){
  val pm=getSystemService(android.os.PowerManager::class.java)
  val notifications=Build.VERSION.SDK_INT<33||checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED
  val unrestricted=pm.isIgnoringBatteryOptimizations(packageName)
- AmenPermissionRow("Уведомления",notifications,if(notifications)"Разрешены" else "Необязательно для работы AI")
+ AmenPermissionRow("Уведомления",notifications,if(notifications)"Разрешены · статус и ошибки" else "Разреши для предупреждений")
+ Flag("Уведомлять об ошибках и восстановлении","Потеря связи, ошибка отправки или модели",s,"web_error_notifications",true)
+ LinkTile("Каналы уведомлений","Включи статус службы и предупреждения"){startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,packageName))}
+ AmenPermissionRow("Интернет и фоновая служба",true,"Встроенные разрешения приложения")
+ AmenPermissionRow("Удержание CPU",s.flag("web_background_wake",true),"Работа при выключенном экране")
  if(!notifications)Action("Разрешить уведомления"){notify.launch(Manifest.permission.POST_NOTIFICATIONS)}
  AmenPermissionRow("Оптимизация батареи",unrestricted,if(unrestricted)"Разрешено · исключение Android активно" else "Не исключено из оптимизации Android")
  Action("Батарея приложения"){startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))}
@@ -613,6 +617,7 @@ class MainActivity:ComponentActivity(){
     TextButton(onClick={if(webRunning)nav("Рабочий Web") else reopen=row}){Text("Открыть чат")}
     if(!webRunning)WebModelPicker(s,"Модель этого чата / топика",row.model,choice){name->runCatching{WebBookmarks(s).updateModel(peer,row.target.topic,name)}.onSuccess{revision++}.onFailure{status="Не удалось сохранить модель"}}
     else Text("Останови службу перед сменой модели.",color=AmenMuted,fontSize=12.sp)
+    WebChatRulesPanel(s,row.target,!webRunning){revision++;status="Правила чата сохранены"}
     TextButton(onClick={removeWeb=row},enabled=!webRunning){Text("Удалить из Web-списка")}
    }
   }
@@ -841,7 +846,7 @@ class MainActivity:ComponentActivity(){
 
  Flag("Изучать мои исправления","Использовать одобренные примеры ответов",s,"learn_examples",true)
  LinkTile("Запоминать предпочтения","Личные предпочтения и стиль"){knowledgeFolder=KnowledgeFolder.PREFERENCES.name;nav("Папка знаний")}
- LinkTile("Адаптация по группам","Разрешения и общая манера общения"){nav("Личные чаты Telegram")}
+ LinkTile("Адаптация по чатам и топикам","Назначение, тематика и методички для каждого чата"){nav("Чаты")}
  Tile("Спрашивать при сомнении","Уточнение неизвестных фактов включено в инструкции ИИ.")
  val examples=remember(revision){runCatching{LearningStore(s).examples()}.getOrDefault(emptyList())}
  AmenLearningProgress(examples.count{it.enabled},examples.size,KnowledgeFolders.count(s))
@@ -1428,7 +1433,7 @@ class MainActivity:ComponentActivity(){
  Text("Основные",fontWeight=FontWeight.Bold)
  LinkTile("Поведение AI","Согласие, триггеры и стиль общения"){nav("Правила ответов")}
  LinkTile("Обучение и память","Методички · экономия токенов"){nav("Обучение")}
- LinkTile("Уведомления и разрешения","Управление уведомлениями Android"){if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)notify.launch(Manifest.permission.POST_NOTIFICATIONS) else startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))}
+ LinkTile("Уведомления и разрешения","Статус AI, ошибки и фоновая работа"){if(showWeb)nav("Фоновый Web") else startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,packageName))}
  if(showWeb)LinkTile("Работа в фоне","Статус, батарея и разрешения"){nav("Фоновый Web")}
  LinkTile("Режим активности","Расписание и временная пауза"){nav("Режим активности")}
  Flag("Анимации интерфейса","Тёмный неон · анимация сферы",s,"ui_motion",false)

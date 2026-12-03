@@ -108,22 +108,25 @@ internal class WebOnlineSession {
  fun noticeOnce(t:WebReplyPolicy.Target,sender:String,config:String)=notices.add(key(t,sender,config))
  fun fallbackStatus(status:Int)=status==402||status==429
  fun answer(context:Context,s:Store,target:WebReplyPolicy.Target,command:String,query:String,model:String,conversation:String,name:String="",quoted:String=""):String?{
-  LearnedManuals(s).direct(query)?.let{return it}
+  val rule=WebChatRules(s).get(target)
+  LearnedManuals(s).direct(query,rule::selected)?.let{return it}
+  if(!rule.openConversation())return null
   val who=sender(command)
   val gameKey=who?.let{key(target,it,WebModelChoice.consentConfig(s,model)?:model)}
-  if(gameKey!=null)games.reply(gameKey,query,SystemClock.elapsedRealtime())?.let{return it}
+  if(gameKey!=null&&rule.mode=="general")games.reply(gameKey,query,SystemClock.elapsedRealtime())?.let{return it}
   val common=who?.let{shared(s,target,model,it)}.orEmpty()
+  if(!rule.matches(query)&&!(common.isNotEmpty()&&query.length<=60&&rule.mode=="clients"))return null
   val group=target.peer.startsWith("-")&&who!=null&&archiveGranted(s,target,who,model)
   val prompt=if(group)(("Текущий участник: "+name.ifBlank{"Участник "+who?.takeLast(4)}+"\n"+query)+(if(quoted.isNotBlank())"\nЦитата согласившегося участника: "+quoted else "")).take(1000) else query
   val memory=if(common.isEmpty())conversation else common.joinToString("\n"){it.name+": "+it.question+"\nAI: "+it.answer}.takeLast(2200)
-  val o=WebModelChoice.online(model)?:return WeatherReply.answer(s,query)?:Api.localReply(context,s,prompt,memory,model)
+  val o=WebModelChoice.online(model)?:return WeatherReply.answer(s,query)?:Api.localReply(context,s,prompt,memory,model,chatInstruction=rule.instruction(),manualFilter=rule::selected)
   val endpoint=WebModelChoice.endpoint(s,o)?:return null
   val config=model+"|"+endpoint
   val sender=sender(command)
   val fallback by lazy(LazyThreadSafetyMode.NONE){WebModelChoice.fallback(context,s)}
   fun local():String?{
    if(fallback.isBlank())return null
-   return try{Api.localReply(context,s,prompt,memory,fallback,keepOverride=false)}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){s.log("Локальная резервная модель недоступна");null}
+   return try{Api.localReply(context,s,prompt,memory,fallback,keepOverride=false,chatInstruction=rule.instruction(),manualFilter=rule::selected)}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){s.log("Локальная резервная модель недоступна");null}
   }
   if(sender==null)return local() // Voice and legacy local-only requests never go to cloud.
   val phrase=phrase(o.provider,endpoint)
@@ -134,15 +137,15 @@ internal class WebOnlineSession {
   // Local quick replies are permitted only after the existing local opt-in gate. Never send this text to a provider.
   val k=key(target,sender,config)
   val history=if(group&&common.isNotEmpty())common.map{WebTurn(it.name+": "+it.question,it.answer)} else if(k in contextGrants&&k in grants)turns.get(k,SystemClock.elapsedRealtime()) else emptyList()
-  DialoguePolicy.quick(query,java.time.LocalTime.now().hour,s.flag("reply_social_emoji",true),conversation.isNotBlank()||history.isNotEmpty())?.let{return "Amen AI: "+it}
+  DialoguePolicy.quick(query,java.time.LocalTime.now().hour,s.flag("reply_social_emoji",true),rule.mode!="general"||conversation.isNotBlank()||history.isNotEmpty())?.let{return "Amen AI: "+it}
   if(!allowed(target,sender,config)){
    if(noticeOnce(target,sender,config))return WebModelChoice.cloudBody(s,model)
    return local()
   }
   if(SystemClock.elapsedRealtime()<(blocked[config]?:0L))return local()?: "Сейчас облачная модель на паузе. Локальный резерв не настроен."
-  val weather=WeatherReply.answer(s,query)
+  val weather=if(rule.mode=="general")WeatherReply.answer(s,query) else null
   if(weather!=null)return weather
-  return try{Api.webCloudReply(context,s,o,endpoint,prompt,history=history)}
+  return try{Api.webCloudReply(context,s,o,endpoint,prompt,history=history,chatInstruction=rule.instruction(),manualFilter=rule::selected)}
   catch(e:Api.HttpFailure){
    if(!fallbackStatus(e.status)&&e.status !in 500..599&&e.status!=408) return local()?: "Сейчас модель недоступна. Попробуй немного позже."
    val pause=when(e.status){402->3600000L;429->maxOf(900000L,e.retryAfterMs);else->120000L}

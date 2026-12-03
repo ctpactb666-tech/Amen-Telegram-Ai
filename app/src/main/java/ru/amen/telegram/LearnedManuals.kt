@@ -94,15 +94,15 @@ internal class LearnedManuals(private val s:Store){
   write(updated)
  }
  fun removeRule(pack:String,rule:String)=synchronized(lock){write(read().map{if(it.id==pack)it.copy(rules=it.rules.filterNot{r->r.id==rule}) else it}.filter{it.rules.isNotEmpty()})}
- fun direct(question:String):String?{
+ fun direct(question:String,filter:(String)->Boolean={true}):String?{
   if(!s.flag("learning",true))return null
-  active().firstNotNullOfOrNull{m->ManualMatch.match(question,m.rules)?.answer}?.let{return it}
-  if(!s.flag("learn_examples",true)||!s.flag("public_examples",false))return null
+  active().filter{filter(it.id)}.firstNotNullOfOrNull{m->ManualMatch.match(question,m.rules)?.answer}?.let{return it}
+  if(!filter("examples")||!s.flag("learn_examples",true)||!s.flag("public_examples",false))return null
   val norm=ManualMatch.normalize(question)
   if(norm.isBlank())return null
   return runCatching{LearningStore(s).examples().firstOrNull{it.enabled&&it.publicUse&&ManualMatch.normalize(it.prompt)==norm}?.answer}.getOrNull()
  }
- fun publicRules():JSONArray=JSONArray(active().filter{it.publicUse}.flatMap{m->m.rules.map{r->JSONObject().put("id",m.id+"."+r.id).put("questions",JSONArray(r.questions.map{ManualMatch.normalize(it)}))}})
+ fun publicRules(filter:(String)->Boolean={true}):JSONArray=JSONArray(active().filter{it.publicUse&&filter(it.id)}.flatMap{m->m.rules.map{r->JSONObject().put("id",m.id+"."+r.id).put("questions",JSONArray(r.questions.map{ManualMatch.normalize(it)}))}})
  fun publicAnswer(key:String,question:String):String?=active().filter{it.publicUse}.firstNotNullOfOrNull{m->m.rules.firstOrNull{m.id+"."+it.id==key&&ManualMatch.match(question,listOf(it))!=null}?.answer}
  fun scmAnswer(key:String,consented:Boolean):String?=active().firstOrNull{it.id==SCM&&(it.publicUse||consented)}?.rules?.firstOrNull{it.id==key}?.answer
  fun scmAvailable()=active().any{it.id==SCM&&it.rules.isNotEmpty()}

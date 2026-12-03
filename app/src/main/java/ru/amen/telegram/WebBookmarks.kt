@@ -43,6 +43,6 @@ class WebBookmarks(private val s:Store){
   require(rows.any{it.target.peer==peer&&it.target.topic==topic})
   save(rows.map{if(it.target.peer==peer&&it.target.topic==topic)it.copy(enabled=enabled) else it})
  }
- fun remove(peer:String,topic:String?){save(all().filterNot{it.target.peer==peer&&(topic==null||it.target.topic==topic)})}
+ fun remove(peer:String,topic:String?){val rows=all();val removed=rows.filter{it.target.peer==peer&&(topic==null||it.target.topic==topic)};save(rows-removed.toSet());removed.forEach{WebChatRules(s).remove(it.target)}}
  fun clear(){s.saveSecret(KEY,"",true)}
 }

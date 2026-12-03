@@ -28,6 +28,9 @@ class WebBackgroundService:Service(){
  private var stopping=false
  private var lastLoadError=""
  private var terminalHttp=false
+ private var lastAlertAt=0L
+ private var lastAlertKind=""
+ private var alertActive=false
  private class RetryConnection(message:String):Exception(message)
  private class SessionState(s:Store){
   val armed=System.currentTimeMillis()
@@ -45,6 +48,7 @@ class WebBackgroundService:Service(){
   s.put("web_background_last_send_issue",reason)
   s.log("Web: "+reason)
   publish("Ожидание · "+title+" · "+reason)
+  alert("Ошибка отправки",reason)
  }
  private var wake:PowerManager.WakeLock?=null
  private data class Snap(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String,val cloudNotice:String="",val noticeRef:String="",val noticeStamp:Long=0L,val noticeSince:Long=0L,val pending:Boolean=false,val senderName:String="",val quoted:String="",val archiveConsent:Boolean=false){
@@ -63,6 +67,22 @@ class WebBackgroundService:Service(){
   status=value;verified=ok
   if(changed)s.put("web_background_status",value)
   if(changed&&running)runCatching{getSystemService(NotificationManager::class.java).notify(81,notification())}
+ }
+ private fun alert(kind:String,note:String){
+  if(!s.flag("web_error_notifications",true))return
+  val now=android.os.SystemClock.elapsedRealtime()
+  if(lastAlertKind==kind&&now-lastAlertAt<120000L)return
+  lastAlertAt=now;lastAlertKind=kind;alertActive=true
+  val open=PendingIntent.getActivity(this,83,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+  val n=Notification.Builder(this,"amen_web_failure").setSmallIcon(R.drawable.ic_amen).setContentTitle("Amen AI · "+kind).setContentText(note.take(240)).setStyle(Notification.BigTextStyle().bigText(note.take(240))).setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build()
+  runCatching{getSystemService(NotificationManager::class.java).notify(83,n)}
+ }
+ private fun recovered(){
+  if(!alertActive)return
+  alertActive=false
+  if(!s.flag("web_error_notifications",true))return
+  val n=Notification.Builder(this,"amen_web_failure").setSmallIcon(R.drawable.ic_amen).setContentTitle("Amen AI · Работа восстановлена").setContentText("Фоновая служба продолжает работу.").setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).build()
+  runCatching{getSystemService(NotificationManager::class.java).notify(83,n)}
  }
  private fun reportFailure(message:String){
   val note=message.take(240)
@@ -102,6 +122,7 @@ class WebBackgroundService:Service(){
       val reason=(e.message?:"Нет связи").take(160)
       s.put("web_background_error",reason)
       publish("Ожидание связи · "+reason+" · повтор через "+wait/1000+" с")
+      alert("Потеря связи",reason+" · выполняется переподключение")
       delay(wait)
      }
     }
@@ -174,6 +195,7 @@ class WebBackgroundService:Service(){
     groupDialogue.rememberNotice(row.target,model(row),next.noticeRef,next.noticeStamp)
     if(next.pending){publish("Распознаю согласие · "+row.title,true);continue}
     publish("Чат проверен · "+row.title,true)
+    if(lastAlertKind=="Потеря связи")recovered()
     if(WebReplyPolicy.eligible(row.target,next.target,next.mid,last,next.stamp,armed,System.currentTimeMillis())){
      baselines[row.target]=next.mid
      val cmd=next.command
@@ -214,7 +236,7 @@ class WebBackgroundService:Service(){
            if(DialoguePolicy.acknowledgment(query)&&!onlineSession.hasConversation(row.target,cmd,replyModel,s))continue
            rememberedQuestion=query
            publish("ИИ готовит ответ · "+WebModelChoice.label(replyModel),true)
-           try{withContext(Dispatchers.IO){onlineSession.answer(applicationContext,s,row.target,cmd,query,replyModel,context,next.senderName,next.quoted)}}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Web: ошибка обработки модели ("+e.javaClass.simpleName+")");publish("Модель временно недоступна · ожидаю следующие сообщения");null}?:continue
+           try{withContext(Dispatchers.IO){onlineSession.answer(applicationContext,s,row.target,cmd,query,replyModel,context,next.senderName,next.quoted)}}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Web: ошибка обработки модели ("+e.javaClass.simpleName+")");publish("Модель временно недоступна · ожидаю следующие сообщения");alert("Ошибка модели","Не удалось сформировать ответ. AI продолжает ожидание.");null}?:continue
           }
        }
       }
@@ -227,7 +249,7 @@ class WebBackgroundService:Service(){
       if(cmd.startsWith("@scm:")&&groupDialogue.scmAnswer(row.target,cmd)!=answer)continue
       val result=send(next,if(cmd=="@private-invite")answer else LocalReplyProtocol.webDisclose(answer),row)
       if(!WebReplyPolicy.canContinueAfterSend(result)){sendIssue(result,row.title);if(failed||gone)connectionFailure(lastLoadError);lastSend=System.currentTimeMillis();continue}
-       if(result=="submitted")s.put("web_background_last_send_issue","")
+       if(result=="submitted"){s.put("web_background_last_send_issue","");recovered()}
        lastSend=System.currentTimeMillis()
        if(result=="submitted"){
         if(cmd=="@private-invite")groupDialogue.markSubmitted(row.target,model(row))

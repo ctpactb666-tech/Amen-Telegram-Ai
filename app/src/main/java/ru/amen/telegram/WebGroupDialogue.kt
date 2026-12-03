@@ -14,7 +14,7 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
   val digest=java.security.MessageDigest.getInstance("SHA-256").digest(config.toByteArray(Charsets.UTF_8)).joinToString(""){ "%02x".format(it.toInt() and 255) }
   return "web_notice_v4_"+t.peer+"_"+t.topic+"_"+digest
  }
- fun invitePending(t:WebReplyPolicy.Target,model:String)=t.valid()&&WebInvitationRun.due(run,s.get(noticeKey(t,model)),t.peer.startsWith("-")&&s.flag("web_repeat_invite",true),System.currentTimeMillis())&&s.flag("web_auto_invite",true)
+ fun invitePending(t:WebReplyPolicy.Target,model:String)=t.valid()&&WebChatRules(s).get(t).openConversation()&&WebInvitationRun.due(run,s.get(noticeKey(t,model)),t.peer.startsWith("-")&&s.flag("web_repeat_invite",true),System.currentTimeMillis())&&s.flag("web_auto_invite",true)
  fun markAttempt(t:WebReplyPolicy.Target,model:String){s.putDurable(noticeKey(t,model),WebInvitationRun.state(run,"attempted:"+System.currentTimeMillis()))}
  fun markSubmitted(t:WebReplyPolicy.Target,model:String){s.putDurable(noticeKey(t,model),WebInvitationRun.state(run,"submitted:"+System.currentTimeMillis()))}
  private fun referenceKey(t:WebReplyPolicy.Target,model:String)=noticeKey(t,model)+"_mid"
@@ -36,12 +36,13 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
  fun hasMember(t:WebReplyPolicy.Target,sender:String)=sender in (members[t]?:emptySet<String>())
  fun settings(t:WebReplyPolicy.Target?,model:String,online:WebOnlineSession):String{
   if(t==null)return "null"
+  val rule=WebChatRules(s).get(t)
   val cloud=WebModelChoice.cloudNotice(s,model)
   if(!t.peer.startsWith("-"))return JSONObject().put("privateInvite",invitePending(t,model)).put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("noticeStamp",noticeStamp(t,model)).put("noticeSince",WebInvitationRun.since(run)).put("cloudGranted",online.granted(s,t,"private",model)).toString()
-  return JSONObject().put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("noticeStamp",noticeStamp(t,model)).put("noticeSince",WebInvitationRun.since(run)).put("enabled",s.flag("web_group_dialog",false))
-   .put("scmHelp",LearnedManuals(s).scmAvailable())
+  return JSONObject().put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("noticeStamp",noticeStamp(t,model)).put("noticeSince",WebInvitationRun.since(run)).put("enabled",s.flag("web_group_dialog",false)&&rule.openConversation())
+   .put("scmHelp",rule.allowScm()&&LearnedManuals(s).scmAvailable())
    .put("scmPublic",LearnedManuals(s).scmPublic())
-   .put("manualRules",LearnedManuals(s).publicRules())
+   .put("manualRules",LearnedManuals(s).publicRules(rule::selected))
    .put("declined",JSONArray((declined[t]?:emptySet<String>()).toList()))
    .put("scmFollowup",JSONArray(helpUntil.filter{it.key.first==t&&it.value>android.os.SystemClock.elapsedRealtime()}.keys.map{it.second}))
    .put("members",JSONArray((members[t]?:emptySet<String>()).toList()))
@@ -63,7 +64,7 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
   val id=id(command)?:return null
   if(command.startsWith("@invite:"))return null
   if(command.startsWith("@leave:")){members[t]?.remove(id);declined.getOrPut(t){mutableSetOf()}.add(id);helpUntil.remove(t to id);return "Ответы AI для тебя отключены, память этой беседы очищается. Если захочешь вернуться, напиши «Хочу пообщаться»."}
-  if(!s.flag("web_group_dialog",false))return "Обычные ответы в этой группе пока выключены."
+  if(!s.flag("web_group_dialog",false)||!WebChatRules(s).get(t).openConversation())return "Обычные ответы в этой группе пока выключены."
   val set=members.getOrPut(t){mutableSetOf()}
   if(set.size>=200&&id !in set)return "Лимит участников текущего сеанса достигнут."
   set.add(id);declined[t]?.remove(id)
@@ -73,6 +74,7 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
   if(!t.peer.startsWith("-")||!command.matches(Regex("@scm:[1-9][0-9]{0,18}:[a-z]+")))return null
   val who=id(command)?:return null
   if(who in (declined[t]?:emptySet<String>()))return null
+  if(!WebChatRules(s).get(t).allowScm())return null
   val answer=LearnedManuals(s).scmAnswer(command.substringAfterLast(':'),hasMember(t,who))?:return null
   val now=android.os.SystemClock.elapsedRealtime()
   helpUntil.entries.removeAll{it.value<=now}
@@ -86,6 +88,7 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
   if(parts.size!=4||parts[3].length>500)return null
   val who=id(command)?:return null
   if(who in (declined[t]?:emptySet<String>()))return null
+  if(!WebChatRules(s).get(t).selected(parts[2].substringBefore('.')))return null
   return LearnedManuals(s).publicAnswer(parts[2],parts[3])
  }
  fun query(t:WebReplyPolicy.Target,command:String):String?{

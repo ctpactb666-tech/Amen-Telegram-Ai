@@ -1,0 +1,25 @@
+package ru.amen.telegram
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+@Composable internal fun WebChatRulesPanel(s:Store,t:WebReplyPolicy.Target,enabled:Boolean,onSaved:()->Unit){
+ val rules=remember(s,t){WebChatRules(s)}
+ val initial=remember(t){rules.get(t)}
+ var mode by remember(t){mutableStateOf(initial.mode)}
+ var topics by remember(t){mutableStateOf(initial.topics)}
+ var custom by remember(t){mutableStateOf(initial.custom)}
+ var selected by remember(t){mutableStateOf(initial.manuals)}
+ val packs=remember(t){runCatching{LearnedManuals(s).active()}.getOrDefault(emptyList())}
+ Text("Назначение чата",fontSize=14.sp)
+ val options=listOf("general" to "Свободная беседа","scm" to "Помощь SCM Bot","clients" to "Клиенты / компьютеры","custom" to "Свои темы")
+ options.forEach{(id,title)->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(mode==id,{mode=id;if(id=="scm"){custom=true;selected=setOf("scm")}},enabled=enabled);Text(title,fontSize=13.sp)}}
+ if(mode=="clients"||mode=="custom")OutlinedTextField(topics,{topics=it.take(800)},enabled=enabled,label={Text("Темы / ключевые слова через запятую")},modifier=Modifier.fillMaxWidth(),minLines=2)
+ Row(verticalAlignment=Alignment.CenterVertically){Checkbox(custom,{v->custom=v;if(v&&selected.isEmpty())selected=packs.map{it.id}.toSet()},enabled=enabled);Text("Только выбранные методички",fontSize=12.sp)}
+ if(custom)packs.forEach{pack->Row(verticalAlignment=Alignment.CenterVertically){Checkbox(pack.id in selected,{v->selected=if(v)selected+pack.id else selected-pack.id},enabled=enabled);Text(pack.title,fontSize=12.sp)}}
+ Text("Справка — локально. Обычная беседа — после согласия. Правила применяются только к этому чату или топику.",fontSize=11.sp,color=AmenMuted)
+ AmenGradientButton("Сохранить правила",enabled&&(mode!="custom"||topics.isNotBlank()||selected.isNotEmpty())){rules.save(t,ChatRule(mode,topics,selected,custom));onSaved()}
+}
