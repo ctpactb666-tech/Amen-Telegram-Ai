@@ -269,7 +269,7 @@ function snapshot(expected,after,armedAt,allowAi,ordinary=false,allowVoice=false
  const now=Date.now();
  const candidates=chatBubbles(c).filter(b=>{
   const stamp=Number(b.dataset.timestamp)*1000;
-  return before(after,b.dataset.mid)&&Number.isSafeInteger(stamp)&&stamp>=armedAt&&stamp<=now+1000&&now-stamp<=30000;
+  return before(after,b.dataset.mid)&&Number.isSafeInteger(stamp)&&stamp>=armedAt&&stamp<=now+1000&&now-stamp<=120000;
  }).sort((a,b)=>a.dataset.mid.length-b.dataset.mid.length||a.dataset.mid.localeCompare(b.dataset.mid));
  let last=c;
  for(const bubble of candidates){
@@ -308,7 +308,37 @@ function composerGuard(c){
  if(Array.from(document.querySelectorAll('.popup,.modal,.btn-send-stars-badge')).some(visible))return 'confirmation-required';
  return '';
 }
-const normalize=s=>s.replace(/\r\n/g,'\n').replace(/\u00a0/g,' ').trim();
+// Compare visible text after Telegram's whitespace/emoji conversion, not the editor HTML.
+const normalize=s=>String(s||'').normalize('NFC').replace(/[\u200b\u200e\u200f\u2060\ufeff\ufe0e\ufe0f]/gu,'').replace(/\s+/gu,' ').trim();
+function draftMatches(input,answer){
+ if(input.querySelector('video,svg,[data-document-id]'))return false;
+ const imgs=Array.from(input.querySelectorAll('img'));
+ if(imgs.some(i=>!i.alt||! /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(i.alt)||/[\p{L}\s]/u.test(i.alt)))return false;
+ if(!imgs.length)return normalize(input.innerText||input.textContent||'')===normalize(answer);
+ const walk=n=>{
+  if(n.nodeType===3)return n.nodeValue||'';
+  if(n.nodeName==='IMG')return n.alt||'';
+  if(n.nodeName==='BR')return '\n';
+  const text=Array.from(n.childNodes||[]).map(walk).join('');
+  return /^(DIV|P|LI)$/.test(n.nodeName||'')?text+'\n':text;
+ };
+ return normalize(Array.from(input.childNodes||[]).map(walk).join(''))===normalize(answer);
+}
+let owned=null;
+function rememberDraft(c,answer){
+ owned={input:c.input,target:c.target,answer,edited:false,attempted:false};
+ const entry=owned;
+ c.input.addEventListener?.('beforeinput',e=>{if(e.isTrusted)entry.edited=true;},{once:true});
+}
+function recoverDraft(expected,answer,notice=false){
+ const c=destination();
+ if(!c||!owned||owned.input!==c.input||owned.edited||owned.attempted||owned.answer!==answer||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title||composerGuard(c)||!draftMatches(c.input,answer))return 'protected';
+ if(typeof document.createRange!=='function'||typeof window.getSelection!=='function')return 'protected';
+ const sel=window.getSelection();if(!sel)return 'protected';
+ c.input.focus();const range=document.createRange();range.selectNodeContents(c.input);sel.removeAllRanges();sel.addRange(range);
+ const done=document.execCommand('delete',false,null);owned=null;
+ return done&&!normalize(c.input.innerText||c.input.textContent||'')&&!c.input.querySelector('img,video,svg,[data-document-id]')?'cleared':'protected';
+}
 function activateSend(button){
  // Telegram Web K attachClickEvent selects mousedown on touch-capable clients,
  // click on desktop. Never fire both events for a single message.
@@ -349,16 +379,17 @@ function prepareNotice(expected,answer=SHORT_LOCAL_NOTICE){
  const guard=composerGuard(c);if(guard)return guard;
  if(c.input.textContent.trim()||c.input.querySelector('img,video,svg,[data-document-id]'))return 'draft-exists';
  c.input.focus();
- return document.execCommand('insertText',false,answer)?'prepared':'draft-not-inserted';
+ if(!document.execCommand('insertText',false,answer))return 'draft-not-inserted';rememberDraft(c,answer);return 'prepared';
 }
 function commitNotice(expected,answer=SHORT_LOCAL_NOTICE){
  if(!answer)answer=SHORT_LOCAL_NOTICE;
  const c=destination();
  if(!c||!expected||!expected.peer.startsWith('-')||c.target.peer!==expected.peer||c.target.topic!==expected.topic||c.target.route!==expected.route||c.target.title!==expected.title)return 'draft-only';
- if(composerGuard(c)||c.input.querySelector('img,video,svg,[data-document-id]')||normalize(c.input.innerText||c.input.textContent||'')!==normalize(answer))return 'draft-only';
+ if(composerGuard(c)||!draftMatches(c.input,answer)||owned?.edited)return 'draft-only';
  const button=one(c.chat,'.btn-send.send:not(.has-ai-send-style)');
  if(!button||button.disabled||button.getAttribute('aria-disabled')==='true')return 'send-not-ready';
- activateSend(button);return 'submitted';
+ if(owned?.attempted)return 'unconfirmed-send';
+ if(owned)owned.attempted=true;activateSend(button);return 'submitted';
 }
 function prepare(expected,answer,test=false){
  const c=verified(expected,test);
@@ -369,17 +400,17 @@ function prepare(expected,answer,test=false){
  if(c.input.textContent.trim()||c.input.querySelector('img,video,svg,[data-document-id]'))return 'draft-exists';
  c.input.focus();
  if(!document.execCommand('insertText',false,answer))return 'draft-not-inserted';
- return 'prepared';
+ rememberDraft(c,answer);return 'prepared';
 }
 function commit(expected,answer,test=false){
  const c=verified(expected,test);
  if(!c)return 'draft-only';
  if(test)answer=TEST_TEXT;
- if(composerGuard(c)||c.input.querySelector('img,video,svg,[data-document-id]'))return 'draft-only';
- if(normalize(c.input.innerText||c.input.textContent||'')!==normalize(answer))return 'draft-only';
+ if(composerGuard(c)||!draftMatches(c.input,answer)||owned?.edited)return 'draft-only';
  const button=one(c.chat,'.btn-send.send:not(.has-ai-send-style)');
  if(!button||button.disabled||button.getAttribute('aria-disabled')==='true')return 'send-not-ready';
- activateSend(button);return 'submitted';
+ if(owned?.attempted)return 'unconfirmed-send';
+ if(owned)owned.attempted=true;activateSend(button);return 'submitted';
 }
 // Synchronous wrapper for existing smoke tests. Android uses the two stages.
 function send(expected,answer){const state=prepare(expected,answer);return state==='prepared'?commit(expected,answer):state;}
@@ -393,5 +424,5 @@ function navigate(expected,nextRoute){
  location.hash=nextRoute;
  return 'navigation-requested';
 }
-return {snapshot,send,prepare,commit,inspect,navigate,diagnose,voiceRead,openSavedRoute,prepareNotice,commitNotice,confirmSent,afterSend};
+return {snapshot,send,prepare,commit,inspect,navigate,diagnose,voiceRead,openSavedRoute,prepareNotice,commitNotice,confirmSent,afterSend,recoverDraft};
 })()

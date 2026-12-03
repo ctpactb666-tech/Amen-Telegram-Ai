@@ -658,7 +658,7 @@ class TelegramWebActivity:Activity(){
         label.text="Локальный ИИ готовит ответ · "+first.title
         val conversational=next.command.startsWith("@text:")&&first.target in contextual
         val context=if(conversational)dialogue.context(first.target,System.currentTimeMillis()) else ""
-        if(DialoguePolicy.acknowledgment(query))continue
+        if(DialoguePolicy.acknowledgment(query)&&!onlineSession.hasConversation(first.target,next.command,replyModel,s))continue
         rememberedQuestion=query
         try{withContext(Dispatchers.IO){onlineSession.answer(applicationContext,s,first.target,next.command,query,replyModel,context)}}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Web: ошибка модели ("+e.javaClass.simpleName+")");label.text="Модель недоступна · ожидаю новые сообщения";null}?:continue
        }

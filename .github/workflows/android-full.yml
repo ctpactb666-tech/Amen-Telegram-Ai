@@ -7,7 +7,7 @@ on:
         description: "Test (temporary Android debug signature) or permanent (requires repository secrets)"
         type: choice
         required: true
-        default: test
+        default: permanent
         options:
           - test
           - permanent
@@ -36,7 +36,7 @@ jobs:
     env:
       ORG_GRADLE_PROJECT_amenLicensePublicKey: ${{ vars.AMEN_LICENSE_PUBLIC_KEY }}
       AMEN_TEST_SIGNING: ${{ github.event_name != 'workflow_dispatch' || inputs.signing_mode != 'permanent' }}
-      ORG_GRADLE_PROJECT_amenRootSales: ${{ github.event_name == 'workflow_dispatch' && inputs.signing_mode == 'permanent' && vars.AMEN_ROOT_SALES || 'false' }}
+      ORG_GRADLE_PROJECT_amenRootSales: 'false'
       LLAMA_COMMIT: 115deee8ecfbbacb1ab8a6137b62aac1f2f0724d
       CMAKE_BUILD_PARALLEL_LEVEL: '2'
     steps:
@@ -57,6 +57,19 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Select existing update signing on push
+        if: github.event_name == 'push'
+        env:
+          AMEN_SIGNING_BASE64: ${{ secrets.AMEN_SIGNING_BASE64 }}
+          AMEN_SIGNING_STORE_PASSWORD: ${{ secrets.AMEN_SIGNING_STORE_PASSWORD }}
+          AMEN_SIGNING_ALIAS: ${{ secrets.AMEN_SIGNING_ALIAS }}
+          AMEN_SIGNING_KEY_PASSWORD: ${{ secrets.AMEN_SIGNING_KEY_PASSWORD }}
+        run: |
+          if [[ -n "$AMEN_SIGNING_BASE64" && -n "$AMEN_SIGNING_STORE_PASSWORD" && -n "$AMEN_SIGNING_ALIAS" && -n "$AMEN_SIGNING_KEY_PASSWORD" ]]; then
+            echo "AMEN_TEST_SIGNING=false" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Permanent signing not configured. Test APK cannot be guaranteed to update existing installations."
+          fi
       - name: Require permanent signing key
         if: env.AMEN_TEST_SIGNING == 'false'
         env:

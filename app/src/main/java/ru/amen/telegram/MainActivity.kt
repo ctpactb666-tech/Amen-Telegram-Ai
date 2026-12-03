@@ -415,7 +415,7 @@ class MainActivity:ComponentActivity(){
   }
  }
  val live by WebBackgroundService.preview.collectAsState()
- if(live!=null){
+ if(live!=null&&screenVisible){
   Text("Живой чат · "+webBookmarks.count{it.enabled}+" разрешено",color=AmenMuted,fontSize=11.sp)
   LiveWebPreview(live)
  }else Tile("WebView","Служба ещё создаёт клиент или ожидает повторного подключения.")

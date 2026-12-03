@@ -109,7 +109,7 @@ class WebBackgroundService:Service(){
    catch(e:Exception){reportFailure(e.message?:"Web остановлен; требуется проверка")}
    finally{
     release();verified=false
-    if(!stopping)s.setFlag("web_background_requested",false)
+    if(currentCoroutineContext().isActive&&!stopping)s.setFlag("web_background_requested",false)
     stopSelf()
    }
   }
@@ -139,6 +139,7 @@ class WebBackgroundService:Service(){
   while(currentCoroutineContext().isActive&&permitted()){
    acquire(60000L)
    delay(idleDelay())
+   ensureViewport()
    val version=LearnedManuals(s).revision()
    if(version!=session.manualVersion){session.manualVersion=version;dialogue.clear();onlineSession.clearContext();groupDialogue.clearHelp()}
    val clock=android.os.SystemClock.elapsedRealtime()
@@ -209,9 +210,9 @@ class WebBackgroundService:Service(){
         else{
            val conversational=cmd.startsWith("@text:")&&row.target in contextual
            val context=if(conversational)dialogue.context(row.target,System.currentTimeMillis()) else ""
-           if(DialoguePolicy.acknowledgment(query))continue
+           if(DialoguePolicy.acknowledgment(query)&&!onlineSession.hasConversation(row.target,cmd,replyModel,s))continue
            rememberedQuestion=query
-           publish("ИИ готовит ответ · "+WebModelChoice.label(replyModel))
+           publish("ИИ готовит ответ · "+WebModelChoice.label(replyModel),true)
            try{withContext(Dispatchers.IO){onlineSession.answer(applicationContext,s,row.target,cmd,query,replyModel,context)}}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Web: ошибка обработки модели ("+e.javaClass.simpleName+")");publish("Модель временно недоступна · ожидаю следующие сообщения");null}?:continue
           }
        }
@@ -225,7 +226,7 @@ class WebBackgroundService:Service(){
       if(cmd.startsWith("@scm:")&&groupDialogue.scmAnswer(row.target,cmd)!=answer)continue
       val result=send(next,if(cmd=="@private-invite")answer else LocalReplyProtocol.webDisclose(answer),row)
       if(!WebReplyPolicy.canContinueAfterSend(result)){sendIssue(result,row.title);if(failed||gone)connectionFailure(lastLoadError);lastSend=System.currentTimeMillis();continue}
-       s.put("web_background_last_send_issue","")
+       if(result=="submitted")s.put("web_background_last_send_issue","")
        lastSend=System.currentTimeMillis()
        if(result=="submitted"){
         if(cmd=="@private-invite")groupDialogue.markSubmitted(row.target,model(row))
@@ -268,9 +269,19 @@ class WebBackgroundService:Service(){
    val height=resources.displayMetrics.heightPixels.coerceIn(800,1920)
    measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));layout(0,0,width,height)
   }
+  web?.onResume()
   liveView.value=web
  }
- private suspend fun evaluate(expr:String):String?=withTimeoutOrNull(4000){
+ private fun ensureViewport(){
+  val v=web?:return
+  if(v.parent!=null)return
+  val w=resources.displayMetrics.widthPixels.coerceIn(480,1080)
+  val h=resources.displayMetrics.heightPixels.coerceIn(800,1920)
+  if(v.width!=w||v.height!=h){
+   v.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));v.layout(0,0,w,h)
+  }
+ }
+ private suspend fun evaluate(expr:String):String?=withTimeoutOrNull(7000){
   suspendCancellableCoroutine{c->
    if(!permitted()||loading||failed||gone){c.resume(null);return@suspendCancellableCoroutine}
    val view=web
@@ -380,9 +391,12 @@ class WebBackgroundService:Service(){
     }
     return if(allowed(row)&&ActivityGate.allowed(s)&&call("afterSend",expected)=="ready")"unconfirmed-continue" else "unconfirmed-send"
    }
-   if(result!="send-not-ready")return result
+   if(result!="send-not-ready"){
+    if(result=="draft-only"&&allowed(row)&&call("recoverDraft",expected+","+JSONObject.quote(text)+","+notice)=="cleared")return "draft-cleared"
+    return result
+   }
   }
-  return "send-not-ready"
+  return if(allowed(row)&&call("recoverDraft",expected+","+JSONObject.quote(text)+","+notice)=="cleared")"draft-cleared" else "send-not-ready"
  }
  private suspend fun transcribe(next:Snap,row:WebBookmark):String?{
   repeat(25){i->

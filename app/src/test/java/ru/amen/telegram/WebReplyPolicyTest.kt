@@ -20,7 +20,8 @@ class WebReplyPolicyTest {
   assertFalse(WebReplyPolicy.eligible(t,t.copy(topic="6"),12,11,101000,100000,102000))
   assertFalse(WebReplyPolicy.eligible(t,t,11,11,101000,100000,102000))
   assertFalse(WebReplyPolicy.eligible(t,t,12,11,99000,100000,102000))
-  assertFalse(WebReplyPolicy.eligible(t,t,12,11,101000,100000,132000))
+  assertTrue(WebReplyPolicy.eligible(t,t,12,11,101000,100000,132000))
+  assertFalse(WebReplyPolicy.eligible(t,t,12,11,101000,100000,222000))
  }
  @Test fun rotationRequiresDistinctExplicitTargets(){
   assertTrue(WebReplyPolicy.rotationAllowed(listOf(t,t.copy(topic="6",route="#-123_6"))))

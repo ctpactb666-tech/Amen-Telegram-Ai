@@ -194,6 +194,11 @@ function smoke(source, log) {
  const v=fixture(), vd=v.api.inspect();
  assert(v.api.prepare(vd,"",true)==="prepared","test draft prepared");v.state.disabled=true;assert(v.api.commit(vd,"",true)==="send-not-ready"&&v.state.clicks===0,"wait before click");v.state.disabled=false;assert(v.api.commit(vd,"",true)==="submitted"&&v.state.clicks===1,"manual test clicks once after readiness");
  assert(v.state.bodyReads===0,"test sends without reading history");
+ const wrap=fixture(),wt=wrap.api.inspect(),we={...wt,mid:"12",command:"/amen_ai_agree_local test"};
+ assert(wrap.api.prepare(we,"AI: Привет!\nКак дела?")==="prepared","multiline draft prepared");
+ wrap.input.innerText="AI: Привет!\n\nКак дела?";
+ assert(wrap.api.commit(we,"AI: Привет!\nКак дела?")==="submitted","normalized line breaks do not block send");
+ assert(wrap.api.commit(we,"AI: Привет!\nКак дела?")==="unconfirmed-send"&&wrap.state.clicks===1,"prepared transaction cannot activate twice");
  const n=fixture(), dest=n.api.inspect();
  assert(n.api.navigate(dest,"https://example.com")==="invalid-route","navigation cannot leave origin");
  n.input.textContent="draft";assert(n.api.navigate(dest,"#-123_6")==="draft-exists","rotation protects draft");n.input.textContent="";
