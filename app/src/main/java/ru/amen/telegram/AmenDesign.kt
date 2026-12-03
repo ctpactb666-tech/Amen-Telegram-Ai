@@ -222,12 +222,24 @@ internal fun amenIcon(title:String):ImageVector=when{
   }
  }
 }
-@Composable internal fun AmenAiTabs(learning:Boolean,nav:(String)->Unit){
- Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-  listOf("Модели" to Icons.Outlined.Memory,"Обучение" to Icons.Outlined.Psychology).forEachIndexed{i,pair->
-   val selected=learning==(i==1)
-   Surface(onClick={nav(pair.first)},modifier=Modifier.weight(1f).heightIn(min=46.dp).semantics{this.selected=selected},color=if(selected)Color(0xFF10404E) else AmenPanel,shape=RoundedCornerShape(13.dp),border=BorderStroke(1.dp,if(selected)AmenBlue else AmenBorder)){
-    Row(Modifier.padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center){Icon(pair.second,null,tint=if(selected)AmenBlue else AmenViolet,modifier=Modifier.size(20.dp));Spacer(Modifier.width(6.dp));Text(pair.first,color=if(selected)AmenBlue else AmenWhite,fontWeight=FontWeight.SemiBold,fontSize=13.sp)}
+@Composable internal fun AmenAiTabs(active:String,nav:(String)->Unit){
+ val items=listOf(Triple("Модели","Модели",Icons.Outlined.Memory),Triple("Поведение","Правила ответов",Icons.Outlined.Tune),Triple("Обучение","Обучение",Icons.Outlined.Psychology),Triple("Память","База знаний",Icons.Outlined.Storage))
+ BoxWithConstraints(Modifier.fillMaxWidth()){
+  val columns=if(maxWidth>=410.dp)4 else 2
+  Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+   items.chunked(columns).forEach{group->
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+     group.forEach{item->
+      val selected=active==item.second
+      Surface(onClick={nav(item.second)},modifier=Modifier.weight(1f).heightIn(min=48.dp).semantics{this.selected=selected},color=if(selected)Color(0xFF10404E) else AmenPanel,shape=RoundedCornerShape(13.dp),border=BorderStroke(1.dp,if(selected)AmenBlue else AmenBorder)){
+       Row(Modifier.background(Brush.horizontalGradient(listOf(if(selected)AmenBlue.copy(alpha=.12f) else AmenViolet.copy(alpha=.05f),Color.Transparent))).padding(horizontal=5.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center){
+        Icon(item.third,null,tint=if(selected)AmenBlue else AmenViolet,modifier=Modifier.size(17.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(item.first,color=if(selected)AmenBlue else AmenWhite,fontWeight=FontWeight.SemiBold,fontSize=12.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
+       }
+      }
+     }
+    }
    }
   }
  }

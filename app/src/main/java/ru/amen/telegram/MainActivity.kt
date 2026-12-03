@@ -163,7 +163,7 @@ class MainActivity:ComponentActivity(){
  var botHub by rememberSaveable{mutableStateOf(page in listOf("Бот","Владелец бота","Согласия пользователей","Ответы бота","Telegram Business"))}
  val activeTab=when{
   botHub->"Настройки"
-  page in listOf("Модели","Обучение","База знаний","Папка знаний","Примеры ответов","Контекстная память","Черновики")->"Модели"
+  page in listOf("Модели","Обучение","Правила ответов","Манера общения","База знаний","Папка знаний","Примеры ответов","Контекстная память","Черновики")->"Модели"
   page=="Главная"->"Главная"
   LayoutPolicy.tab(page)=="Чаты"->"Чаты"
   else->"Настройки"
@@ -748,6 +748,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Манера общения",TonePolicy.selected(s).label){nav("Манера общения")}
  }
  "Правила ответов"->ScreenContent {
+ if(!botHub)AmenAiTabs("Правила ответов",tabNav)
  if(webSelected){
  AmenSection("Правила Telegram Web","Отдельный режим")
  Tile("Разрешённые чаты","Выбери чаты и запусти службу с главного экрана. Ответы только в выбранных чатах.")
@@ -831,7 +832,7 @@ class MainActivity:ComponentActivity(){
  if(botHub)LinkTile("Управление ботом","Общие переключатели"){nav("Бот")}else LinkTile("Правила ответов","Общий переключатель и отдельные триггеры"){nav("Правила ответов")}
  }
  "Обучение"->ScreenContent {
- AmenAiTabs(true,tabNav)
+ AmenAiTabs("Обучение",tabNav)
  val examples=remember(revision){runCatching{LearningStore(s).examples()}.getOrDefault(emptyList())}
  val manuals=remember(revision){runCatching{LearnedManuals(s).all()}.getOrDefault(emptyList())}
  AmenLearningOverview(examples.count{it.enabled},examples.size,manuals.count{it.enabled},manuals.filter{it.enabled}.sumOf{it.rules.size})
@@ -1115,6 +1116,8 @@ class MainActivity:ComponentActivity(){
  removeId?.let{id->AlertDialog(onDismissRequest={removeId=null},title={Text("Удалить пример?")},confirmButton={TextButton(onClick={removeId=null;work{LearningStore(s).remove(id);"Пример удалён"}}){Text("Удалить")}},dismissButton={TextButton(onClick={removeId=null}){Text("Отмена")}})}
  }
  "База знаний"->ScreenContent {
+ if(!botHub)AmenAiTabs("База знаний",tabNav)
+ LinkTile("Контекстная память","Отдельные временные сеансы и их очистка"){nav("Контекстная память")}
  var tab by rememberSaveable{mutableIntStateOf(0)}
  var add by remember{mutableStateOf(false)}
  var folder by remember{mutableStateOf(KnowledgeFolder.GENERAL)}
@@ -1464,7 +1467,7 @@ class MainActivity:ComponentActivity(){
  }
  }
  "Модели"->ScreenContent {
- if(!botHub)AmenAiTabs(false,tabNav)
+ if(!botHub)AmenAiTabs("Модели",tabNav)
  var p by remember{mutableStateOf(ModelPolicy.provider(s))}
  var mode by remember{mutableStateOf(ModelPolicy.mode(s))}
  var showLocal by rememberSaveable{mutableStateOf(s.get("model_tab","online")!="online")}
@@ -1499,7 +1502,7 @@ class MainActivity:ComponentActivity(){
  Column(Modifier.weight(1f)){Text("Активная модель",fontSize=12.sp,color=AmenMuted);Text(currentModel.ifBlank{"Не выбрана"},fontWeight=FontWeight.Bold,fontSize=14.sp,maxLines=2,overflow=TextOverflow.Ellipsis);Text(ModelPolicy.provider(s),color=cyan,fontSize=12.sp)}
  }}
  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-  FilterChip(!showLocal,{showLocal=false;onlineProvider="";s.put("model_tab","online")},label={Text("Онлайн")},modifier=Modifier.weight(1f))
+  FilterChip(!showLocal&&onlineProvider!="Свой сервер",{showLocal=false;onlineProvider="";s.put("model_tab","online")},label={Text("Онлайн")},modifier=Modifier.weight(1f))
   FilterChip(showLocal,{showLocal=true;s.put("model_tab","local")},label={Text("Локальные")},modifier=Modifier.weight(1f))
   FilterChip(!showLocal&&onlineProvider=="Свой сервер",{showLocal=false;onlineProvider="Свой сервер";providerStep=0;s.put("model_tab","online")},label={Text("Свой AI")},modifier=Modifier.weight(1f))
  }
