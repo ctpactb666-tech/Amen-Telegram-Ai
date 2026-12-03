@@ -1118,6 +1118,17 @@ class MainActivity:ComponentActivity(){
  "База знаний"->ScreenContent {
  if(!botHub)AmenAiTabs("База знаний",tabNav)
  LinkTile("Контекстная память","Отдельные временные сеансы и их очистка"){nav("Контекстная память")}
+ Flag("Память собеседников","Добровольные прозвища · локально до удаления",s,"participant_memory",true)
+ var showAliases by rememberSaveable{mutableStateOf(false)}
+ LinkTile("Пользователи","Просмотр и удаление сохранённых прозвищ"){showAliases=!showAliases}
+ if(showAliases){
+  val aliases=remember(revision,showAliases){runCatching{ParticipantMemory(s).all()}}
+  if(aliases.isFailure)Tile("Ошибка памяти","Не удалось прочитать защищённые записи.")
+  if(aliases.getOrNull()?.isEmpty()==true)Tile("Пока нет записей","Собеседник может попросить запомнить его прозвище в разрешённой беседе.")
+  var deleteAlias by remember{mutableStateOf<ParticipantAlias?>(null)}
+  aliases.getOrDefault(emptyList()).forEach{row->Tile(row.alias,"Telegram ID "+row.participant+" · чат / топик "+row.scope);TextButton(onClick={deleteAlias=row}){Text("Удалить запись")}}
+  deleteAlias?.let{row->AlertDialog(onDismissRequest={deleteAlias=null},title={Text("Удалить прозвище?")},text={Text(row.alias)},confirmButton={TextButton(onClick={deleteAlias=null;work{ParticipantMemory(s).remove(row.scope,row.participant);"Запись удалена"}}){Text("Удалить")}},dismissButton={TextButton(onClick={deleteAlias=null}){Text("Отмена")}})}
+ }
  var tab by rememberSaveable{mutableIntStateOf(0)}
  var add by remember{mutableStateOf(false)}
  var folder by remember{mutableStateOf(KnowledgeFolder.GENERAL)}

@@ -8,7 +8,8 @@ object LocalReplyProtocol{
  }
  fun webDisclose(text:String):String{
   val body=text.trim().removePrefix(DISCLOSURE).trimStart().removePrefix("Amen AI: ").removePrefix("AI: ").removePrefix("AI:").trimStart()
-  return ("AI: "+body).take(3500)
+  val identity=Regex("""^я\s*[—–-]?\s*(?:ии|ai)[- ]помощник\s*[,—–-]?\s*а не (?:человек[- ]?)?владел(?:ец|ица)(?: этого аккаунта)?[.!]?(?=\s|$)""",RegexOption.IGNORE_CASE)
+  return ("AI: "+body.replace(identity,"Я AI-помощник этого аккаунта.")).take(3500)
  }
  const val HELP="/amen_ai"
  const val PREFIX="/amen_ai_local "
