@@ -38,8 +38,8 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
   if(t==null)return "null"
   val rule=WebChatRules(s).get(t)
   val cloud=WebModelChoice.cloudNotice(s,model)
-  if(!t.peer.startsWith("-"))return JSONObject().put("ignoredIds",JSONArray(IgnoredBotPolicy.ids(s).toList())).put("privateInvite",invitePending(t,model)).put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("noticeStamp",noticeStamp(t,model)).put("noticeSince",WebInvitationRun.since(run)).put("cloudGranted",online.granted(s,t,"private",model)).toString()
-  return JSONObject().put("ignoredIds",JSONArray(IgnoredBotPolicy.ids(s).toList())).put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("noticeStamp",noticeStamp(t,model)).put("noticeSince",WebInvitationRun.since(run)).put("enabled",s.flag("web_group_dialog",false)&&rule.openConversation())
+  if(!t.peer.startsWith("-"))return JSONObject().put("ignoredIds",JSONArray(IgnoredBotPolicy.ids(s).toList())).put("mediaEnabled",VisionTools.enabled(s,model)&&rule.openConversation()).put("mediaGranted",online.mediaGranted(s,t,"private",model)).put("privateInvite",invitePending(t,model)).put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("noticeStamp",noticeStamp(t,model)).put("noticeSince",WebInvitationRun.since(run)).put("cloudGranted",online.granted(s,t,"private",model)).toString()
+  return JSONObject().put("ignoredIds",JSONArray(IgnoredBotPolicy.ids(s).toList())).put("mediaEnabled",VisionTools.enabled(s,model)&&rule.openConversation()).put("mediaMembers",JSONArray((members[t]?:emptySet<String>()).filter{online.mediaGranted(s,t,it,model)})).put("cloudNotice",cloud).put("noticeRef",noticeRef(t,model)).put("noticeStamp",noticeStamp(t,model)).put("noticeSince",WebInvitationRun.since(run)).put("enabled",s.flag("web_group_dialog",false)&&rule.openConversation())
    .put("scmHelp",rule.allowScm()&&LearnedManuals(s).scmAvailable())
    .put("scmPublic",LearnedManuals(s).scmPublic())
    .put("manualRules",LearnedManuals(s).publicRules(rule::selected))

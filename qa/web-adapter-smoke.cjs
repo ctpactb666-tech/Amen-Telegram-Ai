@@ -18,6 +18,8 @@ function smoke(source, log) {
   const tr=Object.assign(el(),{closest:()=>null,getAttribute:k=>k==="aria-busy"&&state.transcriptPending?"true":"false",classList:{contains:k=>k==="is-error"&&state.transcriptError}});Object.defineProperty(tr,"textContent",{get:()=>state.transcript||""});
   const groupName=el({peerId:"777"});
   const bubble=Object.assign(el({mid:"12",peerId:"-123",timestamp:String(stamp)}),{classList:{contains:x=>x==="is-in"&&!state.outgoing},matches:()=>!!state.forwarded,querySelectorAll:s=>s===".name[data-peer-id]"&&state.groupName?[groupName]:s===".bubble-content > .message"?[body]:s===".audio-to-text-button"&&state.voice?[vb]:s===".audio-transcribed-text"&&state.transcript?[tr]:[]});
+  const image=Object.assign(el(),{tagName:"IMG",naturalWidth:200,naturalHeight:150,closest:s=>s===".bubble"?bubble:null});
+  const oldQuery=bubble.querySelectorAll;bubble.querySelectorAll=s=>state.media&&s.startsWith(".attachment img")?[image]:state.media&&s.startsWith(".bubble-name-forwarded,.attachment")?[image]:oldQuery(s);
   const priorBody=Object.assign(el(),{cloneNode:()=>({textContent:state.customNotice||(state.noticeKind==="group"?GROUP_NOTICE:PRIVATE_NOTICE),querySelectorAll:()=>[]})});
   const prior=Object.assign(el({mid:"11",peerId:"-123",timestamp:String(stamp-1)}),{classList:{contains:x=>x==="is-out"},matches:()=>false,querySelectorAll:s=>s===".bubble-content > .message"?[priorBody]:[]});
   const senderAvatar=el({peerId:"-456"});
@@ -71,6 +73,12 @@ function smoke(source, log) {
  gr.state.message="Доброе утро!";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command==="@group:777:Доброе утро!","consenting group greeting");
  assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,{...rules,members:[]}).command==="","no group consent no answer");
  gr.state.message="Иван Амен, помоги";assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,rules).command.startsWith("@group:777:"),"address by name");
+ const vis=fixture(),vt=vis.api.inspect();vis.state.groupName=true;vis.state.media=true;vis.state.message="Посмотри";
+ assert(vis.api.snapshot(vt,"11",armedAt,true,false,false,{...rules,conversation:true}).command==="","media blocked without permission");
+ const mediaRules={...rules,conversation:true,mediaEnabled:true,mediaMembers:["777"]};
+ const mediaSnap=vis.api.snapshot(vt,"11",armedAt,true,false,false,mediaRules);assert(mediaSnap.command==="@media:777:photo:Посмотри"&&mediaSnap.replyRequired,"media bound to exact sender and reply");
+ assert(vis.api.snapshot(vt,"11",armedAt,true,false,false,{...mediaRules,mediaMembers:[]}).command==="","media requires explicit participant consent");
+ vis.state.media=false;assert(vis.api.mediaRead({...vt,...mediaSnap}).status==="changed","changed attachment cannot be read");
  const aliasRules={...rules,name:"Иван Амен, Иван, Ваня, Вань, Ванёк",mention:false,question:false,greeting:false,conversation:false,reply:false};
  for(const value of ["Ваня, всё сломалось","Иван!","Слушай, Вань, помоги","Привет, Ванёк","ИВАН АМЕН: вопрос"]){gr.state.message=value;assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,aliasRules).command.startsWith("@group:777:"),"alias "+value);}
  for(const value of ["диван сломался","Иванов приехал","Ванюшка приехал"]){gr.state.message=value;assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,aliasRules).command==="","not a whole alias "+value);}

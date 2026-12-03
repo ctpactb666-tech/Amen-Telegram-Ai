@@ -231,7 +231,13 @@ class WebBackgroundService:Service(){
       val replyModel=model(row)
       var rememberedQuestion:String?=null
       val jump=PrivateChatPriority.target(cmd,selected.map{it.target})
-      val answer=if(cmd.startsWith("@manual:"))groupDialogue.manualAnswer(row.target,cmd)?:continue else if(cmd.startsWith("@scm:"))groupDialogue.scmAnswer(row.target,cmd)?:continue else if(cmd.startsWith("@invite:")){WebModelChoice.cloudNotice(s,replyModel).ifBlank{WebModelChoice.LOCAL_NOTICE}} else if(groupDialogue.isControl(cmd)){
+      val answer=if(cmd.startsWith("@media:")){
+       val who=onlineSession.sender(cmd)?:continue
+       if(!onlineSession.mediaGranted(s,row.target,who,replyModel)||!WebChatRules(s).get(row.target).openConversation()||IgnoredBotPolicy.blocked(s,row.target,who))continue
+       publish("Vision читает вложение · "+row.title,true)
+       val frames=readMedia(next,cmd){allowed(row)&&ActivityGate.allowed(s)&&onlineSession.mediaGranted(s,row.target,who,replyModel)}
+       if(frames.isEmpty())"Не удалось прочитать это вложение. Пришли обычное фото или опиши текстом." else try{withContext(Dispatchers.IO){VisionTools.understand(applicationContext,s,replyModel,VisionTools.mediaPrompt(cmd),frames)}}catch(e:CancellationException){throw e}catch(e:Exception){"Vision сейчас недоступна. Пришли текст ошибки."}
+      } else if(cmd.startsWith("@manual:"))groupDialogue.manualAnswer(row.target,cmd)?:continue else if(cmd.startsWith("@scm:"))groupDialogue.scmAnswer(row.target,cmd)?:continue else if(cmd.startsWith("@invite:")){WebModelChoice.cloudNotice(s,replyModel).ifBlank{WebModelChoice.LOCAL_NOTICE}} else if(groupDialogue.isControl(cmd)){
         val sender=cmd.substringAfter(':')
         if(cmd.startsWith("@joincloud:")&&next.cloudNotice!=WebModelChoice.cloudNotice(s,replyModel))continue
         val response=groupDialogue.control(row.target,cmd)?:continue
@@ -264,6 +270,7 @@ class WebBackgroundService:Service(){
        }
       }
       currentCoroutineContext().ensureActive()
+      if(cmd.startsWith("@media:")&&!onlineSession.mediaGranted(s,row.target,onlineSession.sender(cmd).orEmpty(),replyModel))continue
       if(cmd.startsWith("@group:")&&groupDialogue.query(row.target,cmd)==null)continue
       if(!allowed(row)||!ActivityGate.allowed(s)||replyModel!=model(row)||System.currentTimeMillis()-next.stamp>WebReplyPolicy.MAX_RESPONSE_AGE_MS)continue
       if(cmd=="@private-invite"){if(!groupDialogue.invitePending(row.target,model(row)))continue;groupDialogue.markAttempt(row.target,model(row))}
@@ -459,6 +466,22 @@ class WebBackgroundService:Service(){
    }
   }
   return if(allowed(row)&&call("recoverDraft",expected+","+JSONObject.quote(text)+","+notice)=="cleared")"draft-cleared" else "send-not-ready"
+ }
+ private suspend fun readMedia(next:Snap,cmd:String,allowed:()->Boolean):List<String>{
+  val frames=linkedSetOf<String>();val limit=if(cmd.contains(":photo:"))1 else 3
+  repeat(6){
+   currentCoroutineContext().ensureActive();if(!allowed())return emptyList()
+   val raw=invokeAdapter("mediaRead",next.expected().toString(),true)?:return frames.toList()
+   val o=runCatching{JSONObject(JSONTokener(raw).nextValue() as String)}.getOrNull()?:return frames.toList()
+   when(o.optString("status")){
+    "ready"->{val frame=o.optString("frame");if(frame.startsWith("data:image/jpeg;base64,")&&frame.length<=1500000)frames.add(frame)}
+    "loading"->Unit
+    else->return frames.toList()
+   }
+   if(frames.size>=limit)return frames.toList()
+   delay(450)
+  }
+  return frames.toList()
  }
  private suspend fun transcribe(next:Snap,row:WebBookmark):String?{
   repeat(25){i->

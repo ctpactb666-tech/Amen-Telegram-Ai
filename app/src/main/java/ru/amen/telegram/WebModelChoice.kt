@@ -29,7 +29,7 @@ internal object WebModelChoice {
   val o=online(value)?:return null
   val endpoint=endpoint(s,o)?:return null
   val host=URI(endpoint).host
-  return "Хочешь пообщаться? Я ИИ. С твоего согласия новые реплики, имя и контекст согласившихся участников обрабатывает "+o.provider+(if(o.provider=="Свой сервер")" ("+host+")" else "")+". Реплики и мои ответы сохраняются на телефоне до 7 дней. Ответь «Да», если согласен общаться, или «Нет» / «Отмена», если не хочешь. В любой момент напиши «Отменить», чтобы отключить ответы и удалить память беседы. Разрешённые реплики могут входить в зашифрованную резервную копию для восстановления на устройстве владельца; срок хранения остаётся 7 дней."
+  return "Хочешь пообщаться? Я ИИ. С твоего согласия новые реплики, имя и контекст согласившихся участников обрабатывает "+o.provider+(if(o.provider=="Свой сервер")" ("+host+")" else "")+". Реплики и мои ответы сохраняются на телефоне до 7 дней. Ответь «Да», если согласен общаться, или «Нет» / «Отмена», если не хочешь. В любой момент напиши «Отменить», чтобы отключить ответы и удалить память беседы. Разрешённые реплики могут входить в зашифрованную резервную копию для восстановления на устройстве владельца; срок хранения остаётся 7 дней."+(if(VisionTools.enabled(s,value))" Согласие также разрешает обработку новых фото, скриншотов и отдельных кадров анимации этим провайдером. Сами изображения не сохраняются в памяти Amen." else "")
  }
  fun cloudNotice(s:Store,value:String):String=cloudBody(s,value)?.let{LocalReplyProtocol.webDisclose(it)}.orEmpty()
  fun consentConfig(s:Store,value:String):String?=online(value)?.let{o->endpoint(s,o)?.let{value+"|"+it}}
@@ -48,6 +48,7 @@ internal class WebOnlineSession {
  private val games=WebMiniGames()
  private val contextGrants=mutableSetOf<String>()
  private val archiveGrants=mutableSetOf<String>()
+ private val mediaGrants=mutableSetOf<String>()
  private fun archiveConfig(s:Store,model:String)=WebModelChoice.consentConfig(s,model)?:model
  fun grantArchive(s:Store,t:WebReplyPolicy.Target,sender:String,model:String){archiveGrants.add(key(t,sender,archiveConfig(s,model)))}
  private fun archiveMembers(t:WebReplyPolicy.Target,config:String):Set<String>{
@@ -74,11 +75,12 @@ internal class WebOnlineSession {
    if(WebModelChoice.online(model)==null)SharedConversationPolicy.localRecent(rows,scope,config,members,now) else SharedConversationPolicy.recent(rows,scope,config,members,now)
   }.getOrDefault(emptyList())
  }
- fun clear(){grants.clear();notices.clear();turns.clear();games.clear();contextGrants.clear();archiveGrants.clear()}
+ fun clear(){grants.clear();notices.clear();turns.clear();games.clear();contextGrants.clear();archiveGrants.clear();mediaGrants.clear()}
  fun clearContext(){turns.clear();games.clear()}
- fun forget(t:WebReplyPolicy.Target){val prefix=t.peer+"|"+t.topic+"|";grants.removeAll{it.startsWith(prefix)};notices.removeAll{it.startsWith(prefix)};contextGrants.removeAll{it.startsWith(prefix)};turns.removePrefix(prefix);games.removePrefix(prefix)}
- fun forget(t:WebReplyPolicy.Target,sender:String){val prefix=t.peer+"|"+t.topic+"|"+sender+"|";grants.removeAll{it.startsWith(prefix)};notices.removeAll{it.startsWith(prefix)};contextGrants.removeAll{it.startsWith(prefix)};turns.removePrefix(prefix);games.removePrefix(prefix)}
+ fun forget(t:WebReplyPolicy.Target){val prefix=t.peer+"|"+t.topic+"|";grants.removeAll{it.startsWith(prefix)};mediaGrants.removeAll{it.startsWith(prefix)};notices.removeAll{it.startsWith(prefix)};contextGrants.removeAll{it.startsWith(prefix)};turns.removePrefix(prefix);games.removePrefix(prefix)}
+ fun forget(t:WebReplyPolicy.Target,sender:String){val prefix=t.peer+"|"+t.topic+"|"+sender+"|";grants.removeAll{it.startsWith(prefix)};mediaGrants.removeAll{it.startsWith(prefix)};notices.removeAll{it.startsWith(prefix)};contextGrants.removeAll{it.startsWith(prefix)};turns.removePrefix(prefix);games.removePrefix(prefix)}
  fun sender(command:String):String?=when {
+  command.startsWith("@media:")->command.substringAfter(':').substringBefore(':').takeIf{it=="private"||it.matches(Regex("[1-9][0-9]{0,18}"))}
   command.startsWith("@text:")->"private"
   command.startsWith("@group:")->command.substringAfter(':').substringBefore(':').takeIf{it.matches(Regex("[1-9][0-9]{0,18}"))}
   else->null
@@ -91,9 +93,10 @@ internal class WebOnlineSession {
   val config=WebModelChoice.consentConfig(s,model)?:return false
   if(notice.isBlank()||notice!=WebModelChoice.cloudNotice(s,model))return false
   if(if(t.peer.startsWith("-"))!sender.matches(Regex("[1-9][0-9]{0,18}")) else sender!="private")return false
-  grant(t,sender,config);contextGrants.add(key(t,sender,config));grantArchive(s,t,sender,model);return true
+  grant(t,sender,config);contextGrants.add(key(t,sender,config));grantArchive(s,t,sender,model);if(VisionTools.enabled(s,model))mediaGrants.add(key(t,sender,config));return true
  }
  fun granted(s:Store,t:WebReplyPolicy.Target,sender:String,model:String):Boolean=WebModelChoice.consentConfig(s,model)?.let{allowed(t,sender,it)}?:false
+ fun mediaGranted(s:Store,t:WebReplyPolicy.Target,sender:String,model:String):Boolean=VisionTools.enabled(s,model)&&WebModelChoice.consentConfig(s,model)?.let{allowed(t,sender,it)&&key(t,sender,it) in mediaGrants}==true
  fun hasConversation(t:WebReplyPolicy.Target,command:String,model:String,s:Store):Boolean{
   val who=sender(command)?:return false
   val config=WebModelChoice.consentConfig(s,model)?:model

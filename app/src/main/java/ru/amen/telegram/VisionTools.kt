@@ -4,6 +4,12 @@ import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 internal object VisionTools{
+ fun mediaPrompt(command:String):String{
+  val p=command.split(':',limit=4)
+  require(p.size==4&&p[0]=="@media"&&p[2] in listOf("photo","gif","sticker","animation"))
+  val what=when(p[2]){"photo"->"фото или скриншот";"sticker"->"стикер";else->"отдельные кадры анимации"}
+  return "Получено "+what+". "+p[3].ifBlank{"Кратко отреагируй на видимое содержание; если это ошибка, помоги разобраться."}
+ }
  fun selected(s:Store)=s.get("vision_model").takeIf{WebModelChoice.online(it)!=null}.orEmpty()
  fun enabled(s:Store,model:String)=s.flag("web_vision",false)&&selected(s)==model
  private fun part(data:String):JSONObject{

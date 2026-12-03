@@ -663,7 +663,13 @@ class TelegramWebActivity:Activity(){
      val replyModel=modelFor(first.target)
      var rememberedQuestion:String?=null
      val jump=PrivateChatPriority.target(next.command,rotation.map{it.target})
-     val answer=if(next.command.startsWith("@manual:"))groupDialogue.manualAnswer(first.target,next.command)?:continue else if(next.command.startsWith("@scm:"))groupDialogue.scmAnswer(first.target,next.command)?:continue else if(next.command.startsWith("@invite:")){WebModelChoice.cloudNotice(s,replyModel).ifBlank{WebModelChoice.LOCAL_NOTICE}} else if(groupDialogue.isControl(next.command)){
+     val answer=if(next.command.startsWith("@media:")){
+      val who=onlineSession.sender(next.command)?:continue
+      if(!useAi||!onlineSession.mediaGranted(s,first.target,who,replyModel)||!WebChatRules(s).get(first.target).openConversation()||IgnoredBotPolicy.blocked(s,first.target,who))continue
+      label.text="Vision читает вложение · "+first.title
+      val frames=readMedia(next){active&&allowedSaved(first.target,first.title)&&ActivityGate.allowed(s)&&onlineSession.mediaGranted(s,first.target,who,replyModel)}
+      if(frames.isEmpty())"Не удалось прочитать это вложение. Пришли обычное фото или опиши текстом." else try{withContext(Dispatchers.IO){VisionTools.understand(applicationContext,s,replyModel,VisionTools.mediaPrompt(next.command),frames)}}catch(e:CancellationException){throw e}catch(e:Exception){"Vision сейчас недоступна. Пришли текст ошибки."}
+     } else if(next.command.startsWith("@manual:"))groupDialogue.manualAnswer(first.target,next.command)?:continue else if(next.command.startsWith("@scm:"))groupDialogue.scmAnswer(first.target,next.command)?:continue else if(next.command.startsWith("@invite:")){WebModelChoice.cloudNotice(s,replyModel).ifBlank{WebModelChoice.LOCAL_NOTICE}} else if(groupDialogue.isControl(next.command)){
        val sender=next.command.substringAfter(':')
        if(next.command.startsWith("@joincloud:")&&next.cloudNotice!=WebModelChoice.cloudNotice(s,replyModel))continue
        val response=groupDialogue.control(first.target,next.command)?:continue
@@ -700,6 +706,7 @@ class TelegramWebActivity:Activity(){
      ensureActive()
      if(!active||epoch!=generation||!allowedSaved(next.target,next.title)||!ActivityGate.allowed(s)||AssistantService.running||System.currentTimeMillis()-next.stamp>WebReplyPolicy.MAX_RESPONSE_AGE_MS){label.text="Запрос устарел или режим остановлен · "+first.title;continue}
      if(next.command!=LocalReplyProtocol.HELP&&(!useAi||!localReady(first.target)||modelFor(first.target)!=replyModel))continue
+     if(next.command.startsWith("@media:")&&!onlineSession.mediaGranted(s,first.target,onlineSession.sender(next.command).orEmpty(),replyModel))continue
      if(next.command.startsWith("@group:")&&groupDialogue.query(first.target,next.command)==null)continue
      if(next.command=="@private-invite"){if(!groupDialogue.invitePending(first.target,modelFor(first.target)))continue;groupDialogue.markAttempt(first.target,modelFor(first.target))}
      val out=if(next.command=="@private-invite")answer else LocalReplyProtocol.webDisclose(answer)
@@ -720,4 +727,22 @@ class TelegramWebActivity:Activity(){
    finally{if(epoch==generation){job=null;refreshModel();updateFavorites()}}
   }
  }
+ private suspend fun readMedia(next:Snapshot,allowed:()->Boolean):List<String>{
+  val frames=linkedSetOf<String>();val limit=if(next.command.contains(":photo:"))1 else 3
+  repeat(6){
+   currentCoroutineContext().ensureActive();if(!allowed())return emptyList()
+   val raw=withTimeoutOrNull(4000){eval("JSON.stringify(("+adapter+").mediaRead("+next.expected().toString()+"))")}.orEmpty()
+   val o=runCatching{JSONObject(JSONTokener(raw).nextValue() as String)}.getOrNull()?:return frames.toList()
+   when(o.optString("status")){
+    "ready"->{val frame=o.optString("frame");if(frame.startsWith("data:image/jpeg;base64,")&&frame.length<=1500000)frames.add(frame)}
+    "loading"->Unit
+    else->return frames.toList()
+   }
+   if(frames.size>=limit)return frames.toList()
+   delay(450)
+  }
+  return frames.toList()
+ }
+
 }
+
