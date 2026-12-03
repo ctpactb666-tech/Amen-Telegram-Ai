@@ -11,6 +11,10 @@ object LocalReplyProtocol{
   val identity=Regex("""^я\s*[—–-]?\s*(?:ии|ai)[- ]помощник\s*[,—–-]?\s*а не (?:человек[- ]?)?владел(?:ец|ица)(?: этого аккаунта)?[.!]?(?=\s|$)""",RegexOption.IGNORE_CASE)
   return ("AI: "+body.replace(identity,"Я AI-помощник этого аккаунта.")).take(3500)
  }
+ fun webReply(text:String,style:Boolean,consented:Boolean,individual:Boolean):String{
+  val labeled=webDisclose(text)
+  return if(style&&consented&&individual)labeled.removePrefix("AI: ") else labeled
+ }
  const val HELP="/amen_ai"
  const val PREFIX="/amen_ai_local "
  const val NOTICE="Это автоматический помощник Amen AI. Для добровольной обработки одного твоего вопроса локальной моделью на телефоне владельца отправь /amen_ai_local и свой вопрос. Вопрос не передаётся облачному ИИ и не используется для обучения; приложение не сохраняет его текст. Без этой команды ИИ не отвечает. В любой момент можно не пользоваться командой. Ответ может быть неточным."

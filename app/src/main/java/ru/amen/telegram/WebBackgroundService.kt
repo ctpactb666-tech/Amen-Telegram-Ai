@@ -284,7 +284,7 @@ class WebBackgroundService:Service(){
       if(LearnedManuals(s).revision()!=session.manualVersion)continue
       if(cmd.startsWith("@manual:")&&groupDialogue.manualAnswer(row.target,cmd)!=answer)continue
       if(cmd.startsWith("@scm:")&&groupDialogue.scmAnswer(row.target,cmd)!=answer)continue
-      val result=send(next,if(cmd=="@private-invite")answer else LocalReplyProtocol.webDisclose(AssistancePolicy.filter(answer)),row)
+      val result=send(next,if(cmd=="@private-invite")answer else onlineSession.formatReply(s,row.target,cmd,replyModel,AssistancePolicy.filter(answer),next.replyRequired),row)
       if(!WebReplyPolicy.canContinueAfterSend(result)){sendIssue(result,row.title);if(failed||gone)connectionFailure(lastLoadError);lastSend=System.currentTimeMillis();continue}
        if(result=="submitted"){s.put("web_background_last_send_issue","");recovered()}
        lastSend=System.currentTimeMillis()

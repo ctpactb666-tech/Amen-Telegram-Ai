@@ -366,7 +366,7 @@ function catchUp(expected,after,armedAt){
  return 'loading';
 }
 function alreadyAnswered(c,row){
- return chatBubbles(c).some(b=>outgoing(b)&&before(row.mid,b.dataset.mid)&&sameMessageId(c,row.mid,b.dataset.replyToMid)&&(!b.dataset.replyToPeerId||b.dataset.replyToPeerId===c.target.peer)&&/^(AI:|Amen AI:|🤖 Amen AI)/u.test(messageText(b)));
+ return chatBubbles(c).some(b=>outgoing(b)&&before(row.mid,b.dataset.mid)&&sameMessageId(c,row.mid,b.dataset.replyToMid)&&(!b.dataset.replyToPeerId||b.dataset.replyToPeerId===c.target.peer));
 }
 function snapshot(expected,after,armedAt,allowAi,ordinary=false,allowVoice=false,group=null){
  const c=current();

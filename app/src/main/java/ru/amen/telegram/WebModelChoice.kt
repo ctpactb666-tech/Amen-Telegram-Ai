@@ -97,6 +97,13 @@ internal class WebOnlineSession {
  }
  fun granted(s:Store,t:WebReplyPolicy.Target,sender:String,model:String):Boolean=WebModelChoice.consentConfig(s,model)?.let{allowed(t,sender,it)}?:false
  fun mediaGranted(s:Store,t:WebReplyPolicy.Target,sender:String,model:String):Boolean=VisionTools.enabled(s,model)&&WebModelChoice.consentConfig(s,model)?.let{allowed(t,sender,it)&&key(t,sender,it) in mediaGrants}==true
+ fun formatReply(s:Store,t:WebReplyPolicy.Target,command:String,model:String,text:String,directReply:Boolean):String{
+  val who=sender(command)
+  val ordinary=command.startsWith("@group:")||command.startsWith("@text:")||command.startsWith("@media:")
+  val consented=ordinary&&who!=null&&archiveGranted(s,t,who,model)&&(WebModelChoice.online(model)==null||granted(s,t,who,model))
+  val individual=!t.peer.startsWith("-")||directReply
+  return LocalReplyProtocol.webReply(text,s.flag("owner_style_enabled",false),consented,individual)
+ }
  fun hasConversation(t:WebReplyPolicy.Target,command:String,model:String,s:Store):Boolean{
   val who=sender(command)?:return false
   val config=WebModelChoice.consentConfig(s,model)?:model

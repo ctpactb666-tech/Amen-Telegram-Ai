@@ -19,7 +19,7 @@ internal object PrivateChatPriority{
  fun requested(command:String)=command.startsWith("@group:")&&phrase.containsMatchIn(command.substringAfter(':').substringAfter(':'))
  fun normal(selected:List<WebReplyPolicy.Target>):List<WebReplyPolicy.Target>{
   val groups=selected.filter{it.peer.startsWith("-")}
-  return groups.ifEmpty{selected.takeIf{it.size==1}.orEmpty()}
+  return groups
  }
  fun next(current:WebReplyPolicy.Target,selected:List<WebReplyPolicy.Target>,pending:WebReplyPolicy.Target?,back:WebReplyPolicy.Target?):WebReplyPolicy.Target?{
   if(pending!=null&&pending!=current&&pending in selected&&!pending.peer.startsWith("-"))return pending

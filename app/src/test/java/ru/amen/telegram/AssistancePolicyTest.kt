@@ -16,6 +16,7 @@ class AssistancePolicyTest{
   val p=WebReplyPolicy.Target("777","","#777")
   val all=listOf(p,g,h)
   assertEquals(listOf(g,h),PrivateChatPriority.normal(all))
+  assertTrue(PrivateChatPriority.normal(listOf(p)).isEmpty())
   assertEquals(h,PrivateChatPriority.next(g,all,null,null))
   assertEquals(g,PrivateChatPriority.next(h,all,null,null))
   assertEquals(p,PrivateChatPriority.next(g,all,p,null))

@@ -560,6 +560,7 @@ class TelegramWebActivity:Activity(){
  private fun requestStart(){
   if(!active||job!=null||visibleTarget==null)return
   val selected=runCatching{bookmarks.all().filter{it.enabled}}.getOrDefault(emptyList())
+  if(PrivateChatPriority.normal(selected.map{it.target}).isEmpty()){label.text="Выбери группу или топик для обхода";return}
   if(selected.size !in 1..WebReplyPolicy.MAX_ROTATION_CHATS){label.text="Выбери от одного до "+WebReplyPolicy.MAX_ROTATION_CHATS+" чатов";return}
   if(selected.any{!WebModelChoice.ready(this,s,it.model.ifBlank{ReplyModel.webDefault(s)})}){label.text="Назначь установленную модель выбранным чатам";return}
   if(!s.flag("consent_platform_permission")){label.text="Проверь разрешение платформы в мастере Web";return}
@@ -614,7 +615,7 @@ class TelegramWebActivity:Activity(){
     var checkedPrivate=false
     val targets=rotation.map{it.target}
     val regular=PrivateChatPriority.normal(targets)
-    if(rotation.isNotEmpty()&&first.target !in regular)error("Начни с выбранной группы или топика.")
+    if(!first.target.peer.startsWith("-")||rotation.isNotEmpty()&&first.target !in regular)error("Начни с выбранной группы или топика.")
     label.text="Работает: "+first.title+" · "+if(useAi)"ожидаю новые сообщения" else "локальный ИИ выключен"
     while(isActive&&active&&epoch==generation){
      delay(1200)
@@ -709,7 +710,7 @@ class TelegramWebActivity:Activity(){
      if(next.command.startsWith("@media:")&&!onlineSession.mediaGranted(s,first.target,onlineSession.sender(next.command).orEmpty(),replyModel))continue
      if(next.command.startsWith("@group:")&&groupDialogue.query(first.target,next.command)==null)continue
      if(next.command=="@private-invite"){if(!groupDialogue.invitePending(first.target,modelFor(first.target)))continue;groupDialogue.markAttempt(first.target,modelFor(first.target))}
-     val out=if(next.command=="@private-invite")answer else LocalReplyProtocol.webDisclose(AssistancePolicy.filter(answer))
+     val out=if(next.command=="@private-invite")answer else onlineSession.formatReply(s,first.target,next.command,replyModel,AssistancePolicy.filter(answer),next.replyRequired)
      if(LearnedManuals(s).revision()!=manualVersion)continue
      if(next.command.startsWith("@manual:")&&groupDialogue.manualAnswer(first.target,next.command)!=answer)continue
      if(next.command.startsWith("@scm:")&&groupDialogue.scmAnswer(first.target,next.command)!=answer)continue

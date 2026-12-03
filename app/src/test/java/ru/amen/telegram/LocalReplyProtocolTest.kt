@@ -3,6 +3,12 @@ import org.junit.Test
 import org.junit.Assert.*
 class LocalReplyProtocolTest{
  @Test fun webShortLabel(){assertEquals("AI: Привет",LocalReplyProtocol.webDisclose("Amen AI: Привет"));assertEquals("AI: Привет",LocalReplyProtocol.webDisclose("AI: Привет"))}
+ @Test fun naturalStyleRequiresConsentAndIndividualReply(){
+  assertEquals("Привет",LocalReplyProtocol.webReply("AI: Привет",true,true,true))
+  assertEquals("AI: Привет",LocalReplyProtocol.webReply("Привет",true,false,true))
+  assertEquals("AI: Привет",LocalReplyProtocol.webReply("Привет",true,true,false))
+  assertEquals("AI: Привет",LocalReplyProtocol.webReply("Привет",false,true,true))
+ }
  @Test fun disclosesAutomation(){assertEquals("🤖 Amen AI · Автоответчик\nПривет",LocalReplyProtocol.disclose("Amen AI: Привет"))}
  @Test fun disclosureIsIdempotent(){val s=LocalReplyProtocol.disclose("Привет");assertEquals(s,LocalReplyProtocol.disclose(s))}
  @Test fun disclosureFitsTelegram(){assertTrue(LocalReplyProtocol.disclose("x".repeat(5000)).length<=3500)}
