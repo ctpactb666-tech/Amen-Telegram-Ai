@@ -47,6 +47,8 @@ class TelegramWebActivity:Activity(){
  private lateinit var replyActions:LinearLayout
  private var settingsDialog:AlertDialog?=null
  private var capturePrompted=false
+ private var privacyJob:Job?=null
+ private var privacyAttempted=false
  private var visibleTitle=""
  private fun dp(value:Int)=(value*resources.displayMetrics.density+0.5f).toInt()
  private fun buttonStyle(button:Button,primary:Boolean=false){
@@ -173,6 +175,46 @@ class TelegramWebActivity:Activity(){
   restoreSaved()
   web.loadUrl("https://web.telegram.org/k/"+(requested?.target?.route?:""))
  }
+ private fun applyPrivacy(){
+  if(!intent.getBooleanExtra("web_privacy_apply",false)||privacyAttempted||privacyJob?.isActive==true||!active)return
+  val mode=WebPrivacyPolicy.mode(s)
+  if(mode=="keep")return
+  privacyAttempted=true
+  privacyJob=scope.launch{
+   try{
+    s.putDurable(WebPrivacyPolicy.VERIFIED,"")
+    val script=assets.open("amen_web_privacy.js").bufferedReader().use{it.readText().trim()}
+    val deadline=android.os.SystemClock.elapsedRealtime()+180000L
+    var phase="open"
+    var saved=false
+    while(active&&!rendererGone&&android.os.SystemClock.elapsedRealtime()<deadline){
+     delay(950)
+     if(pageLoading||pageFailed||!hasWindowFocus())continue
+     if(WebPrivacyPolicy.mode(s)!=mode)break
+     label.text=if(phase=="verify")"Проверяю сохранённую видимость" else "Конфиденциальность · "+WebPrivacyPolicy.label(mode)
+     val raw=withTimeoutOrNull(3000){eval(script+"("+JSONObject.quote(mode)+","+JSONObject.quote(phase)+")")}.orEmpty()
+     val state=runCatching{JSONTokener(raw).nextValue() as? String}.getOrNull()
+     when(state){
+      "selected"->phase="save"
+      "reopen"->{phase="verify";delay(1500)}
+      "verified"->{saved=true;phase="leave"}
+      "done"->{
+       if(!saved)break
+       s.putDurable(WebPrivacyPolicy.VERIFIED,mode)
+       s.putDurable("web_setup_step","2")
+       label.text="Видимость подтверждена · "+WebPrivacyPolicy.label(mode)
+       finish();return@launch
+      }
+      "waiting-login"->label.text="Войди в нужный аккаунт Telegram"
+      "draft-exists","manual-confirmation","unsupported","not-confirmed","invalid"->break
+     }
+    }
+    label.text="Видимость не подтверждена. Проверь настройки Telegram вручную; запуск AI заблокирован до проверки или выбора «Не менять»."
+   }catch(e:CancellationException){throw e}catch(e:Exception){label.text="Не удалось подтвердить видимость. Проверь настройки Telegram."}
+   finally{privacyJob=null;if(active&&!isFinishing)updateControls()}
+  }
+  updateControls()
+ }
  private fun showSettings(){
   if(!active||job!=null||inspectJob?.isActive==true||settingsDialog?.isShowing==true)return
   (details.parent as? ViewGroup)?.removeView(details)
@@ -204,7 +246,7 @@ class TelegramWebActivity:Activity(){
    }.show()
  }
  private fun updateControls(){
-  val available=active&&!rendererGone&&job==null&&inspectJob?.isActive!=true
+  val available=active&&!rendererGone&&job==null&&inspectJob?.isActive!=true&&privacyJob?.isActive!=true
   val idle=available&&!pageLoading&&!pageFailed
   val chosen=visibleTarget?.let{selectedChats[it]==visibleTitle&&allowedSaved(it,visibleTitle)}==true
   arm.isEnabled=idle&&chosen;inspect.isEnabled=idle&&chosen;pin.isEnabled=idle&&visibleTarget!=null;favorites.isEnabled=idle;rotate.isEnabled=idle;chatSettings.isEnabled=idle;savedButton.isEnabled=idle;settingsButton.isEnabled=available
@@ -368,7 +410,7 @@ class TelegramWebActivity:Activity(){
   statusJob?.cancel()
   statusJob=scope.launch{
    while(isActive&&active){
-    if(job==null&&inspectJob?.isActive!=true&&WebReplyPolicy.canInspect(active,pageLoading,pageFailed,hasWindowFocus())&&!rendererGone){
+    if(job==null&&inspectJob?.isActive!=true&&privacyJob?.isActive!=true&&WebReplyPolicy.canInspect(active,pageLoading,pageFailed,hasWindowFocus())&&!rendererGone){
      val checkedEpoch=pageEpoch
      val d=withTimeoutOrNull(2500){destination()}
      if(job!=null||inspectJob?.isActive==true||checkedEpoch!=pageEpoch||!hasWindowFocus()){delay(3000);continue}
@@ -494,8 +536,8 @@ class TelegramWebActivity:Activity(){
    }finally{if(active){inspectJob=null;updateControls()}}
   }
  }
- override fun onResume(){super.onResume();if(!::web.isInitialized)return;active=true;if(::web.isInitialized&&!rendererGone){restoreSaved();applyKeepScreen();applyCapturePreference();web.onResume();refreshModel();updateControls();monitorConnection();web.post{if(active&&!isFinishing)askCaptureOnce()}}}
- override fun onPause(){if(!::web.isInitialized){super.onPause();return};active=false;s.put("web_last_check",if(pageFailed)"error" else "closed");statusJob?.cancel();statusJob=null;inspectJob?.cancel();inspectJob=null;window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);ai.isChecked=false;halt("Автоответчик остановлен: Web закрыт или не активен. Чаты и модели сохранены.");if(!rendererGone){web.onPause();CookieManager.getInstance().flush()};super.onPause()}
+ override fun onResume(){super.onResume();if(!::web.isInitialized)return;active=true;if(::web.isInitialized&&!rendererGone){restoreSaved();applyKeepScreen();applyCapturePreference();web.onResume();refreshModel();updateControls();monitorConnection();web.post{if(active&&!isFinishing){if(intent.getBooleanExtra("web_privacy_apply",false))applyPrivacy() else askCaptureOnce()}}}}
+ override fun onPause(){if(!::web.isInitialized){super.onPause();return};active=false;privacyJob?.cancel();privacyJob=null;privacyAttempted=false;s.put("web_last_check",if(pageFailed)"error" else "closed");statusJob?.cancel();statusJob=null;inspectJob?.cancel();inspectJob=null;window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);ai.isChecked=false;halt("Автоответчик остановлен: Web закрыт или не активен. Чаты и модели сохранены.");if(!rendererGone){web.onPause();CookieManager.getInstance().flush()};super.onPause()}
  override fun onDestroy(){halt("");scope.cancel();if(::web.isInitialized&&!rendererGone){(web.parent as? ViewGroup)?.removeView(web);web.destroy()};super.onDestroy()}
  private fun halt(message:String){
   generation++;job?.cancel();job=null
@@ -559,6 +601,7 @@ class TelegramWebActivity:Activity(){
  }
  private fun requestStart(){
   if(!active||job!=null||visibleTarget==null)return
+  if(!WebPrivacyPolicy.ready(s)){label.text="Сначала примени выбранный статус в мастере Web";return}
   val selected=runCatching{bookmarks.all().filter{it.enabled}}.getOrDefault(emptyList())
   if(PrivateChatPriority.normal(selected.map{it.target}).isEmpty()){label.text="Выбери группу или топик для обхода";return}
   if(selected.size !in 1..WebReplyPolicy.MAX_ROTATION_CHATS){label.text="Выбери от одного до "+WebReplyPolicy.MAX_ROTATION_CHATS+" чатов";return}

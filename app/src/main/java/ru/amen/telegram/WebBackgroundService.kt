@@ -94,7 +94,7 @@ class WebBackgroundService:Service(){
   val n=Notification.Builder(this,"amen_web_failure").setSmallIcon(R.drawable.ic_amen).setContentTitle("Telegram Web остановлен").setContentText(note).setStyle(Notification.BigTextStyle().bigText(note)).setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build()
   runCatching{getSystemService(NotificationManager::class.java).notify(83,n)}
  }
- private fun permitted()=running&&!stopping&&s.flag("web_background_requested")&&!AssistantService.running&&ConnectionProfiles.active(s)==ConnectionProfile.WEB
+ private fun permitted()=running&&!stopping&&WebPrivacyPolicy.ready(s)&&s.flag("web_background_requested")&&!AssistantService.running&&ConnectionProfiles.active(s)==ConnectionProfile.WEB
  private fun rows()=bookmarks.all().filter{it.enabled}
  private fun allowed(row:WebBookmark)=permitted()&&rows().any{it.target==row.target&&it.title==row.title&&it.model==row.model}
  private fun model(row:WebBookmark)=row.model.ifBlank{ReplyModel.webDefault(s)}
