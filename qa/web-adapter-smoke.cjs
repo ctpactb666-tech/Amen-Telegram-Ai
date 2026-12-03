@@ -166,6 +166,10 @@ function smoke(source, log) {
  assert(manual.api.snapshot(mt,"11",armedAt,true,false,false,{...mr,declined:["777"]}).command==="","manual honors opt out");
  manual.state.message="Как заказать другой товар?";assert(manual.api.snapshot(mt,"11",armedAt,true,false,false,mr).command==="","unmatched public question ignored");
  help.state.message="Как купить билеты на сбор?";assert(help.api.snapshot(hp,"11",armedAt,true,false,false,{...hr,scmPublic:false}).command==="","SCM public help disabled");
+ const invite=fixture(),it=invite.api.inspect();invite.state.groupName=true;invite.state.message="Хочу пообщаться";
+ assert(invite.api.snapshot(it,"11",armedAt,true,false,false,joining).command==="@invite:777","new participant requests invitation");
+ invite.state.message="Отменить";
+ assert(invite.api.snapshot(it,"11",armedAt,true,false,false,rules).command==="@leave:777","cancel stops individual dialogue");
  const granted={...cr,members:["777"],cloudMembers:["777"],conversation:true};cl.state.customNotice=cloudNotice;assert(cl.api.snapshot(ct,"11",armedAt,true,false,false,granted).command==="@group:777:Да","ordinary yes after consent stays conversation");
  const ordinary=cl.api.snapshot(ct,"11",armedAt,true,false,false,granted);cl.input.textContent="";cl.input.innerText="";assert(cl.api.prepare({...ct,...ordinary},"Да, конечно")==="prepared","ordinary yes verified after consent");
  const mobile=fixture(false,true),md=mobile.api.inspect();assert(mobile.api.prepareNotice(md)==="prepared","touch invitation prepared");assert(mobile.api.commitNotice(md)==="submitted"&&mobile.state.downs===1&&mobile.state.clicks===0,"touch sends mousedown once without click");

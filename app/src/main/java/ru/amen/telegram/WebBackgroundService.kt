@@ -47,7 +47,7 @@ class WebBackgroundService:Service(){
   publish("Ожидание · "+title+" · "+reason)
  }
  private var wake:PowerManager.WakeLock?=null
- private data class Snap(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String,val cloudNotice:String="",val noticeRef:String="",val noticeStamp:Long=0L,val noticeSince:Long=0L,val pending:Boolean=false){
+ private data class Snap(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String,val cloudNotice:String="",val noticeRef:String="",val noticeStamp:Long=0L,val noticeSince:Long=0L,val pending:Boolean=false,val senderName:String="",val quoted:String="",val archiveConsent:Boolean=false){
   fun expected()=JSONObject().put("peer",target.peer).put("topic",target.topic).put("route",target.route).put("title",title).put("mid",mid.toString()).put("command",command).put("cloudNotice",cloudNotice).put("noticeRef",noticeRef).put("noticeStamp",noticeStamp).put("noticeSince",noticeSince)
  }
  override fun onBind(intent:Intent?):IBinder?=null
@@ -177,8 +177,8 @@ class WebBackgroundService:Service(){
     if(WebReplyPolicy.eligible(row.target,next.target,next.mid,last,next.stamp,armed,System.currentTimeMillis())){
      baselines[row.target]=next.mid
      val cmd=next.command
-     if(cmd.startsWith("@leave:"))onlineSession.forget(row.target,cmd.substringAfter(":"))
-     if(cmd=="/amen_revoke"){onlineSession.forget(row.target);consent.remove(row.target);voiceConsent.remove(row.target);dialogue.forget(row.target);contextual.remove(row.target)}
+     if(cmd.startsWith("@leave:")){val who=cmd.substringAfter(":");onlineSession.forget(row.target,who);withContext(Dispatchers.IO){onlineSession.revokeArchive(s,row.target,who)}}
+     if(cmd=="/amen_revoke"){onlineSession.forget(row.target);withContext(Dispatchers.IO){onlineSession.revokeArchive(s,row.target)};consent.remove(row.target);voiceConsent.remove(row.target);dialogue.forget(row.target);contextual.remove(row.target)}
      val control=groupDialogue.isControl(cmd)||cmd in listOf("/amen_ai_chat","/amen_cloud_chat","/amen_ai_dialog","/amen_ai_voice","/amen_revoke")
      if(cmd.isNotBlank()){
       if(!control)delay((1500L-(System.currentTimeMillis()-lastSend)).coerceAtLeast(0L))
@@ -186,17 +186,18 @@ class WebBackgroundService:Service(){
       if(cmd.startsWith("@join")||cmd=="/amen_cloud_chat"||cmd=="/amen_ai_chat"){publish("Согласие распознано · "+row.title,true);s.log("Web: получено согласие на диалог")}
       val replyModel=model(row)
       var rememberedQuestion:String?=null
-      val answer=if(cmd.startsWith("@manual:"))groupDialogue.manualAnswer(row.target,cmd)?:continue else if(cmd.startsWith("@scm:"))groupDialogue.scmAnswer(row.target,cmd)?:continue else if(groupDialogue.isControl(cmd)){
+      val answer=if(cmd.startsWith("@manual:"))groupDialogue.manualAnswer(row.target,cmd)?:continue else if(cmd.startsWith("@scm:"))groupDialogue.scmAnswer(row.target,cmd)?:continue else if(cmd.startsWith("@invite:")){WebModelChoice.cloudNotice(s,replyModel).ifBlank{WebModelChoice.LOCAL_NOTICE}} else if(groupDialogue.isControl(cmd)){
         val sender=cmd.substringAfter(':')
         if(cmd.startsWith("@joincloud:")&&next.cloudNotice!=WebModelChoice.cloudNotice(s,replyModel))continue
         val response=groupDialogue.control(row.target,cmd)?:continue
         if(cmd.startsWith("@joincloud:")&&groupDialogue.hasMember(row.target,sender))onlineSession.acceptNotice(s,row.target,sender,replyModel,next.cloudNotice)
+        if(cmd.startsWith("@join:")&&next.archiveConsent&&groupDialogue.hasMember(row.target,sender))onlineSession.grantArchive(s,row.target,sender,replyModel)
         response
        }else when(cmd){
-       "@private-invite"->WebModelChoice.cloudNotice(s,replyModel).ifBlank{"AI: Хочешь пообщаться? Я ИИ на телефоне владельца. Напиши «Да» в чат или ответом на это сообщение. Для остановки напиши «Отключить»."}
+       "@private-invite"->WebModelChoice.cloudNotice(s,replyModel).ifBlank{WebModelChoice.LOCAL_NOTICE}
        LocalReplyProtocol.HELP->WebReplyPolicy.NOTICE
        "/amen_cloud_chat"->{if(!onlineSession.acceptNotice(s,row.target,"private",replyModel,next.cloudNotice))continue;consent.add(row.target);contextual.remove(row.target);dialogue.forget(row.target);"Отлично, давай общаться! 😊"}
-       "/amen_ai_chat"->{consent.add(row.target);contextual.remove(row.target);dialogue.forget(row.target);"Отлично, давай общаться! 😊"}
+       "/amen_ai_chat"->{if(next.archiveConsent)onlineSession.grantArchive(s,row.target,"private",replyModel);consent.add(row.target);contextual.remove(row.target);dialogue.forget(row.target);"Отлично, давай общаться! 😊"}
         "/amen_ai_dialog"->{consent.add(row.target);contextual.add(row.target);dialogue.forget(row.target);"Диалог с памятью в ОЗУ до 5 минут включён. Отзыв: /amen_revoke."}
        "/amen_ai_voice"->{if(s.flag("web_voice_premium",true)){voiceConsent[row.target]=System.currentTimeMillis()+120000L;"Отправь одно голосовое в течение двух минут для расшифровки Telegram."}else "Расшифровка отключена."}
        "/amen_revoke"->"Согласие отозвано."
@@ -213,7 +214,7 @@ class WebBackgroundService:Service(){
            if(DialoguePolicy.acknowledgment(query)&&!onlineSession.hasConversation(row.target,cmd,replyModel,s))continue
            rememberedQuestion=query
            publish("ИИ готовит ответ · "+WebModelChoice.label(replyModel),true)
-           try{withContext(Dispatchers.IO){onlineSession.answer(applicationContext,s,row.target,cmd,query,replyModel,context)}}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Web: ошибка обработки модели ("+e.javaClass.simpleName+")");publish("Модель временно недоступна · ожидаю следующие сообщения");null}?:continue
+           try{withContext(Dispatchers.IO){onlineSession.answer(applicationContext,s,row.target,cmd,query,replyModel,context,next.senderName,next.quoted)}}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Web: ошибка обработки модели ("+e.javaClass.simpleName+")");publish("Модель временно недоступна · ожидаю следующие сообщения");null}?:continue
           }
        }
       }
@@ -230,7 +231,7 @@ class WebBackgroundService:Service(){
        lastSend=System.currentTimeMillis()
        if(result=="submitted"){
         if(cmd=="@private-invite")groupDialogue.markSubmitted(row.target,model(row))
-        rememberedQuestion?.let{q->if(row.target in contextual)dialogue.record(row.target,q,answer,System.currentTimeMillis());onlineSession.recordAnswer(s,row.target,cmd,replyModel,q,answer)}
+        rememberedQuestion?.let{q->if(row.target in contextual)dialogue.record(row.target,q,answer,System.currentTimeMillis());withContext(Dispatchers.IO){onlineSession.recordAnswer(s,row.target,cmd,replyModel,q,answer,next.senderName)}}
         s.log("Web фон: исходящее сообщение обнаружено в чате");publish("Ответ появился в чате · "+row.title,true)
        }else{s.log(WebReplyPolicy.sendFailure(result));publish("Ответ без подтверждения · без повтора · "+row.title,true)}
      }
@@ -301,7 +302,7 @@ class WebBackgroundService:Service(){
    val o=JSONObject(JSONTokener(raw).nextValue() as String);val t=o.getJSONObject("target")
    val target=WebReplyPolicy.Target(t.getString("peer"),t.getString("topic"),t.getString("route"))
    if(!target.valid())return null
-   Snap(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"),o.optString("cloudNotice"),o.optString("noticeRef"),o.optLong("noticeStamp"),o.optLong("noticeSince"),o.optBoolean("pending"))
+   Snap(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"),o.optString("cloudNotice"),o.optString("noticeRef"),o.optLong("noticeStamp"),o.optLong("noticeSince"),o.optBoolean("pending"),o.optString("senderName").take(64),o.optString("quoted").take(500),o.optBoolean("archiveConsent"))
   }.getOrNull()
  }
  private fun closeClient(){

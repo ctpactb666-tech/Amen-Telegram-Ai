@@ -10,9 +10,9 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
  fun clear(){members.clear();helpUntil.clear()}
  fun clearHelp(){helpUntil.clear()}
  private fun noticeKey(t:WebReplyPolicy.Target,model:String):String {
-  val config=WebModelChoice.consentConfig(s,model)?:return "web_notice_v3_local_"+t.peer+"_"+t.topic
+  val config=WebModelChoice.consentConfig(s,model)?:return "web_notice_v4_local_"+t.peer+"_"+t.topic
   val digest=java.security.MessageDigest.getInstance("SHA-256").digest(config.toByteArray(Charsets.UTF_8)).joinToString(""){ "%02x".format(it.toInt() and 255) }
-  return "web_notice_v3_"+t.peer+"_"+t.topic+"_"+digest
+  return "web_notice_v4_"+t.peer+"_"+t.topic+"_"+digest
  }
  fun invitePending(t:WebReplyPolicy.Target,model:String)=t.valid()&&WebInvitationRun.due(run,s.get(noticeKey(t,model)),t.peer.startsWith("-")&&s.flag("web_repeat_invite",true),System.currentTimeMillis())&&s.flag("web_auto_invite",true)
  fun markAttempt(t:WebReplyPolicy.Target,model:String){s.putDurable(noticeKey(t,model),WebInvitationRun.state(run,"attempted:"+System.currentTimeMillis()))}
@@ -46,6 +46,7 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
    .put("scmFollowup",JSONArray(helpUntil.filter{it.key.first==t&&it.value>android.os.SystemClock.elapsedRealtime()}.keys.map{it.second}))
    .put("members",JSONArray((members[t]?:emptySet<String>()).toList()))
    .put("cloudMembers",JSONArray((members[t]?:emptySet<String>()).filter{online.granted(s,t,it,model)}))
+   .put("archiveMembers",JSONArray((members[t]?:emptySet<String>()).filter{online.archiveGranted(s,t,it,model)}))
    .put("name",s.get("web_address_name","Иван Амен, Иван, Ваня, Вань, Ванёк"))
    .put("username",s.get("web_address_username",""))
    .put("nameEnabled",s.flag("web_address_name_enabled",true))
@@ -56,11 +57,12 @@ internal class WebGroupDialogue(private val s:Store,private val run:String){
    .put("conversation",s.flag("web_address_conversation",true)).toString()
  }
  private fun id(command:String)=command.substringAfter(':').substringBefore(':').takeIf{it.matches(Regex("[1-9][0-9]{0,18}"))}
- fun isControl(command:String)=command.startsWith("@join:")||command.startsWith("@joincloud:")||command.startsWith("@leave:")
+ fun isControl(command:String)=command.startsWith("@join:")||command.startsWith("@joincloud:")||command.startsWith("@leave:")||command.startsWith("@invite:")
  fun control(t:WebReplyPolicy.Target,command:String):String?{
   if(!t.peer.startsWith("-"))return null
   val id=id(command)?:return null
-  if(command.startsWith("@leave:")){members[t]?.remove(id);declined.getOrPut(t){mutableSetOf()}.add(id);helpUntil.remove(t to id);return "Ответы AI для тебя отключены. Если захочешь вернуться, напиши «Да» в ответ на новое приглашение."}
+  if(command.startsWith("@invite:"))return null
+  if(command.startsWith("@leave:")){members[t]?.remove(id);declined.getOrPut(t){mutableSetOf()}.add(id);helpUntil.remove(t to id);return "Ответы AI для тебя отключены, память этой беседы очищается. Если захочешь вернуться, напиши «Хочу пообщаться»."}
   if(!s.flag("web_group_dialog",false))return "Обычные ответы в этой группе пока выключены."
   val set=members.getOrPut(t){mutableSetOf()}
   if(set.size>=200&&id !in set)return "Лимит участников текущего сеанса достигнут."

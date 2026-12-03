@@ -71,7 +71,7 @@ class TelegramWebActivity:Activity(){
  private var job:Job?=null
  private var active=false
  private var generation=0L
- private data class Snapshot(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String,val cloudNotice:String="",val noticeRef:String="",val noticeStamp:Long=0L,val noticeSince:Long=0L,val pending:Boolean=false){
+ private data class Snapshot(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val stamp:Long,val command:String,val cloudNotice:String="",val noticeRef:String="",val noticeStamp:Long=0L,val noticeSince:Long=0L,val pending:Boolean=false,val senderName:String="",val quoted:String="",val archiveConsent:Boolean=false){
   fun expected()=JSONObject().put("peer",target.peer).put("topic",target.topic).put("route",target.route).put("title",title).put("mid",mid.toString()).put("command",command).put("cloudNotice",cloudNotice).put("noticeRef",noticeRef).put("noticeStamp",noticeStamp).put("noticeSince",noticeSince)
  }
  @SuppressLint("SetJavaScriptEnabled")
@@ -495,7 +495,7 @@ class TelegramWebActivity:Activity(){
    val o=JSONObject(value);val t=o.getJSONObject("target")
    val target=WebReplyPolicy.Target(t.getString("peer"),t.getString("topic"),t.getString("route"))
    if(!target.valid())return null
-   Snapshot(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"),o.optString("cloudNotice"),o.optString("noticeRef"),o.optLong("noticeStamp"),o.optLong("noticeSince"),o.optBoolean("pending"))
+   Snapshot(target,t.getString("title"),o.getString("mid").toLong(),o.getString("stamp").toLong()*1000L,o.optString("command"),o.optString("cloudNotice"),o.optString("noticeRef"),o.optLong("noticeStamp"),o.optLong("noticeSince"),o.optBoolean("pending"),o.optString("senderName").take(64),o.optString("quoted").take(500),o.optBoolean("archiveConsent"))
   }.getOrNull()
  }
  private suspend fun transcribeVoice(next:Snapshot):String?{
@@ -623,25 +623,26 @@ class TelegramWebActivity:Activity(){
      val now=System.currentTimeMillis()
      if(!WebReplyPolicy.eligible(first.target,next.target,next.mid,last,next.stamp,armedAt,now))continue
      last=next.mid;baselines[first.target]=last
-     if(next.command.startsWith("@leave:"))onlineSession.forget(first.target,next.command.substringAfter(":"))
-     if(next.command=="/amen_revoke"){onlineSession.forget(first.target);privateConsent.remove(first.target);voiceConsent.remove(first.target);dialogue.forget(first.target);contextual.remove(first.target)}
+     if(next.command.startsWith("@leave:")){val who=next.command.substringAfter(":");onlineSession.forget(first.target,who);withContext(Dispatchers.IO){onlineSession.revokeArchive(s,first.target,who)}}
+     if(next.command=="/amen_revoke"){onlineSession.forget(first.target);withContext(Dispatchers.IO){onlineSession.revokeArchive(s,first.target)};privateConsent.remove(first.target);voiceConsent.remove(first.target);dialogue.forget(first.target);contextual.remove(first.target)}
      val control=groupDialogue.isControl(next.command)||next.command in listOf("/amen_ai_chat","/amen_cloud_chat","/amen_ai_dialog","/amen_ai_voice","/amen_revoke")
      if(next.command.isBlank()||!ActivityGate.allowed(s))continue
      if(!control&&next.command!="@voice")delay((1500L-(now-sentAt)).coerceAtLeast(0L))
      if(!active||!ActivityGate.allowed(s)||!allowedSaved(first.target,first.title))continue
      val replyModel=modelFor(first.target)
      var rememberedQuestion:String?=null
-     val answer=if(next.command.startsWith("@manual:"))groupDialogue.manualAnswer(first.target,next.command)?:continue else if(next.command.startsWith("@scm:"))groupDialogue.scmAnswer(first.target,next.command)?:continue else if(groupDialogue.isControl(next.command)){
+     val answer=if(next.command.startsWith("@manual:"))groupDialogue.manualAnswer(first.target,next.command)?:continue else if(next.command.startsWith("@scm:"))groupDialogue.scmAnswer(first.target,next.command)?:continue else if(next.command.startsWith("@invite:")){WebModelChoice.cloudNotice(s,replyModel).ifBlank{WebModelChoice.LOCAL_NOTICE}} else if(groupDialogue.isControl(next.command)){
        val sender=next.command.substringAfter(':')
        if(next.command.startsWith("@joincloud:")&&next.cloudNotice!=WebModelChoice.cloudNotice(s,replyModel))continue
        val response=groupDialogue.control(first.target,next.command)?:continue
        if(next.command.startsWith("@joincloud:")&&groupDialogue.hasMember(first.target,sender))onlineSession.acceptNotice(s,first.target,sender,replyModel,next.cloudNotice)
+       if(next.command.startsWith("@join:")&&next.archiveConsent&&groupDialogue.hasMember(first.target,sender))onlineSession.grantArchive(s,first.target,sender,replyModel)
        response
       }else when(next.command){
-      "@private-invite"->WebModelChoice.cloudNotice(s,replyModel).ifBlank{"AI: Хочешь пообщаться? Я ИИ на телефоне владельца. Напиши «Да» в чат или ответом на это сообщение. Для остановки напиши «Отключить»."}
+      "@private-invite"->WebModelChoice.cloudNotice(s,replyModel).ifBlank{WebModelChoice.LOCAL_NOTICE}
       LocalReplyProtocol.HELP->if(useAi)WebReplyPolicy.NOTICE else "Это автоматический помощник Amen AI. Сейчас включены только служебные ответы, локальный ИИ отключён."
       "/amen_cloud_chat"->{if(!onlineSession.acceptNotice(s,first.target,"private",replyModel,next.cloudNotice))continue;privateConsent.add(first.target);contextual.remove(first.target);dialogue.forget(first.target);"Отлично, давай общаться! 😊"}
-      "/amen_ai_chat"->{privateConsent.add(first.target);contextual.remove(first.target);dialogue.forget(first.target);"Отлично, давай общаться! 😊"}
+      "/amen_ai_chat"->{if(next.archiveConsent)onlineSession.grantArchive(s,first.target,"private",replyModel);privateConsent.add(first.target);contextual.remove(first.target);dialogue.forget(first.target);"Отлично, давай общаться! 😊"}
        "/amen_ai_dialog"->{privateConsent.add(first.target);contextual.add(first.target);dialogue.forget(first.target);"Диалог с краткой памятью включён. Для отказа напиши «Отключить ответы ИИ»."}
       "/amen_ai_voice"->{if(s.flag("web_voice_premium",true)){voiceConsent[first.target]=now+120000L;"Отправь одно голосовое в течение двух минут. Telegram расшифрует его, а локальный ИИ подготовит ответ."}else "Распознавание голосовых выключено владельцем."}
       "/amen_revoke"->"Согласие отозвано. Обычные сообщения и голосовые больше не обрабатываются."
@@ -660,7 +661,7 @@ class TelegramWebActivity:Activity(){
         val context=if(conversational)dialogue.context(first.target,System.currentTimeMillis()) else ""
         if(DialoguePolicy.acknowledgment(query)&&!onlineSession.hasConversation(first.target,next.command,replyModel,s))continue
         rememberedQuestion=query
-        try{withContext(Dispatchers.IO){onlineSession.answer(applicationContext,s,first.target,next.command,query,replyModel,context)}}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Web: ошибка модели ("+e.javaClass.simpleName+")");label.text="Модель недоступна · ожидаю новые сообщения";null}?:continue
+        try{withContext(Dispatchers.IO){onlineSession.answer(applicationContext,s,first.target,next.command,query,replyModel,context,next.senderName,next.quoted)}}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Web: ошибка модели ("+e.javaClass.simpleName+")");label.text="Модель недоступна · ожидаю новые сообщения";null}?:continue
        }
       }
      }
@@ -678,7 +679,7 @@ class TelegramWebActivity:Activity(){
      sentAt=System.currentTimeMillis()
      if(state=="submitted"){
       if(next.command=="@private-invite")groupDialogue.markSubmitted(first.target,modelFor(first.target))
-      rememberedQuestion?.let{q->if(first.target in contextual)dialogue.record(first.target,q,answer,System.currentTimeMillis());onlineSession.recordAnswer(s,first.target,next.command,replyModel,q,answer)}
+      rememberedQuestion?.let{q->if(first.target in contextual)dialogue.record(first.target,q,answer,System.currentTimeMillis());withContext(Dispatchers.IO){onlineSession.recordAnswer(s,first.target,next.command,replyModel,q,answer,next.senderName)}}
       label.text="Ответ появился в чате · "+first.title+" · ожидаю новое сообщение";s.log("Telegram Web: исходящее сообщение обнаружено в чате")
      }else{s.log(WebReplyPolicy.sendFailure(state));label.text="Ответ без подтверждения · без повтора · ожидаю новые сообщения"}
     }

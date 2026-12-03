@@ -4,6 +4,7 @@ import android.os.SystemClock
 import java.net.URI
 
 internal object WebModelChoice {
+ const val LOCAL_NOTICE="AI: Хочешь пообщаться? Я ИИ. С твоего согласия новые реплики и мои ответы сохраняются на телефоне до 7 дней и используются в беседе согласившихся участников. Напиши «Да» в чат или ответом сюда. Для отказа и удаления памяти беседы напиши «Отменить»."
  val providers=listOf("Groq","OpenRouter","Gemini","OpenAI","Mistral AI","Grok / xAI","DeepSeek","Свой сервер")
  data class Online(val provider:String,val model:String)
  fun encode(provider:String,model:String)="online:"+provider+"|"+model
@@ -28,7 +29,7 @@ internal object WebModelChoice {
   val o=online(value)?:return null
   val endpoint=endpoint(s,o)?:return null
   val host=URI(endpoint).host
-  return "Хочешь пообщаться? Я ИИ, новые сообщения и контекст беседы обрабатывает "+o.provider+(if(o.provider=="Свой сервер")" ("+host+")" else "")+". Напиши «Да» в чат или ответом на это сообщение. Для остановки напиши «Отключить»."
+  return "Хочешь пообщаться? Я ИИ. С твоего согласия новые реплики, имя и контекст согласившихся участников обрабатывает "+o.provider+(if(o.provider=="Свой сервер")" ("+host+")" else "")+". Реплики и мои ответы сохраняются на телефоне до 7 дней. Напиши «Да» в чат или ответом сюда. Для отказа и удаления памяти беседы напиши «Отменить»."
  }
  fun cloudNotice(s:Store,value:String):String=cloudBody(s,value)?.let{LocalReplyProtocol.webDisclose(it)}.orEmpty()
  fun consentConfig(s:Store,value:String):String?=online(value)?.let{o->endpoint(s,o)?.let{value+"|"+it}}
@@ -46,7 +47,28 @@ internal class WebOnlineSession {
  private val turns=WebTurnHistory()
  private val games=WebMiniGames()
  private val contextGrants=mutableSetOf<String>()
- fun clear(){grants.clear();notices.clear();turns.clear();games.clear();contextGrants.clear()}
+ private val archiveGrants=mutableSetOf<String>()
+ private fun archiveConfig(s:Store,model:String)=WebModelChoice.consentConfig(s,model)?:model
+ fun grantArchive(s:Store,t:WebReplyPolicy.Target,sender:String,model:String){archiveGrants.add(key(t,sender,archiveConfig(s,model)))}
+ private fun archiveMembers(t:WebReplyPolicy.Target,config:String):Set<String>{
+  val prefix=SharedConversationPolicy.scope(t)+"|"
+  val suffix="|"+config
+  return archiveGrants.filter{it.startsWith(prefix)&&it.endsWith(suffix)}.map{it.removePrefix(prefix).removeSuffix(suffix)}.toSet()
+ }
+ fun archiveGranted(s:Store,t:WebReplyPolicy.Target,sender:String,model:String)=key(t,sender,archiveConfig(s,model)) in archiveGrants
+ fun revokeArchive(s:Store,t:WebReplyPolicy.Target,sender:String?=null){
+  val prefix=SharedConversationPolicy.scope(t)+"|"+(sender?.let{it+"|"}?:"")
+  archiveGrants.removeAll{it.startsWith(prefix)}
+  // Assistant replies may contain another participant's earlier words; clear the whole chat archive on withdrawal.
+  runCatching{WebConversationArchive(s).clearScope(SharedConversationPolicy.scope(t))}
+ }
+ private fun shared(s:Store,t:WebReplyPolicy.Target,model:String,sender:String):List<SharedTurn>{
+  if(!archiveGranted(s,t,sender,model))return emptyList()
+  val config=archiveConfig(s,model)
+  val members=archiveMembers(t,config).filter{WebModelChoice.online(model)==null||allowed(t,it,config)}.toSet()
+  return runCatching{SharedConversationPolicy.recent(WebConversationArchive(s).all(),SharedConversationPolicy.scope(t),config,members,System.currentTimeMillis())}.getOrDefault(emptyList())
+ }
+ fun clear(){grants.clear();notices.clear();turns.clear();games.clear();contextGrants.clear();archiveGrants.clear()}
  fun clearContext(){turns.clear();games.clear()}
  fun forget(t:WebReplyPolicy.Target){val prefix=t.peer+"|"+t.topic+"|";grants.removeAll{it.startsWith(prefix)};notices.removeAll{it.startsWith(prefix)};contextGrants.removeAll{it.startsWith(prefix)};turns.removePrefix(prefix);games.removePrefix(prefix)}
  fun forget(t:WebReplyPolicy.Target,sender:String){val prefix=t.peer+"|"+t.topic+"|"+sender+"|";grants.removeAll{it.startsWith(prefix)};notices.removeAll{it.startsWith(prefix)};contextGrants.removeAll{it.startsWith(prefix)};turns.removePrefix(prefix);games.removePrefix(prefix)}
@@ -63,7 +85,7 @@ internal class WebOnlineSession {
   val config=WebModelChoice.consentConfig(s,model)?:return false
   if(notice.isBlank()||notice!=WebModelChoice.cloudNotice(s,model))return false
   if(if(t.peer.startsWith("-"))!sender.matches(Regex("[1-9][0-9]{0,18}")) else sender!="private")return false
-  grant(t,sender,config);contextGrants.add(key(t,sender,config));return true
+  grant(t,sender,config);contextGrants.add(key(t,sender,config));grantArchive(s,t,sender,model);return true
  }
  fun granted(s:Store,t:WebReplyPolicy.Target,sender:String,model:String):Boolean=WebModelChoice.consentConfig(s,model)?.let{allowed(t,sender,it)}?:false
  fun hasConversation(t:WebReplyPolicy.Target,command:String,model:String,s:Store):Boolean{
@@ -72,29 +94,36 @@ internal class WebOnlineSession {
   val k=key(t,who,config)
   return games.active(k,SystemClock.elapsedRealtime())||(k in contextGrants&&turns.get(k,SystemClock.elapsedRealtime()).isNotEmpty())
  }
- fun recordAnswer(s:Store,t:WebReplyPolicy.Target,command:String,model:String,question:String,answer:String){
+ fun recordAnswer(s:Store,t:WebReplyPolicy.Target,command:String,model:String,question:String,answer:String,name:String=""){
   val who=sender(command)?:return
   val config=WebModelChoice.consentConfig(s,model)?:model
   val k=key(t,who,config)
   val now=SystemClock.elapsedRealtime()
   games.confirm(k,question,answer,now)
   if(k in contextGrants&&k in grants)turns.record(k,question,answer,now)
+  if(archiveGranted(s,t,who,model)){
+   runCatching{WebConversationArchive(s).add(SharedTurn(SharedConversationPolicy.scope(t),archiveConfig(s,model),who,name.ifBlank{"Участник "+who.takeLast(4)},question,answer.removePrefix("Amen AI: ").removePrefix("AI: "),System.currentTimeMillis()))}.onFailure{s.log("Память беседы: не удалось сохранить реплику")}
+  }
  }
  fun noticeOnce(t:WebReplyPolicy.Target,sender:String,config:String)=notices.add(key(t,sender,config))
  fun fallbackStatus(status:Int)=status==402||status==429
- fun answer(context:Context,s:Store,target:WebReplyPolicy.Target,command:String,query:String,model:String,conversation:String):String?{
+ fun answer(context:Context,s:Store,target:WebReplyPolicy.Target,command:String,query:String,model:String,conversation:String,name:String="",quoted:String=""):String?{
   LearnedManuals(s).direct(query)?.let{return it}
   val who=sender(command)
   val gameKey=who?.let{key(target,it,WebModelChoice.consentConfig(s,model)?:model)}
   if(gameKey!=null)games.reply(gameKey,query,SystemClock.elapsedRealtime())?.let{return it}
-  val o=WebModelChoice.online(model)?:return WeatherReply.answer(s,query)?:Api.localReply(context,s,query,conversation,model)
+  val common=who?.let{shared(s,target,model,it)}.orEmpty()
+  val group=target.peer.startsWith("-")&&who!=null&&archiveGranted(s,target,who,model)
+  val prompt=if(group)(("Текущий участник: "+name.ifBlank{"Участник "+who?.takeLast(4)}+"\n"+query)+(if(quoted.isNotBlank())"\nЦитата согласившегося участника: "+quoted else "")).take(1000) else query
+  val memory=if(common.isEmpty())conversation else common.joinToString("\n"){it.name+": "+it.question+"\nAI: "+it.answer}.takeLast(2200)
+  val o=WebModelChoice.online(model)?:return WeatherReply.answer(s,query)?:Api.localReply(context,s,prompt,memory,model)
   val endpoint=WebModelChoice.endpoint(s,o)?:return null
   val config=model+"|"+endpoint
   val sender=sender(command)
   val fallback by lazy(LazyThreadSafetyMode.NONE){WebModelChoice.fallback(context,s)}
   fun local():String?{
    if(fallback.isBlank())return null
-   return try{Api.localReply(context,s,query,conversation,fallback,keepOverride=false)}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){s.log("Локальная резервная модель недоступна");null}
+   return try{Api.localReply(context,s,prompt,memory,fallback,keepOverride=false)}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){s.log("Локальная резервная модель недоступна");null}
   }
   if(sender==null)return local() // Voice and legacy local-only requests never go to cloud.
   val phrase=phrase(o.provider,endpoint)
@@ -104,7 +133,7 @@ internal class WebOnlineSession {
   }
   // Local quick replies are permitted only after the existing local opt-in gate. Never send this text to a provider.
   val k=key(target,sender,config)
-  val history=if(k in contextGrants&&k in grants)turns.get(k,SystemClock.elapsedRealtime()) else emptyList()
+  val history=if(group&&common.isNotEmpty())common.map{WebTurn(it.name+": "+it.question,it.answer)} else if(k in contextGrants&&k in grants)turns.get(k,SystemClock.elapsedRealtime()) else emptyList()
   DialoguePolicy.quick(query,java.time.LocalTime.now().hour,s.flag("reply_social_emoji",true),conversation.isNotBlank()||history.isNotEmpty())?.let{return "Amen AI: "+it}
   if(!allowed(target,sender,config)){
    if(noticeOnce(target,sender,config))return WebModelChoice.cloudBody(s,model)
@@ -113,7 +142,7 @@ internal class WebOnlineSession {
   if(SystemClock.elapsedRealtime()<(blocked[config]?:0L))return local()?: "Сейчас облачная модель на паузе. Локальный резерв не настроен."
   val weather=WeatherReply.answer(s,query)
   if(weather!=null)return weather
-  return try{Api.webCloudReply(context,s,o,endpoint,query,history=history)}
+  return try{Api.webCloudReply(context,s,o,endpoint,prompt,history=history)}
   catch(e:Api.HttpFailure){
    if(!fallbackStatus(e.status)&&e.status !in 500..599&&e.status!=408) return local()?: "Сейчас модель недоступна. Попробуй немного позже."
    val pause=when(e.status){402->3600000L;429->maxOf(900000L,e.retryAfterMs);else->120000L}

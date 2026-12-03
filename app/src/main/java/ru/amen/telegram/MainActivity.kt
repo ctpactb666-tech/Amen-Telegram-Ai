@@ -828,6 +828,17 @@ class MainActivity:ComponentActivity(){
  Flag("Самообучение","Подбор подтверждённых знаний и примеров без переобучения модели",s,"learning",true)
  Flag("Экономия токенов","Готовые ответы локально; короткие запросы к облаку",s,"web_token_economy",true)
  LearnedManualsPanel(s,revision){revision++}
+ var archiveOpen by rememberSaveable{mutableStateOf(false)}
+ var archiveDelete by remember{mutableStateOf(false)}
+ LinkTile("Память бесед","Согласившиеся участники · до 7 дней, 100 пар реплик"){archiveOpen=!archiveOpen}
+ if(archiveOpen){
+  val archive=remember(revision){runCatching{WebConversationArchive(s).all()}.getOrDefault(emptyList())}
+  Text("Сохранено: "+archive.size+" · только на телефоне",color=AmenMuted,fontSize=12.sp)
+  archive.takeLast(10).reversed().forEach{turn->Tile(turn.name,turn.question+"\nAI: "+turn.answer)}
+  Action("Очистить память бесед",archive.isNotEmpty()){archiveDelete=true}
+ }
+ if(archiveDelete)AlertDialog(onDismissRequest={archiveDelete=false},title={Text("Удалить сохранённые беседы?")},text={Text("История в базе приложения будет удалена. Сообщения в Telegram не изменятся.")},confirmButton={TextButton(onClick={work{WebConversationArchive(s).clear();"Память бесед очищена"};archiveDelete=false}){Text("Удалить")}},dismissButton={TextButton(onClick={archiveDelete=false}){Text("Отмена")}})
+
  Flag("Изучать мои исправления","Использовать одобренные примеры ответов",s,"learn_examples",true)
  LinkTile("Запоминать предпочтения","Личные предпочтения и стиль"){knowledgeFolder=KnowledgeFolder.PREFERENCES.name;nav("Папка знаний")}
  LinkTile("Адаптация по группам","Разрешения и общая манера общения"){nav("Личные чаты Telegram")}
