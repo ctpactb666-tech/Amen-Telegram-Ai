@@ -41,7 +41,7 @@ internal object MemoryArchiveCrypto {
 internal object MemoryArchive {
  val plainKeys=KnowledgeFolder.entries.map{it.key}+listOf("style","public_facts","reply_tone")
  val secretKeys=listOf("learning_examples","learned_manuals_v1","shared_learning_guidance_v1","participant_aliases_v1")
- val flagKeys=listOf("participant_memory","owner_style_enabled","learning","learn_examples","public_examples","web_learning_cloud","reply_social_emoji","creator_manual_seed_v1","amen_product_manual_seed_v1","scm_customer_role_v1")
+ val flagKeys=listOf("participant_memory","owner_style_enabled","learning","learn_examples","public_examples","web_learning_cloud","reply_social_emoji","creator_manual_seed_v1","amen_product_manual_seed_v1","scm_customer_role_v1","scm_roles_corrected_v2")
  fun export(s:Store,password:CharArray):ByteArray{
   LearnedManuals(s).all()
   val plain=JSONObject();plainKeys.forEach{plain.put(it,s.get(it))}
@@ -68,7 +68,7 @@ internal object MemoryArchive {
   for(i in 0 until examples.length()){val o=examples.getJSONObject(i);require(o.getString("id").isNotBlank()&&o.getString("prompt").length in 1..2000&&o.getString("answer").length in 1..4000)}
   val manuals=rows("learned_manuals_v1");require(manuals.length()<=40)
   for(i in 0 until manuals.length()){val o=manuals.getJSONObject(i);require(o.getString("id").isNotBlank()&&o.getString("title").isNotBlank());val rules=o.getJSONArray("rules");for(j in 0 until rules.length()){val r=rules.getJSONObject(j);require(r.getString("id").isNotBlank()&&r.getString("answer").isNotBlank());val q=r.getJSONArray("questions");for(k in 0 until q.length())q.getString(k)}}
-  val flags=flagKeys.associateWith{f.getBoolean(it)}
+  val flags=flagKeys.associateWith{if(it=="scm_roles_corrected_v2")f.optBoolean(it,false) else f.getBoolean(it)}
   s.restoreMemoryArchive(plain,secret,flags)
  }
 }
