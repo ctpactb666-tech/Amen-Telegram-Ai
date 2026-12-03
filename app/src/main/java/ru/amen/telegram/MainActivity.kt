@@ -1148,6 +1148,16 @@ class MainActivity:ComponentActivity(){
  Text(if(archiveAction=="export")"Сохрани файл вне приложения. Без пароля его восстановить невозможно." else "Текущие знания, примеры и прозвища будут заменены. Импортируй только собственную копию; удалённые ранее записи могут вернуться.")
  OutlinedTextField(archivePassword,{archivePassword=it.take(128)},label={Text("Пароль (от 8 символов)")},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth())
  }},confirmButton={TextButton(enabled=archivePassword.length>=8,onClick={val export=archiveAction=="export";archiveAction="";archivePending=true;if(export)exportArchive.launch("amen-memory-"+java.time.LocalDate.now()+".amenmem") else importArchive.launch(arrayOf("application/octet-stream","*/*"))}){Text("Продолжить")}},dismissButton={TextButton(onClick={archiveAction="";archivePassword=""}){Text("Отмена")}})
+ AmenSection("Мои собеседники","Локальные роли и предпочтения владельца")
+ var showContacts by rememberSaveable{mutableStateOf(false)}
+ LinkTile("Персональные профили","Друзья, тестеры, администраторы и заказчики"){showContacts=!showContacts}
+ if(showContacts){
+  var contactText by remember(revision){mutableStateOf(runCatching{OwnerContacts(s).text()}.getOrDefault(""))}
+  Tile("Формат списка","Одна запись на строку: @username | роль | Telegram ID (необязательно). Без числового ID заметка не используется автоматически. Роль не выдаёт права доступа.")
+  OutlinedTextField(contactText,{contactText=it.take(20000)},label={Text("Мои собеседники")},placeholder={Text("@username | друг")},modifier=Modifier.fillMaxWidth(),minLines=4)
+  Action("Сохранить профили",!busy&&!running&&!webRunning){val value=contactText;work{OwnerContacts(s).save(value);"Персональные профили сохранены"}}
+  Text("Заметки хранятся зашифрованно, не публикуются и не отправляются облачной модели.",fontSize=12.sp)
+ }
  var showAliases by rememberSaveable{mutableStateOf(false)}
  LinkTile("Пользователи","Просмотр и удаление сохранённых прозвищ"){showAliases=!showAliases}
  if(showAliases){

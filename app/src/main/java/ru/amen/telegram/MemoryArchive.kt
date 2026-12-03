@@ -40,7 +40,7 @@ internal object MemoryArchiveCrypto {
 }
 internal object MemoryArchive {
  val plainKeys=KnowledgeFolder.entries.map{it.key}+listOf("style","public_facts","reply_tone")
- val secretKeys=listOf("learning_examples","learned_manuals_v1","shared_learning_guidance_v1","participant_aliases_v1")
+ val secretKeys=listOf("learning_examples","learned_manuals_v1","shared_learning_guidance_v1","participant_aliases_v1",OwnerContactPolicy.KEY)
  val flagKeys=listOf("participant_memory","owner_style_enabled","learning","learn_examples","public_examples","web_learning_cloud","reply_social_emoji","creator_manual_seed_v1","amen_product_manual_seed_v1","scm_customer_role_v1","scm_roles_corrected_v2","scm_roles_corrected_v3")
  fun export(s:Store,password:CharArray):ByteArray{
   LearnedManuals(s).all()
@@ -56,7 +56,8 @@ internal object MemoryArchive {
   require(payload.getInt("version")==1){"Неподдерживаемая версия архива"}
   val p=payload.getJSONObject("plain");val e=payload.getJSONObject("secret");val f=payload.getJSONObject("flags")
   val plain=plainKeys.associateWith{p.getString(it).also{v->require(v.length<=100000)}}
-  val secret=secretKeys.associateWith{e.getString(it)}
+  val secret=secretKeys.associateWith{if(it==OwnerContactPolicy.KEY)e.optString(it,"") else e.getString(it)}
+  OwnerContactPolicy.parse(secret.getValue(OwnerContactPolicy.KEY))
   fun rows(key:String)=JSONArray(secret.getValue(key).ifBlank{"[]"})
   val aliases=rows("participant_aliases_v1");require(aliases.length()<=1000)
   val seen=mutableSetOf<String>()
