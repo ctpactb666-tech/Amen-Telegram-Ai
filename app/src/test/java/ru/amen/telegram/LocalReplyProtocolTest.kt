@@ -9,6 +9,12 @@ class LocalReplyProtocolTest{
   assertEquals("AI: Привет",LocalReplyProtocol.webReply("Привет",true,true,false))
   assertEquals("AI: Привет",LocalReplyProtocol.webReply("Привет",false,true,true))
  }
+ @Test fun naturalGreetingsStayShort(){
+  assertEquals("Добрый день!",DialoguePolicy.ownerGreeting("Иван, добрый день",true))
+  assertEquals("Спокойной ночи! ❤️",DialoguePolicy.ownerGreeting("Ваня, спокойной ночи!",true))
+  assertEquals("Спокойной ночи!",DialoguePolicy.ownerGreeting("Спокойной ночи",false))
+  assertNull(DialoguePolicy.ownerGreeting("Иван, привет, что с ботами?",true))
+ }
  @Test fun disclosesAutomation(){assertEquals("🤖 Amen AI · Автоответчик\nПривет",LocalReplyProtocol.disclose("Amen AI: Привет"))}
  @Test fun disclosureIsIdempotent(){val s=LocalReplyProtocol.disclose("Привет");assertEquals(s,LocalReplyProtocol.disclose(s))}
  @Test fun disclosureFitsTelegram(){assertTrue(LocalReplyProtocol.disclose("x".repeat(5000)).length<=3500)}

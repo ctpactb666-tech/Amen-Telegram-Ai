@@ -429,6 +429,7 @@ class MainActivity:ComponentActivity(){
    IconButton(onClick={webCapture=!webCapture;s.setFlag("web_capture_configured",true);s.setFlag("web_capture_allowed",webCapture);revision++}){Icon(if(webCapture)Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,contentDescription=if(webCapture)"Скриншоты разрешены" else "Скриншоты запрещены",tint=if(webCapture)AmenGreen else AmenMuted)}
   }
  }
+ Flag("Стиль реального человека","Естественные ответы без повторной подписи AI после согласия. Меняется без перезапуска.",s,"owner_style_enabled",false)
  val live by WebBackgroundService.preview.collectAsState()
  if(live&&screenVisible){
   Text("Рабочий Web · "+webBookmarks.count{it.enabled}+" разрешено · предпросмотр",color=AmenMuted,fontSize=11.sp)
@@ -441,7 +442,7 @@ class MainActivity:ComponentActivity(){
   stopWeb()
   scope.launch{repeat(30){if(!WebBackgroundService.running){openWeb();return@launch};delay(100)};status="Служба ещё останавливается"}
  }else Action("Открыть обычный Web",!running){openWeb()}
- LinkTile("Правила общения","Подпись AI · согласие · стиль"){nav("Правила ответов")}
+ LinkTile("Правила общения","Согласие · стиль · правила выбранных чатов"){nav("Правила ответов")}
  }
  "Фоновый Web"->ScreenContent {
  AmenSection("Фоновый Web","Независимая служба · без API ID и Hash")
@@ -800,7 +801,7 @@ class MainActivity:ComponentActivity(){
  Flag("Общие вопросы в группе","Вопросы участников с согласием; не все сообщения подряд",s,"web_address_question")
  Flag("Поддерживать беседу","Обычные сообщения участников, давших согласие",s,"web_address_conversation",true)
  Flag("Актуальная погода","Open-Meteo: только координаты выбранного города; бесплатный API для личного некоммерческого использования",s,"web_weather",false)
- Flag("Стиль Ивана Амана","Живые ответы в твоей манере без повторной подписи AI после согласия собеседника. Общие объявления и приглашения обозначены.",s,"owner_style_enabled",false)
+ Flag("Стиль реального человека","Живые ответы в твоей манере без повторной подписи AI после согласия собеседника. Общие объявления и приглашения обозначены.",s,"owner_style_enabled",false)
  LinkTile("Выбранные чаты и топики","Разрешения и модели"){nav("Чаты")}
  LinkTile("Локальная модель","Выбор модели на устройстве"){nav("Модели")}
  LinkTile("Манера общения",TonePolicy.selected(s).label){nav("Манера общения")}
@@ -1041,7 +1042,7 @@ class MainActivity:ComponentActivity(){
  }
  "Манера общения"->ScreenContent {
  AmenSection("Персональный стиль","Живое общение от имени помощника")
- Flag("Стиль Ивана Амана","Неформальные ответы, короткие фразы, дружеский юмор. Без повторной подписи AI в адресных ответах после согласия.",s,"owner_style_enabled",false)
+ Flag("Стиль реального человека","Неформальные ответы, короткие фразы, дружеский юмор. Без повторной подписи AI в адресных ответах после согласия.",s,"owner_style_enabled",false)
  Tile("Создатель Amen Telegram AI","Иван Амен — создатель приложения.")
  Tile("Заказчик SCM Bot","Мария (@Scm_maria) — заказчица SCM Bot. Username может измениться; доступ не назначается по нику.")
  LinkTile("Примеры моего общения","Добавляй и утверждай образцы своих ответов"){nav("Примеры ответов")}

@@ -26,6 +26,20 @@ internal object DialoguePolicy {
    else->null
   }
  }
+ fun ownerGreeting(message:String,emoji:Boolean):String?{
+  val text=message.trim().lowercase(Locale.ROOT).replace('ё','е')
+   .replace(Regex("""^(?:иван амен|иван|ваня|вань|ванек)[,!\s]+"""),"")
+   .replace(Regex("""[!?.,\s😊☺🙂🌙✨👋❤️]+$"""),"")
+  return when(text){
+   "привет","здравствуй","здравствуйте"->"Привет!"
+   "доброе утро","с добрым утром"->"Доброе утро!"
+   "добрый день"->"Добрый день!"
+   "добрый вечер"->"Добрый вечер!"
+   "спокойной ночи","доброй ночи","сладких снов"->"Спокойной ночи!"+if(emoji)" ❤️" else ""
+   "спасибо","большое спасибо"->"Пожалуйста!"
+   else->null
+  }
+ }
  fun quickHelp(message:String):String?{
   val t=message.trim().lowercase(Locale.ROOT).replace('ё','е').trimEnd('?','!','.', ' ')
   if(t !in setOf("как создать бота","как создать телеграм бота","как создать бота в телеграм","как создать бота в telegram","как сделать телеграм бота","как сделать бота в телеграм","как зарегистрировать бота","как создать простого бота в телеграм"))return null

@@ -137,6 +137,9 @@ internal class WebOnlineSession {
   LearnedManuals(s).direct(query,rule::selected)?.let{return AssistancePolicy.filter(it)}
   if(!rule.openConversation())return null
   val who=sender(command)
+  if(rule.mode=="general"&&s.flag("owner_style_enabled",false)&&who!=null&&archiveGranted(s,target,who,model)&&(WebModelChoice.online(model)==null||granted(s,target,who,model))){
+   DialoguePolicy.ownerGreeting(query,s.flag("reply_social_emoji",true))?.let{return it}
+  }
   val gameKey=who?.let{key(target,it,WebModelChoice.consentConfig(s,model)?:model)}
   if(gameKey!=null&&rule.mode=="general")games.reply(gameKey,query,SystemClock.elapsedRealtime())?.let{return it}
   val common=who?.let{shared(s,target,model,it)}.orEmpty()
