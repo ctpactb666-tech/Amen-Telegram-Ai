@@ -176,7 +176,7 @@ class WebBackgroundService:Service(){
     if(NetworkRecovery.snapshot(applicationContext).offline)throw RetryConnection("Нет сети Android")
     check(allowed(row)){"Разрешения или модель изменились. Перезапусти службу."}
     if(!ActivityGate.allowed(s)){publish("Пауза по расписанию");consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear();continue}
-    if(selected.size>1&&android.os.SystemClock.elapsedRealtime()-switched>=(if(idleDelay()>3000)15000L else 7000L)){
+    if(selected.size>1&&android.os.SystemClock.elapsedRealtime()-switched>=WebReplyPolicy.rotationDwell(selected.size,idleDelay()>3000)){
      val other=selected[(selected.indexOf(row)+1)%selected.size]
      check(allowed(other)){"Один из чатов отключён"}
      val state=call("navigate",current.expected().toString()+","+JSONObject.quote(other.target.route))

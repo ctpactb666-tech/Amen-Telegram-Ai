@@ -8,7 +8,9 @@ object WebReplyPolicy {
  }
  // The request must first be observed within 30 seconds. Allow bounded local inference time; the DOM destination and message are checked again before sending.
  const val MAX_RESPONSE_AGE_MS=120000L
- const val MAX_ROTATION_CHATS=6
+ const val MAX_ROTATION_CHATS=20
+ // Faster checks for larger lists; keep the existing message freshness gate.
+ fun rotationDwell(count:Int,economy:Boolean):Long=if(count<=6){if(economy)15000L else 7000L}else{if(economy)6000L else 2500L}
  const val CHECK_TTL_MS=25000L
  const val CONNECT_ATTEMPTS=3
  const val CONNECT_TIMEOUT_MS=45000L

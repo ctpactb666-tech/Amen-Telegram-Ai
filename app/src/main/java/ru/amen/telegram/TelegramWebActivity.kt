@@ -517,11 +517,11 @@ class TelegramWebActivity:Activity(){
   val items=selectedChats.entries.map{Destination(it.key,it.value)}
   if(items.size<2){label.text="Добавь минимум два чата через «+ Чат / топик»";return}
   val checked=BooleanArray(items.size)
-  AlertDialog.Builder(this).setTitle("Чаты для поочерёдной работы (2–3)")
+  AlertDialog.Builder(this).setTitle("Чаты для поочерёдной работы (2–"+WebReplyPolicy.MAX_ROTATION_CHATS+")")
    .setMultiChoiceItems(items.map{it.title+if(it.target.topic.isBlank())"" else " · топик "+it.target.topic}.toTypedArray(),checked){_,i,on->checked[i]=on}
    .setNegativeButton("Отмена",null).setPositiveButton("Продолжить"){_,_->
     val chosen=items.filterIndexed{i,_->checked[i]}
-    if(!WebReplyPolicy.rotationAllowed(chosen.map{it.target})){label.text="Выбери 2 или 3 разных чата / топика";return@setPositiveButton}
+    if(!WebReplyPolicy.rotationAllowed(chosen.map{it.target})){label.text="Выбери от 2 до "+WebReplyPolicy.MAX_ROTATION_CHATS+" разных чатов / топиков";return@setPositiveButton}
     AlertDialog.Builder(this).setTitle("Запустить поочерёдную проверку?")
      .setMessage("Amen будет по очереди открывать выбранные чаты. Возможны пропуски. Ответы только по выбранным правилам и с согласием участников. Не вводи сообщения во время автоматической отправки.")
      .setNegativeButton("Отмена",null).setPositiveButton("Подтверждаю"){_,_->if(active)start(chosen)}.show()
@@ -595,7 +595,7 @@ class TelegramWebActivity:Activity(){
      if(version!=manualVersion){manualVersion=version;dialogue.clear();onlineSession.clearContext();groupDialogue.clearHelp()}
      if(AssistantService.running||ConnectionProfile.WEB !in ConnectionProfiles.selected(s))error("Web отключён или запущена другая служба Amen")
      if(!allowedSaved(first.target,first.title))error("Этот чат больше не разрешён в настройках.")
-     if(rotation.isNotEmpty()&&android.os.SystemClock.elapsedRealtime()-switchedAt>=6500L){
+     if(rotation.isNotEmpty()&&android.os.SystemClock.elapsedRealtime()-switchedAt>=WebReplyPolicy.rotationDwell(rotation.size,false)){
       val index=rotation.indexOfFirst{it.target==first.target}
       check(index>=0)
       val nextTarget=rotation[(index+1)%rotation.size]
@@ -603,7 +603,7 @@ class TelegramWebActivity:Activity(){
       first=switchTo(first,nextTarget)
       visibleTarget=first.target;visibleTitle=first.title
       modelLabel.text="ИИ открытого чата: "+modelFor(first.target)
-      last=baselines[first.target]?:first.mid
+      last=baselines[first.target]?:0L
       switchedAt=android.os.SystemClock.elapsedRealtime()
       connectionLabel.text="Telegram Web · "+first.title
       label.text="Чат "+(rotation.indexOfFirst{it.target==first.target}+1)+"/"+rotation.size+" · "+first.title
