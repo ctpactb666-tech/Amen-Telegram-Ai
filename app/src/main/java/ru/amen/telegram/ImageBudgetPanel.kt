@@ -12,7 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@Composable internal fun ImageBudgetPanel(s:Store,enabled:Boolean){
+@Composable internal fun ImageBudgetPanel(s:Store,enabled:Boolean,visible:Boolean=true){
  var max by remember{mutableIntStateOf(ImageBudget.max(s))}
  var cents by remember{mutableIntStateOf(ImageBudget.cents(s))}
  var ledger by remember{mutableStateOf<ImageBudget.Snapshot?>(null)}
@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
  var confirm by remember{mutableStateOf(false)}
  val scope=rememberCoroutineScope()
  fun usd(n:Double)=String.format(java.util.Locale.US,"$%.2f",n)
- LaunchedEffect(enabled){while(true){ledger=withContext(Dispatchers.IO){runCatching{ImageBudget.snapshot(s)}.getOrNull()};kotlinx.coroutines.delay(3000)}}
+ LaunchedEffect(enabled,visible){if(visible)while(true){ledger=withContext(Dispatchers.IO){runCatching{ImageBudget.snapshot(s)}.getOrNull()};kotlinx.coroutines.delay(if(WebBackgroundService.running)3000 else 5000)}}
  Card(modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp),colors=CardDefaults.cardColors(containerColor=AmenPanel),border=BorderStroke(1.dp,AmenBorder)){
   Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
    Text("Расходы на изображения",color=AmenWhite,fontSize=15.sp)

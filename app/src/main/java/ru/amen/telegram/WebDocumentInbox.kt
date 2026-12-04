@@ -4,6 +4,8 @@ import org.json.JSONArray
 internal object WebDocumentInbox{
  private const val KEY="web_document_inbox_v1"
  private const val TTL=86400000L
+ private var cachedCipher:String?=null
+ private var cachedEntries:List<Entry> = emptyList()
  data class Request(val sender:String,val filename:String,val question:String)
  data class Entry(val target:WebReplyPolicy.Target,val title:String,val mid:Long,val sender:String,val filename:String,val question:String,val model:String,val at:Long){
   fun fresh(now:Long=System.currentTimeMillis())=at>0L&&at<=now&&now-at<TTL
@@ -20,15 +22,21 @@ internal object WebDocumentInbox{
   Request(sender,name,question)
  }.getOrNull()
  @Synchronized fun all(s:Store):List<Entry>{
-  val a=JSONArray(s.secret(KEY).ifBlank{"[]"})
-  return (0 until a.length()).mapNotNull{index->runCatching{
+  val cipher=s.get("secret_"+KEY)
+  if(cipher!=cachedCipher){
+   val a=JSONArray(s.secret(KEY).ifBlank{"[]"})
+   val parsed=(0 until a.length()).mapNotNull{index->runCatching{
    val o=a.getJSONObject(index);val target=WebReplyPolicy.Target(o.getString("peer"),o.getString("topic"),o.getString("route"))
    Entry(target,o.getString("title"),o.getLong("mid"),o.getString("sender"),o.getString("filename"),o.getString("question"),o.getString("model"),o.getLong("at"))
-  }.getOrNull()}.filter{it.target.valid()&&it.mid>0&&it.fresh()&&ReplyModel.validName(it.model)}
+   }.getOrNull()}.filter{it.target.valid()&&it.mid>0&&ReplyModel.validName(it.model)}
+   cachedEntries=parsed;cachedCipher=cipher
+  }
+  return cachedEntries.filter{it.fresh()}
  }
  private fun save(s:Store,items:List<Entry>){
   val a=JSONArray();items.forEach{e->a.put(JSONObject().put("peer",e.target.peer).put("topic",e.target.topic).put("route",e.target.route).put("title",e.title).put("mid",e.mid).put("sender",e.sender).put("filename",e.filename).put("question",e.question).put("model",e.model).put("at",e.at))}
   s.saveSecret(KEY,a.toString(),true)
+  cachedEntries=items.toList();cachedCipher=s.get("secret_"+KEY)
  }
  @Synchronized fun add(s:Store,target:WebReplyPolicy.Target,title:String,mid:Long,request:Request,model:String):Boolean{
   require(target.valid()&&mid>0&&ReplyModel.validName(model))
@@ -38,12 +46,15 @@ internal object WebDocumentInbox{
   save(s,listOf(Entry(target,title.take(120),mid,request.sender,request.filename,request.question,model,System.currentTimeMillis()))+items);return true
  }
  @Synchronized fun purge(s:Store):List<Entry>{
-  val items=all(s);val valid=items.filter{entry->available(s,entry)}
-  val raw=JSONArray(s.secret(KEY).ifBlank{"[]"})
-  if(raw.length()!=valid.size)save(s,valid)
+  val items=all(s)
+  val rows=WebBookmarks(s).all().filter{it.enabled}.associateBy{it.target}
+  val default=ReplyModel.webDefault(s);val rules=WebChatRules(s)
+  val valid=items.filter{entry->eligible(entry,rows[entry.target],default,rules.get(entry.target))}
+  if(cachedEntries.size!=valid.size)save(s,valid)
   return valid
  }
- fun available(s:Store,entry:Entry):Boolean=entry.fresh()&&WebChatRules(s).get(entry.target).let{it.readDocuments&&it.openConversation()&&it.matches(entry.question)}&&WebBookmarks(s).all().any{it.enabled&&it.target==entry.target&&it.model.ifBlank{ReplyModel.webDefault(s)}==entry.model}&&all(s).any{it==entry}
+ private fun eligible(entry:Entry,row:WebBookmark?,default:String,rule:ChatRule)=entry.fresh()&&row!=null&&row.enabled&&row.target==entry.target&&row.model.ifBlank{default}==entry.model&&rule.readDocuments&&rule.openConversation()&&rule.matches(entry.question)
+ @Synchronized fun available(s:Store,entry:Entry):Boolean=eligible(entry,WebBookmarks(s).all().firstOrNull{it.target==entry.target},ReplyModel.webDefault(s),WebChatRules(s).get(entry.target))&&all(s).any{it==entry}
  @Synchronized fun remove(s:Store,id:String){save(s,all(s).filterNot{it.id==id})}
  @Synchronized fun revoke(s:Store,target:WebReplyPolicy.Target,sender:String?=null){save(s,all(s).filterNot{it.target==target&&(sender==null||it.sender==sender)})}
 }

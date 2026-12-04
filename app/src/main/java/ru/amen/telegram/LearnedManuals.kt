@@ -4,6 +4,7 @@ import org.json.JSONObject
 import java.util.UUID
 import java.util.Locale
 
+internal data class LearningRevision(val manuals:String,val examples:String,val guidance:String,val enabled:Boolean,val useExamples:Boolean,val publicExamples:Boolean,val cloud:Boolean)
 internal data class ManualRule(val id:String,val questions:List<String>,val answer:String)
 internal data class LearnedManual(val id:String,val title:String,val enabled:Boolean,val publicUse:Boolean,val rules:List<ManualRule>)
 internal object ManualMatch {
@@ -64,7 +65,7 @@ internal class LearnedManuals(private val s:Store){
   cachedCipher=cipher;cachedItems=items
   return items
  }
- fun revision():Pair<String,String>{all();return s.get("secret_learned_manuals_v1") to (s.get("secret_learning_examples")+"|"+s.get("secret_shared_learning_guidance_v1")+"|"+s.flag("learning",true)+"|"+s.flag("learn_examples",true)+"|"+s.flag("public_examples",false)+"|"+s.flag("web_learning_cloud",false))}
+ fun revision():LearningRevision{all();return LearningRevision(s.get("secret_learned_manuals_v1"),s.get("secret_learning_examples"),s.get("secret_shared_learning_guidance_v1"),s.flag("learning",true),s.flag("learn_examples",true),s.flag("public_examples",false),s.flag("web_learning_cloud",false))}
  fun all()=synchronized(lock){
   var rows=read()
   if(!s.flag("amen_product_manual_seed_v1")){

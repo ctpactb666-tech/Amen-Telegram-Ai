@@ -44,7 +44,7 @@ internal object LearningReference {
   Index(candidates.map{LearningSource("","",it)}).select(query).map{it.candidate}
 }
 internal object SharedLearning{
- private var revision:Pair<String,String>?=null
+ private var revision:LearningRevision?=null
  private var cached:LearningReference.Index?=null
  @Synchronized private fun index(s:Store):LearningReference.Index{
   val current=LearnedManuals(s).revision()

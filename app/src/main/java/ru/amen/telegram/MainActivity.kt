@@ -174,7 +174,8 @@ class MainActivity:ComponentActivity(){
  val profiles=remember(revision){ConnectionProfiles.selected(s)}
  val showWeb=ConnectionProfile.WEB in profiles
  val showBot=ConnectionProfile.BOT in profiles
- val webBookmarks=remember(revision){runCatching{WebBookmarks(s).all()}.getOrDefault(emptyList())}
+ val bookmarkStore=remember(s){WebBookmarks(s)}
+ val webBookmarks=remember(revision){runCatching{bookmarkStore.all()}.getOrDefault(emptyList())}
  var webSetupStep by rememberSaveable{mutableIntStateOf(WebSetupOrder.restore(s))}
  LaunchedEffect(screenVisible){if(screenVisible){val saved=s.get("web_setup_step").toIntOrNull();if(saved!=null&&saved in 0..7)webSetupStep=saved}}
  fun webStep(step:Int){webSetupStep=step.coerceIn(0,7);s.putDurable("web_setup_step",webSetupStep.toString())}
@@ -662,7 +663,9 @@ class MainActivity:ComponentActivity(){
  val account by PersonalAccount.state.collectAsState()
  val personalLists by PersonalDirectory.state.collectAsState()
  val allowedGroups=if(SenderPolicy.mode(s)==SenderMode.PERSONAL)personalLists.chats.count{it.kind=="group"&&PersonalPermissions.enabled(s,personalLists.owner,"group",it.id)} else remember(revision){runCatching{val token=s.secret("bot");if(token.isBlank())0 else ChatDirectory(s,token).let{d->d.all().count{it.group&&it.topic==0L&&d.enabled(it)}}}.getOrDefault(0)}
- val knowledgeCount=remember(revision){KnowledgeFolders.count(s)+runCatching{LearningStore(s).examples().count{it.enabled}}.getOrDefault(0)+runCatching{LearnedManuals(s).active().sumOf{it.rules.size}}.getOrDefault(0)}
+ val knowledgeCount by produceState<Int?>(initialValue=null,revision,screenVisible){
+  if(screenVisible)value=withContext(Dispatchers.IO){runCatching{KnowledgeFolders.count(s)+LearningStore(s).examples().count{it.enabled}+LearnedManuals(s).active().sumOf{it.rules.size}}.getOrNull()}
+ }
  val serviceActive=if(webSelected)webRunning else running
  val repliesActive=if(webSelected)webFresh&&ActivityGate.allowed(s) else running&&s.flag("auto_send")&&ActivityGate.allowed(s)&&!AssistantService.botDiscoveryOnly
  val connectionReady=if(webSelected)webFresh else running&&!AssistantService.botDiscoveryOnly
@@ -674,7 +677,7 @@ class MainActivity:ComponentActivity(){
  if(width)AmenHomeBanner(serviceActive,repliesActive){toggleAssistant()} else AmenPower(serviceActive,repliesActive,motion){toggleAssistant()}
  AmenDashboardTiles(listOf(
   AmenShortcut("Модели AI",WebModelChoice.label(mainModel).ifBlank{"Не выбрана"}+(if(reserve.isNotBlank())"\nРезерв: "+reserve else ""),"Модели"),
-  AmenShortcut("Обучение и память",knowledgeCount.toString()+" материалов и примеров","Обучение"),
+  AmenShortcut("Обучение и память",knowledgeCount?.let{it.toString()+" материалов и примеров"}?:"Подсчёт материалов…","Обучение"),
   AmenShortcut("Разрешения",if(webSelected)"Уведомления и фоновая работа" else "Параметры приложения",if(webSelected)"Фоновый Web" else "Настройки"),
   AmenShortcut("Привязанные чаты",chatSummary,"Чаты")
  ),nav)
@@ -1202,7 +1205,7 @@ class MainActivity:ComponentActivity(){
  var readerOpen by rememberSaveable{mutableStateOf(false)}
  LaunchedEffect(sharedDocument){if(sharedDocument!=null)readerOpen=true}
  LinkTile("Читать документ","PDF · Word · Excel · PowerPoint · TXT"){readerOpen=!readerOpen}
- if(readerOpen)WebDocumentInboxPanel(this@MainActivity,s,!busy&&!running&&!webRunning,sharedDocument){sharedDocument=null}
+ if(readerOpen)WebDocumentInboxPanel(this@MainActivity,s,!busy&&!running&&!webRunning,sharedDocument,screenVisible){sharedDocument=null}
  var attached by remember{mutableStateOf<Uri?>(null)}
  var fileResult by remember{mutableStateOf<java.io.File?>(null)}
  var fileType by remember{mutableStateOf("application/octet-stream")}
@@ -1217,7 +1220,7 @@ class MainActivity:ComponentActivity(){
  var artifactFilter by rememberSaveable{mutableStateOf("Все")}
  var docFormat by rememberSaveable{mutableStateOf("pdf")}
  var mediaOpen by rememberSaveable{mutableStateOf(false)}
- LaunchedEffect(Unit){while(isActive){artifactRequests=withContext(Dispatchers.IO){runCatching{ChatArtifactQueue.all(s)}.getOrDefault(emptyList())};delay(2000)}}
+ LaunchedEffect(screenVisible,webRunning,revision){if(screenVisible)while(isActive){artifactRequests=withContext(Dispatchers.IO){runCatching{ChatArtifactQueue.all(s)}.getOrDefault(emptyList())};delay(if(webRunning)2000 else 5000)}}
  AmenSection("Запросы из Telegram","Разрешения настраиваются отдельно в правилах каждого чата")
  AmenArtifactOverview(artifactRequests,artifactFilter){artifactFilter=it}
  if(artifactRequests.isNotEmpty())AmenSearch(artifactSearch){artifactSearch=it}
@@ -1261,7 +1264,7 @@ class MainActivity:ComponentActivity(){
  }
  Action("Повернуть фото на 90° · бесплатно",!busy&&attached!=null){val uri=attached!!;scope.launch{workBusy=true;try{fileResult=withContext(Dispatchers.IO){AmenFiles.rotate(this@MainActivity,uri)};fileType="image/jpeg";status="Фото готово"}catch(e:Exception){status="Не удалось обработать фото"}finally{workBusy=false}}}
  AmenSection("Генерация изображений","Модель, расходы и разрешения")
- ImageBudgetPanel(s,!busy&&!webRunning)
+ ImageBudgetPanel(s,!busy&&!webRunning,screenVisible)
  OutlinedTextField(imageModel,{imageModel=it.take(180)},label={Text("Модель генерации OpenRouter")},placeholder={Text("ID модели из каталога")},modifier=Modifier.fillMaxWidth(),singleLine=true)
  Action("Сохранить модель для настроек чатов",!busy&&!webRunning&&AutoImagePolicy.validModel(imageModel.trim())){work{s.putDurable("image_generation_model",imageModel.trim());"Модель сохранена. Разреши автогенерацию отдельно в правилах чата."}}
  Action("Загрузить каталог моделей изображений",!busy){scope.launch{workBusy=true;try{imageCatalog=withContext(Dispatchers.IO){VisionTools.imageModels()};catalogVisible=true;status="Найдено моделей: "+imageCatalog.size}catch(e:CancellationException){throw e}catch(e:Exception){status="Каталог недоступен: "+Api.errorMessage(e)}finally{workBusy=false}}}

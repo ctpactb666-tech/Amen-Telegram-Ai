@@ -19,13 +19,21 @@ internal object ChatArtifactPolicy {
 internal object ChatArtifactQueue {
  private const val KEY="web_artifact_queue_v1"
  private const val TTL=86400000L
+ private var cachedCipher:String?=null
+ private var cachedEntries:List<Entry> = emptyList()
  data class Entry(val id:String,val title:String,val kind:String,val prompt:String,val file:String,val at:Long,val peer:String="",val topic:String="",val route:String="",val delivery:String="ready",val sourceMid:Long=0L){val ready get()=file.isNotBlank()}
  @Synchronized fun all(s:Store):List<Entry>{
-  val a=JSONArray(s.secret(KEY).ifBlank{"[]"});val now=System.currentTimeMillis()
-  return (0 until a.length()).mapNotNull{i->runCatching{
+  val cipher=s.get("secret_"+KEY);val now=System.currentTimeMillis()
+  if(cipher!=cachedCipher){
+   val a=JSONArray(s.secret(KEY).ifBlank{"[]"})
+   val parsed=(0 until a.length()).mapNotNull{i->runCatching{
    val o=a.getJSONObject(i)
    Entry(o.getString("id"),o.getString("title"),o.getString("kind"),o.getString("prompt"),o.getString("file"),o.getLong("at"),o.optString("peer"),o.optString("topic"),o.optString("route"),o.optString("delivery","ready"),o.optLong("sourceMid",0L))
-  }.getOrNull()}.filter{it.at in (now-TTL)..now&&validFile(it.kind,it.file)}
+   }.getOrNull()}.filter{validFile(it.kind,it.file)}
+   cachedEntries=parsed;cachedCipher=cipher
+  }
+  cachedEntries=cachedEntries.filter{it.at in (now-TTL)..now}
+  return cachedEntries
  }
  internal fun validFile(kind:String,file:String):Boolean{
   if(kind=="image"&&file.isBlank())return true
@@ -36,6 +44,7 @@ internal object ChatArtifactQueue {
   val a=JSONArray()
   items.forEach{a.put(JSONObject().put("id",it.id).put("title",it.title).put("kind",it.kind).put("prompt",it.prompt).put("file",it.file).put("at",it.at).put("peer",it.peer).put("topic",it.topic).put("route",it.route).put("delivery",it.delivery).put("sourceMid",it.sourceMid))}
   s.saveSecret(KEY,a.toString(),true)
+  cachedEntries=items.toList();cachedCipher=s.get("secret_"+KEY)
  }
  @Synchronized fun add(s:Store,title:String,kind:String,prompt:String,file:String,target:WebReplyPolicy.Target?=null,sourceMid:Long=0L):Entry{
   require(target==null||target.valid())

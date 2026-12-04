@@ -322,8 +322,8 @@ internal data class AmenShortcut(val title:String,val detail:String,val target:S
  }
  }
 }
-@Composable internal fun AmenMetrics(replies:Long,groups:Int,knowledge:Int,groupLabel:String="разрешено\nгрупп"){
- val entries=listOf(Triple("ответов\nсегодня",replies.toString(),Icons.Outlined.Forum),Triple(groupLabel,groups.toString(),Icons.Outlined.Groups),Triple("знаний\nв памяти",knowledge.toString(),Icons.Outlined.MenuBook))
+@Composable internal fun AmenMetrics(replies:Long,groups:Int,knowledge:Int?,groupLabel:String="разрешено\nгрупп"){
+ val entries=listOf(Triple("ответов\nсегодня",replies.toString(),Icons.Outlined.Forum),Triple(groupLabel,groups.toString(),Icons.Outlined.Groups),Triple("знаний\nв памяти",knowledge?.toString()?:"—",Icons.Outlined.MenuBook))
  BoxWithConstraints(Modifier.fillMaxWidth()){
  val count=if(maxWidth>=240.dp)3 else 1
  Column(verticalArrangement=Arrangement.spacedBy(8.dp)){

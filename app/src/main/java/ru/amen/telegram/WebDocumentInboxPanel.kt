@@ -10,14 +10,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
 
-@Composable internal fun WebDocumentInboxPanel(c:Context,s:Store,enabled:Boolean,shared:android.net.Uri?=null,onSharedConsumed:()->Unit={}){
+@Composable internal fun WebDocumentInboxPanel(c:Context,s:Store,enabled:Boolean,shared:android.net.Uri?=null,visible:Boolean=true,onSharedConsumed:()->Unit={}){
  var requests by remember{mutableStateOf(emptyList<WebDocumentInbox.Entry>())}
  var selected by remember{mutableStateOf("")}
  var message by remember{mutableStateOf("")}
  var search by remember{mutableStateOf("")}
  var remove by remember{mutableStateOf<String?>(null)}
  val scope=rememberCoroutineScope()
- LaunchedEffect(Unit){while(isActive){requests=withContext(Dispatchers.IO){runCatching{WebDocumentInbox.purge(s)}.getOrDefault(emptyList())};delay(2000)}}
+ LaunchedEffect(visible,enabled){if(visible)while(isActive){requests=withContext(Dispatchers.IO){runCatching{WebDocumentInbox.purge(s)}.getOrDefault(emptyList())};delay(if(WebBackgroundService.running)2000 else 5000)}}
  val active=requests.firstOrNull{it.id==selected}
  AmenSection("Входящие документы Web","Запросы ожидают локального анализа")
  if(requests.isEmpty())Text("Нет запросов. Участник может приложить файл с подписью /amen_doc и вопросом.",fontSize=12.sp,color=AmenMuted)
