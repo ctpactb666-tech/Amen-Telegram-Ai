@@ -21,6 +21,7 @@ on:
       - '*.gradle.kts'
       - 'gradle.properties'
       - 'scripts/**'
+      - 'qa/**'
 
 permissions:
   contents: read
