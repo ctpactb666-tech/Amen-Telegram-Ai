@@ -33,6 +33,7 @@ object WebReplyPolicy {
  const val CONNECT_TIMEOUT_MS=45000L
  fun recoveryDelay(failures:Int)=when(failures.coerceAtLeast(1)){1->15000L;2->30000L;3->60000L;else->120000L}
  fun requiresManualHttp(code:Int)=code in listOf(401,403,429)
+ fun previewFresh(capturedAt:Long,now:Long)=capturedAt>0L&&now>=capturedAt&&now-capturedAt<=4000L
  fun connectDelay(attempt:Int)=when(attempt){0->0L;1->5000L;else->15000L}
  fun freshCheck(running:Boolean,verified:Boolean,last:Long,now:Long)=running&&verified&&last>0L&&now>=last&&now-last<=CHECK_TTL_MS
  fun canContinueAfterSend(state:String?)=state=="submitted"||state=="unconfirmed-continue"

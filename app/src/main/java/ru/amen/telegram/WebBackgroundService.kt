@@ -33,6 +33,7 @@ class WebBackgroundService:Service(){
  private var lastAlertKind=""
  private var alertActive=false
  private class RetryConnection(message:String):Exception(message)
+ private class ManualConnection(message:String):Exception(message)
  private class SessionState(s:Store){
   val armed=System.currentTimeMillis()
   val baselines=mutableMapOf<WebReplyPolicy.Target,Long>()
@@ -131,7 +132,10 @@ class WebBackgroundService:Service(){
    catch(e:Exception){reportFailure(e.message?:"Web остановлен; требуется проверка")}
    finally{
     release();verified=false
-    if(currentCoroutineContext().isActive&&!stopping)s.setFlag("web_background_requested",false)
+    if(currentCoroutineContext().isActive&&!stopping){
+     s.setFlag("web_background_requested",false)
+     if(!s.flag("consent_platform_permission"))reportFailure("Автоматизация остановлена: разрешение отозвано")
+    }
     stopSelf()
    }
   }
@@ -332,7 +336,7 @@ class WebBackgroundService:Service(){
    catch(e:Exception){display.close();s.put("web_renderer","detached-fallback");s.log("Web: приватный дисплей недоступен ("+e.javaClass.simpleName+")");alert("Ограничение WebView","Android не разрешил отдельное рабочее окно. Используется резервный режим.")}
    v.onResume()
   }
-  previewReady.value=web!=null
+  previewReady.value=activeHost!=null
  }
  private fun ensureViewport(){
   val v=web?:return
@@ -379,7 +383,7 @@ class WebBackgroundService:Service(){
   }
  }
  private fun connectionFailure(reason:String):Nothing{
-  if(terminalHttp){publish(reason+" · проверь доступ в Web");throw RetryConnection(reason+" · проверь доступ в Web")}
+  if(terminalHttp){s.setFlag("web_background_requested",false);throw ManualConnection(reason+" · требуется ручная проверка в Telegram") }
   throw RetryConnection(reason)
  }
  private suspend fun connectInitial(row:WebBookmark):Snap{
@@ -524,7 +528,8 @@ class WebBackgroundService:Service(){
   private val previewReady=MutableStateFlow(false)
   val preview=previewReady.asStateFlow()
   @Volatile private var activeHost:WebServiceDisplay?=null
-  fun previewFrame():android.graphics.Bitmap?=activeHost?.preview()
+  internal fun previewFrame():WebServiceDisplay.Frame?=activeHost?.preview()
+  fun releasePreview(){activeHost?.discardPreview()}
   @Volatile var running=false;private set
   @Volatile var verified=false;private set
   @Volatile var status="Служба не запущена";private set

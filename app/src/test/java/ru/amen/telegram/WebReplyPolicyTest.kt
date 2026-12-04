@@ -2,6 +2,13 @@ package ru.amen.telegram
 import org.junit.Test
 import org.junit.Assert.*
 class WebReplyPolicyTest {
+ @Test fun previewAgeIsExplicit(){
+  assertTrue(WebReplyPolicy.previewFresh(1000L,5000L))
+  assertFalse(WebReplyPolicy.previewFresh(1000L,5001L))
+  assertFalse(WebReplyPolicy.previewFresh(0L,1000L))
+  assertFalse(WebReplyPolicy.previewFresh(2000L,1000L))
+ }
+
  @Test fun selectedPrivateChatsDoNotRequireGroup(){
   val a=WebReplyPolicy.Target("123","","#123")
   val b=WebReplyPolicy.Target("124","","#124")

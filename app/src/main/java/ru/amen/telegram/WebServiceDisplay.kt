@@ -22,7 +22,8 @@ internal class WebServiceDisplay(private val context:Context):AutoCloseable {
  private var view:WebView?=null
  private val requested=AtomicBoolean(false)
  private val frameLock=Any()
- private var frame:Bitmap?=null
+ internal data class Frame(val bitmap:Bitmap,val capturedAt:Long)
+ private var frame:Frame?=null
  private var closed=false
  fun attach(web:WebView){
   check(!closed&&display==null)
@@ -51,7 +52,7 @@ internal class WebServiceDisplay(private val context:Context):AutoCloseable {
         }
        }
        val cropped=Bitmap.createBitmap(bitmap,0,0,w,h)
-       synchronized(frameLock){if(closed)cropped.recycle() else {frame?.recycle();frame=cropped}}
+       synchronized(frameLock){if(closed)cropped.recycle() else {frame?.bitmap?.recycle();frame=Frame(cropped,android.os.SystemClock.elapsedRealtime())}}
        if(cropped!==bitmap)bitmap.recycle()
       }catch(e:Exception){bitmap.recycle();throw e}
      }
@@ -68,13 +69,14 @@ internal class WebServiceDisplay(private val context:Context):AutoCloseable {
   window.show()
   window.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT)
  }
- fun preview():Bitmap?=synchronized(frameLock){
+ fun preview():Frame?=synchronized(frameLock){
   if(closed)return null
   requested.set(true);view?.postInvalidateOnAnimation()
   val result=frame;frame=null;result
  }
+ fun discardPreview(){synchronized(frameLock){requested.set(false);frame?.bitmap?.recycle();frame=null}}
  override fun close(){
-  synchronized(frameLock){closed=true;frame?.recycle();frame=null}
+  synchronized(frameLock){closed=true;frame?.bitmap?.recycle();frame=null}
   requested.set(false)
   runCatching{view?.let{v->(v.parent as? ViewGroup)?.removeView(v)}}
   runCatching{presentation?.dismiss()};presentation=null;view=null

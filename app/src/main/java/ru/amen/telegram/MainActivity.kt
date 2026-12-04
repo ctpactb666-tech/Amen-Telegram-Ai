@@ -507,9 +507,9 @@ class MainActivity:ComponentActivity(){
     }
    }
   }
- }else Tile("WebView",if(webRunning)"Ожидание рабочего клиента или переподключения." else "Запусти AI для просмотра.")
+ }else Tile("WebView",if(webRunning&&s.get("web_renderer")=="detached-fallback")"Android не предоставил отдельный дисплей. Предпросмотр недоступен; состояние службы отображается выше." else if(webRunning)"Ожидание рабочего клиента или переподключения." else "Запусти AI для просмотра.")
  lastReply?.let{reply->
-  if(webRunning&&!previewHidden){
+  if(webRunning&&!previewHidden&&screenVisible){
    Tile(if(reply.confirmed)"Последний подтверждённый ответ" else "Последняя попытка отправки",reply.chat+" · "+java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(reply.at))+"\n"+reply.text+"\n"+if(reply.confirmed)"Сообщение обнаружено в чате" else "Отправка не подтверждена")
   }
  }
@@ -1626,7 +1626,7 @@ class MainActivity:ComponentActivity(){
  var checks by remember{mutableStateOf(emptyList<ReadinessItem>())}
  var failure by remember{mutableStateOf(false)}
  val currentAccount by PersonalAccount.state.collectAsState()
- LaunchedEffect(refresh,currentAccount.phase,running){failure=false;checks=emptyList();try{checks=withContext(Dispatchers.IO){Readiness.inspect(applicationContext,s)}}catch(e:CancellationException){throw e}catch(_:Exception){failure=true}}
+ LaunchedEffect(refresh,currentAccount.phase,running,webRunning,webFresh){failure=false;checks=emptyList();try{checks=withContext(Dispatchers.IO){Readiness.inspect(applicationContext,s)}}catch(e:CancellationException){throw e}catch(_:Exception){failure=true}}
  if(failure)Tile("Не удалось выполнить диагностику","Проверь доступность локальных файлов и повтори проверку.")
  else if(checks.isEmpty())LinearProgressIndicator(Modifier.fillMaxWidth())
  else{
@@ -2006,15 +2006,24 @@ class MainActivity:ComponentActivity(){
  @Composable private fun Field(label:String,s:Store,k:String,d:String="",minLines:Int=1){var value by remember(k){mutableStateOf(s.get(k,d))};OutlinedTextField(value,{value=it;s.put(k,it)},label={Text(label)},minLines=minLines,modifier=Modifier.fillMaxWidth())}
  @Composable private fun SecretField(label:String,s:Store,k:String,onSaved:()->Unit={}){val focus=LocalFocusManager.current;val keyboard=LocalSoftwareKeyboardController.current;var value by remember(k){mutableStateOf(runCatching{s.secret(k)}.getOrDefault(""))};var note by remember{mutableStateOf("")};OutlinedTextField(value,{value=it},label={Text(label)},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth());TextButton(onClick={note=runCatching{s.saveSecret(k,value.trim());onSaved();focus.clearFocus();keyboard?.hide();"Сохранено в Android Keystore"}.getOrElse{"Не удалось сохранить ключ"}}){Text("Сохранить ключ")};if(note.isNotEmpty())Text(note)}
  @Composable private fun LiveWebPreview(fullscreen:Boolean=false){
-  var frame by remember{mutableStateOf<android.graphics.Bitmap?>(null)}
+  var frame by remember{mutableStateOf<WebServiceDisplay.Frame?>(null)}
+  var clock by remember{mutableLongStateOf(android.os.SystemClock.elapsedRealtime())}
   LaunchedEffect(Unit){
-   while(isActive){WebBackgroundService.previewFrame()?.let{frame=it};delay(850)}
+   while(isActive){WebBackgroundService.previewFrame()?.let{frame=it};clock=android.os.SystemClock.elapsedRealtime();delay(850)}
   }
+  DisposableEffect(Unit){onDispose{WebBackgroundService.releasePreview()}}
   val height=(androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp*.70f).coerceIn(280f,900f).dp
   Surface(shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,AmenBorder),modifier=if(fullscreen)Modifier.fillMaxSize() else Modifier.fillMaxWidth()){
    Box(if(fullscreen)Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(height),contentAlignment=Alignment.Center){
-    val bitmap=frame
-    if(bitmap!=null)Image(bitmap.asImageBitmap(),"Предпросмотр рабочего Telegram",modifier=Modifier.fillMaxSize(),contentScale=androidx.compose.ui.layout.ContentScale.Fit)
+    val captured=frame
+    val bitmap=captured?.bitmap
+    if(bitmap!=null&&captured!=null){
+     Image(bitmap.asImageBitmap(),"Предпросмотр рабочего Telegram",modifier=Modifier.fillMaxSize(),contentScale=androidx.compose.ui.layout.ContentScale.Fit)
+     val age=(clock-captured.capturedAt).coerceAtLeast(0L)
+     Surface(color=bg.copy(alpha=.94f),shape=RoundedCornerShape(8.dp),modifier=Modifier.align(Alignment.TopEnd).padding(6.dp)){
+      Text(if(WebReplyPolicy.previewFresh(captured.capturedAt,clock))"Кадр · "+age/1000+" с назад" else "Кадр устарел · "+age/1000+" с",color=if(WebReplyPolicy.previewFresh(captured.capturedAt,clock))AmenGreen else AmenMuted,fontSize=11.sp,modifier=Modifier.padding(6.dp))
+     }
+    }
     else Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){
      Icon(Icons.Outlined.Language,null,tint=cyan,modifier=Modifier.size(42.dp))
      Text("Web работает отдельно от окна приложения",fontWeight=FontWeight.SemiBold)

@@ -4,16 +4,26 @@ import java.io.File
 data class ReadinessItem(val title:String,val detail:String,val ok:Boolean,val destination:String?=null)
 object Readiness{
  fun inspect(context:Context,s:Store):List<ReadinessItem>{
-  if(s.flag("web_mode_selected")){
-   val selected=ReplyModel.webDefault(s)
-   val confirmed=(s.get("web_verified_at").toLongOrNull()?:0L)>0L&&s.get("web_last_check")=="verified"
-   val ready=ReplyModel.ready(context,selected)
+  if(ConnectionProfiles.active(s)==ConnectionProfile.WEB){
+   val rows=runCatching{WebBookmarks(s).all().filter{it.enabled}}.getOrDefault(emptyList())
+   val default=ReplyModel.webDefault(s)
+   val chatsReady=WebReplyPolicy.selectedTargetsReady(rows.map{it.target})
+   val modelsReady=rows.isNotEmpty()&&rows.all{WebModelChoice.ready(context,s,it.model.ifBlank{default})}
+   val login=s.flag("web_login_confirmed")
+   val live=WebBackgroundService.running
+   val fresh=WebBackgroundService.fresh()
+   val permissions=s.flag("consent_platform_permission")
+   val error=s.get("web_background_error")
    return listOf(
     ReadinessItem("Способ подключения","Личный аккаунт Telegram Web",true,"Telegram Web без API"),
-    ReadinessItem("Последняя проверка чата",if(confirmed)"Чат подтверждался; текущий вход проверь в Web" else "Войди и открой доступный чат",confirmed,"Telegram Web без API"),
-    ReadinessItem("Модель Web",if(ready)selected else "Выбери совместимую установленную модель",ready,"Модели"),
-    ReadinessItem("Другие службы",if(AssistantService.running)"Останови другую службу" else "Не запущены",!AssistantService.running,"Telegram Web без API"),
-    ReadinessItem("Расписание",if(ActivityGate.allowed(s))"Отправка разрешена по времени" else "Пауза или расписание",ActivityGate.allowed(s),"Режим активности"))
+    ReadinessItem("Авторизация",if(login)"Вход подтверждался; текущая сессия проверяется отдельно" else "Подтверди вход по QR-коду или телефону",login,"Telegram Web без API"),
+    ReadinessItem("Выбранные чаты",rows.size.toString()+" активных · максимум "+WebReplyPolicy.MAX_ROTATION_CHATS,chatsReady,"Чаты"),
+    ReadinessItem("Модели чатов",if(modelsReady)"Онлайн или локальные модели настроены" else "Назначь доступную модель каждому чату",modelsReady,"Модели"),
+    ReadinessItem("Конфиденциальность",WebPrivacyPolicy.label(WebPrivacyPolicy.mode(s)),WebPrivacyPolicy.ready(s),"Telegram Web без API"),
+    ReadinessItem("Разрешение платформы",if(permissions)"Подтверждено владельцем" else "Не подтверждено",permissions,"Telegram Web без API"),
+    ReadinessItem("Другие службы",if(AssistantService.running)"Останови службу бота" else "Нет конфликта",!AssistantService.running,"Telegram Web без API"),
+    ReadinessItem("Расписание",if(ActivityGate.allowed(s))"Отправка разрешена по времени" else "Пауза или расписание",ActivityGate.allowed(s),"Режим активности"),
+    ReadinessItem("Рабочий Web",if(fresh)"Недавняя проверка службы успешна" else if(error.isNotBlank())error else if(live)WebBackgroundService.displayStatus() else "Служба не запущена",fresh,"Фоновый Web"))
   }
   val personal=SenderPolicy.mode(s)==SenderMode.PERSONAL
   val native=runCatching{PersonalAccount.available}.getOrDefault(false)
