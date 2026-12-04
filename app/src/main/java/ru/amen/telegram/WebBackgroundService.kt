@@ -353,7 +353,6 @@ class WebBackgroundService:Service(){
        val who=onlineSession.sender(cmd).orEmpty()
        val guard={allowed(row)&&ActivityGate.allowed(s)&&replyModel==model(row)&&WebChatRules(s).get(row.target).let{rule->if(artifact.kind=="image")rule.canAutoImage()&&VisionTools.generationAllowed(s)&&rememberedQuestion?.let{ChatArtifactPolicy.parse(it)}?.let{AutoImagePolicy.consentedPrompt(it.prompt,rule.autoImageModel)}==artifact.prompt else rule.canAutoSendDocument()}&&!IgnoredBotPolicy.blocked(s,row.target,who)&&System.currentTimeMillis()-next.stamp<=WebReplyPolicy.MAX_RESPONSE_AGE_MS&&(if(cmd.startsWith("@group:"))groupDialogue.query(row.target,cmd)!=null else cmd.startsWith("@text:")&&row.target in consent)&&(WebModelChoice.online(replyModel)==null||onlineSession.granted(s,row.target,who,replyModel))}
        val result=try{sendArtifact(next,row,artifact,guard)}catch(e:CancellationException){throw e}catch(e:Exception){"file-unconfirmed"}
-       withContext(Dispatchers.IO){ChatArtifactQueue.delivery(s,artifact.id,if(result=="submitted")"submitted" else "uncertain")}
        lastReplyState.value=WebReplyPreview(row.title,artifact.file,System.currentTimeMillis(),result=="submitted")
        if(result=="submitted"){s.put("web_background_last_send_issue","");recovered();publish("Файл обнаружен в чате · "+row.title,true)}else{val reason=ArtifactDeliveryPolicy.reason(result)+" · файл сохранён. Проверь чат перед повторной отправкой.";s.put("web_background_last_send_issue",reason);s.setFlag("web_background_requested",false);throw ManualConnection(reason)}
        continue
@@ -537,32 +536,54 @@ class WebBackgroundService:Service(){
  }
  private suspend fun sendArtifact(next:Snap,row:WebBookmark,entry:ChatArtifactQueue.Entry,guard:()->Boolean):String{
   if(!guard()||entry.peer!=row.target.peer||entry.topic!=row.target.topic||entry.route!=row.target.route||entry.title!=row.title||entry.kind !in listOf("pdf","txt","docx","xlsx","pptx","image")||!ChatArtifactQueue.validFile(entry.kind,entry.file))return "file-target-changed"
-  val file=withContext(Dispatchers.IO){ArtifactStorage.find(applicationContext,entry.file)}?:return "file-missing"
-  if(!file.isFile||file.length() !in 1L..8*1024*1024L)return "file-size"
-  if(!guard()||!withContext(Dispatchers.IO){ChatArtifactQueue.claim(s,entry,row.target,next.mid)})return "file-already-claimed"
-  val expected=next.expected().toString();val args=expected+","+JSONObject.quote(file.name)
-  if(next.replyRequired){
-   val opened=call("openReply",expected);if(opened !in listOf("reply-pending","reply-ready"))return "reply-unavailable"
-   var ready=opened=="reply-ready"
-   repeat(16){if(!ready){delay(250);if(!guard())return "reply-unavailable";when(call("replyState",expected)){"reply-ready"->ready=true;"reply-pending"->Unit;else->return "reply-unavailable"}}}
-   if(!ready)return "reply-unavailable"
-  }
-  if(!guard())return "permission-changed"
-  val upload=Upload(expected,file,guard)
-  pendingUpload=upload
+  var claimed=false
+  var clickPossible=false
+  var observed=false
   try{
-   if(!guard()||call("artifactOpen",args)!="menu-requested")return "attachment-unavailable"
-   var picked=false
-   repeat(12){if(!picked){delay(250);if(!guard())return "permission-changed";when(call("artifactChoose",args)){"picker-requested"->picked=true;"menu-pending"->Unit;else->return "attachment-unavailable"}}}
-   if(!picked)return "attachment-unavailable"
-   repeat(24){if(!upload.supplied){delay(250);if(!guard())return "permission-changed"}}
-   if(!upload.supplied)return "file-picker-unavailable"
-   var submitted=false
-   repeat(40){if(!submitted){delay(250);if(!guard())return "permission-changed";when(call("artifactCommit",args)){"submitted"->submitted=true;"preview-pending"->Unit;else->return "file-preview-unconfirmed"}}}
-   if(!submitted)return "file-preview-unconfirmed"
-   repeat(40){delay(500);if(!guard())return "file-unconfirmed";when(call("artifactConfirm",args)){"observed"->return "submitted";"changed"->return "file-unconfirmed"}}
-   return "file-unconfirmed"
-  }finally{pendingUpload=null}
+   if(!guard())return "permission-changed"
+   withContext(Dispatchers.IO){claimed=ChatArtifactQueue.claim(s,entry,row.target,next.mid)}
+   if(!claimed)return "file-already-claimed"
+   val file=withContext(Dispatchers.IO){ArtifactStorage.find(applicationContext,entry.file)?.takeIf{it.isFile}}?:return "file-missing"
+   if(withContext(Dispatchers.IO){file.length()} !in 1L..8*1024*1024L)return "file-size"
+   if(!guard())return "permission-changed"
+   val expected=next.expected().toString();val args=expected+","+JSONObject.quote(file.name)
+   if(next.replyRequired){
+    val opened=call("openReply",expected);if(opened !in listOf("reply-pending","reply-ready"))return "reply-unavailable"
+    var ready=opened=="reply-ready"
+    repeat(16){if(!ready){delay(250);if(!guard())return "reply-unavailable";when(call("replyState",expected)){"reply-ready"->ready=true;"reply-pending"->Unit;else->return "reply-unavailable"}}}
+    if(!ready)return "reply-unavailable"
+   }
+   if(!guard())return "permission-changed"
+   val upload=Upload(expected,file,guard)
+   pendingUpload=upload
+   try{
+    if(!guard()||call("artifactOpen",args)!="menu-requested")return "attachment-unavailable"
+    var picked=false
+    repeat(12){if(!picked){delay(250);if(!guard())return "permission-changed";when(call("artifactChoose",args)){"picker-requested"->picked=true;"menu-pending"->Unit;else->return "attachment-unavailable"}}}
+    if(!picked)return "attachment-unavailable"
+    repeat(24){if(!upload.supplied){delay(250);if(!guard())return "permission-changed"}}
+    if(!upload.supplied)return "file-picker-unavailable"
+    var submitted=false
+    repeat(40){if(!submitted){
+     delay(250);if(!guard())return "permission-changed"
+     // The bridge may execute a click even if its response is lost.
+     clickPossible=true
+     when(call("artifactCommit",args)){
+      "submitted"->submitted=true
+      "preview-pending"->clickPossible=false
+      else->return "file-preview-unconfirmed"
+     }
+    }}
+    if(!submitted)return "file-preview-unconfirmed"
+    repeat(40){delay(500);if(!guard())return "file-unconfirmed";when(call("artifactConfirm",args)){"observed"->{observed=true;return "submitted"};"changed"->return "file-unconfirmed"}}
+    return "file-unconfirmed"
+   }finally{pendingUpload=null}
+  }finally{
+   // Only the owner of the durable claim may finalize it, even on cancellation.
+   if(claimed)withContext(NonCancellable+Dispatchers.IO){
+    ChatArtifactQueue.delivery(s,entry.id,ArtifactDeliveryPolicy.finalState(clickPossible,observed))
+   }
+  }
  }
  private suspend fun sendGroupNotice(next:Snap,row:WebBookmark):String?=sendChecked(next,WebModelChoice.cloudNotice(s,model(row)),row,true)
  private suspend fun send(next:Snap,text:String,row:WebBookmark):String?=sendChecked(next,text,row,false)

@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.sp
  }
 }
 @Composable internal fun AmenArtifactOverview(items:List<ChatArtifactQueue.Entry>,filter:String,onFilter:(String)->Unit){
- val review=items.count{!it.ready||it.delivery in listOf("attempting","uncertain")}
+ val review=items.count{ArtifactDeliveryPolicy.needsReview(it)}
  val counts=listOf("Все" to items.size,"Готовые" to items.size-review,"Проверка" to review)
  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
   counts.forEach{(name,count)->
