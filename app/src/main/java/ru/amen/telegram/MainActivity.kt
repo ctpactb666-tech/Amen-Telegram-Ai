@@ -219,13 +219,13 @@ class MainActivity:ComponentActivity(){
  }
  fun startWeb(){
   if(WebBackgroundService.running||AssistantService.running)return
-  val selected=webBookmarks.filter{it.enabled}
+  val selected=runCatching{WebBookmarks(s).all().filter{it.enabled}}.getOrElse{status="Не удалось прочитать список чатов";return}
   if(!s.flag("web_login_confirmed")){webStep(1);nav("Telegram Web без API");status="Подтверди вход в Telegram";return}
   if(!WebPrivacyPolicy.ready(s)){webStep(3);nav("Telegram Web без API");status="Сначала примени выбранную видимость в Telegram";return}
   if(selected.isEmpty()){webStep(6);nav("Telegram Web без API");status="Выбери хотя бы один личный чат, группу или топик";return}
-  if(selected.size>WebReplyPolicy.MAX_ROTATION_CHATS){webStep(6);nav("Telegram Web без API");status="Выбери до "+WebReplyPolicy.MAX_ROTATION_CHATS+" чатов";return}
+  if(!WebReplyPolicy.selectedTargetsReady(selected.map{it.target})){webStep(6);nav("Telegram Web без API");status="Проверь список чатов: максимум "+WebReplyPolicy.MAX_ROTATION_CHATS+", без повторов и недоступных адресов";return}
   if(selected.any{!WebModelChoice.ready(this@MainActivity,s,it.model.ifBlank{ReplyModel.webDefault(s)})}){webStep(6);nav("Telegram Web без API");status="Назначь доступную онлайн или локальную модель";return}
-  if(!s.flag("consent_platform_permission")){webStep(5);nav("Telegram Web без API");return}
+  if(!s.flag("consent_platform_permission")){webStep(5);nav("Telegram Web без API");status="Не подтверждено разрешение на автоматизацию Telegram";return}
   runCatching{
    ConnectionProfiles.activate(s,ConnectionProfile.WEB)
    WebInvitationRun.begin(s)
@@ -437,6 +437,7 @@ class MainActivity:ComponentActivity(){
     AmenPermissionRow("Авторизация",s.flag("web_login_confirmed"),if(s.flag("web_login_confirmed"))"Подтверждена" else "Войди в Telegram")
     if(!s.flag("web_login_confirmed"))Action("Подключить Telegram"){webStep(1)}
     AmenPermissionRow("Уведомления",notifications,if(notifications)"Готово" else "Необязательно для запуска")
+    AmenPermissionRow("Разрешение платформы",s.flag("consent_platform_permission"),if(s.flag("consent_platform_permission"))"Подтверждено владельцем" else "Не подтверждено")
     val chatsReady=WebReplyPolicy.selectedTargetsReady(selected.map{it.target})
     val modelsReady=selected.isNotEmpty()&&selected.all{WebModelChoice.ready(this@MainActivity,s,it.model.ifBlank{webModel})}
     AmenPermissionRow("Чаты",chatsReady,if(chatsReady)selected.size.toString()+" выбрано" else "Выбери хотя бы один чат")
@@ -448,7 +449,7 @@ class MainActivity:ComponentActivity(){
     if(!WebPrivacyPolicy.ready(s))Action("Применить конфиденциальность",!running){openWebBookmark(null,true)}
     if(!s.flag("consent_platform_permission"))Action("Проверить разрешение платформы"){webStep(5)}
     Action("Включить AI",s.flag("web_login_confirmed")&&chatsReady&&modelsReady&&WebPrivacyPolicy.ready(s)&&!running&&s.flag("consent_platform_permission")){
-     s.setFlag("web_background_start_confirmed",true);startWeb()
+     startWeb()
      if(s.flag("web_background_requested"))nav("Рабочий Web")
     }
     if(!s.flag("consent_platform_permission"))Text("Проверь разрешение платформы на шаге 6.",color=AmenMuted,fontSize=12.sp)
@@ -480,12 +481,39 @@ class MainActivity:ComponentActivity(){
    IconButton(onClick={webCapture=!webCapture;s.setFlag("web_capture_configured",true);s.setFlag("web_capture_allowed",webCapture);revision++}){Icon(if(webCapture)Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,contentDescription=if(webCapture)"Скриншоты разрешены" else "Скриншоты запрещены",tint=if(webCapture)AmenGreen else AmenMuted)}
   }
  }
- Flag("Стиль реального человека","Естественные ответы без повторной подписи AI после согласия. Меняется без перезапуска.",s,"owner_style_enabled",false)
+ var previewHidden by rememberSaveable{mutableStateOf(s.flag("web_preview_hidden",false))}
+ var expandedPreview by rememberSaveable{mutableStateOf(false)}
  val live by WebBackgroundService.preview.collectAsState()
- if(live&&screenVisible){
-  Text("Рабочий Web · "+webBookmarks.count{it.enabled}+" разрешено · предпросмотр",color=AmenMuted,fontSize=11.sp)
-  LiveWebPreview()
- }else Tile("WebView","Служба ещё создаёт клиент или ожидает повторного подключения.")
+ val lastReply by WebBackgroundService.lastReply.collectAsState()
+ Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+  Column(Modifier.weight(1f)){Text("Рабочий Telegram",fontWeight=FontWeight.Bold);Text(webBookmarks.count{it.enabled}.toString()+" разрешено · только просмотр",color=AmenMuted,fontSize=11.sp)}
+  TextButton(onClick={previewHidden=!previewHidden;s.setFlag("web_preview_hidden",previewHidden);expandedPreview=false}){
+   Icon(if(previewHidden)Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,null,modifier=Modifier.size(18.dp))
+   Text(if(previewHidden)"Показать WebView" else "Скрыть WebView",fontSize=12.sp)
+  }
+ }
+ if(previewHidden)Tile("WebView скрыт",if(webRunning)"AI продолжает работать; получение кадров приостановлено." else "AI остановлен.")
+ else if(live&&screenVisible){
+  OutlinedButton(onClick={expandedPreview=true},modifier=Modifier.fillMaxWidth()){Text("На весь экран")}
+  if(!expandedPreview)LiveWebPreview()
+  else androidx.compose.ui.window.Dialog(onDismissRequest={expandedPreview=false},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false,securePolicy=if(webCapture)androidx.compose.ui.window.SecureFlagPolicy.Inherit else androidx.compose.ui.window.SecureFlagPolicy.SecureOn)){
+   Surface(color=bg,modifier=Modifier.fillMaxSize().safeDrawingPadding()){
+    Column(Modifier.fillMaxSize().padding(8.dp)){
+     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+      Text("Telegram · только просмотр",modifier=Modifier.weight(1f),fontWeight=FontWeight.Bold)
+      TextButton(onClick={expandedPreview=false}){Text("Закрыть")}
+     }
+     Box(Modifier.weight(1f).fillMaxWidth()){LiveWebPreview(fullscreen=true)}
+    }
+   }
+  }
+ }else Tile("WebView",if(webRunning)"Ожидание рабочего клиента или переподключения." else "Запусти AI для просмотра.")
+ lastReply?.let{reply->
+  if(webRunning&&!previewHidden){
+   Tile(if(reply.confirmed)"Последний подтверждённый ответ" else "Последняя попытка отправки",reply.chat+" · "+java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(reply.at))+"\n"+reply.text+"\n"+if(reply.confirmed)"Сообщение обнаружено в чате" else "Отправка не подтверждена")
+  }
+ }
+ Flag("Естественный стиль","Грамотное общение после согласия; без повторного приглашения",s,"owner_style_enabled",false)
  if(webRunning)Action("Свернуть рабочий Web · AI продолжит работу"){nav("Главная")}
  val lastSendIssue=s.get("web_background_last_send_issue")
  if(lastSendIssue.isNotBlank())Tile("Последняя ошибка отправки",lastSendIssue)
@@ -1977,14 +2005,14 @@ class MainActivity:ComponentActivity(){
  @Composable private fun Action(title:String,enabled:Boolean=true,onClick:()->Unit){AmenGradientButton(title,enabled,onClick)}
  @Composable private fun Field(label:String,s:Store,k:String,d:String="",minLines:Int=1){var value by remember(k){mutableStateOf(s.get(k,d))};OutlinedTextField(value,{value=it;s.put(k,it)},label={Text(label)},minLines=minLines,modifier=Modifier.fillMaxWidth())}
  @Composable private fun SecretField(label:String,s:Store,k:String,onSaved:()->Unit={}){val focus=LocalFocusManager.current;val keyboard=LocalSoftwareKeyboardController.current;var value by remember(k){mutableStateOf(runCatching{s.secret(k)}.getOrDefault(""))};var note by remember{mutableStateOf("")};OutlinedTextField(value,{value=it},label={Text(label)},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth());TextButton(onClick={note=runCatching{s.saveSecret(k,value.trim());onSaved();focus.clearFocus();keyboard?.hide();"Сохранено в Android Keystore"}.getOrElse{"Не удалось сохранить ключ"}}){Text("Сохранить ключ")};if(note.isNotEmpty())Text(note)}
- @Composable private fun LiveWebPreview(){
+ @Composable private fun LiveWebPreview(fullscreen:Boolean=false){
   var frame by remember{mutableStateOf<android.graphics.Bitmap?>(null)}
   LaunchedEffect(Unit){
-   while(isActive){WebBackgroundService.previewFrame()?.let{frame=it};delay(1600)}
+   while(isActive){WebBackgroundService.previewFrame()?.let{frame=it};delay(850)}
   }
-  val height=(androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp*.59f).coerceIn(260f,700f).dp
-  Surface(shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,AmenBorder),modifier=Modifier.fillMaxWidth()){
-   Box(Modifier.fillMaxWidth().height(height),contentAlignment=Alignment.Center){
+  val height=(androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp*.70f).coerceIn(280f,900f).dp
+  Surface(shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,AmenBorder),modifier=if(fullscreen)Modifier.fillMaxSize() else Modifier.fillMaxWidth()){
+   Box(if(fullscreen)Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(height),contentAlignment=Alignment.Center){
     val bitmap=frame
     if(bitmap!=null)Image(bitmap.asImageBitmap(),"Предпросмотр рабочего Telegram",modifier=Modifier.fillMaxSize(),contentScale=androidx.compose.ui.layout.ContentScale.Fit)
     else Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){

@@ -528,7 +528,7 @@ class TelegramWebActivity:Activity(){
   if(prepared!="prepared")return prepared
   repeat(24){
    delay(250);currentCoroutineContext().ensureActive()
-   if(ConnectionProfile.WEB !in ConnectionProfiles.selected(s)||!active||rendererGone||pageLoading||pageFailed||!test&&(!ActivityGate.allowed(s)||AssistantService.running||job?.isActive!=true))return "draft-only"
+   if(ConnectionProfile.WEB !in ConnectionProfiles.selected(s)||!active||rendererGone||pageLoading||pageFailed||!test&&(!s.flag("consent_platform_permission")||!WebPrivacyPolicy.ready(s)||!ActivityGate.allowed(s)||AssistantService.running||job?.isActive!=true))return "draft-only"
    if(notice&&(!s.flag("web_auto_invite",true)||!s.flag("web_group_dialog",false)))return "draft-only"
    val result=call(if(notice)"commitNotice" else "commit",args)
    if(result=="submitted"){
@@ -646,6 +646,7 @@ class TelegramWebActivity:Activity(){
  private fun start(rotation:List<Destination> = emptyList()){
   if(job!=null||inspectJob?.isActive==true||!active||pageLoading||pageFailed||rendererGone)return
   if(!WebPrivacyPolicy.ready(s)){label.text="Сначала подтверди выбранную видимость Telegram";return}
+  if(!s.flag("consent_platform_permission")){label.text="Подтверди разрешение платформы в мастере Web";return}
   if(AssistantService.running||ConnectionProfile.WEB !in ConnectionProfiles.selected(s)){label.text="Включи профиль Web и останови другую службу Amen";return}
   val epoch=++generation;val useAi=ai.isChecked
   arm.isEnabled=false;stop.isEnabled=true;ai.isEnabled=false;modelButton.isEnabled=false;inspect.isEnabled=false;pin.isEnabled=false;favorites.isEnabled=false;rotate.isEnabled=false;chatSettings.isEnabled=false;savedButton.isEnabled=false;retry.isEnabled=false
@@ -688,7 +689,7 @@ class TelegramWebActivity:Activity(){
      delay(1200)
      val version=LearnedManuals(s).revision()
      if(version!=manualVersion){manualVersion=version;dialogue.clear();onlineSession.clearContext();groupDialogue.clearHelp()}
-     if(AssistantService.running||ConnectionProfile.WEB !in ConnectionProfiles.selected(s))error("Web отключён или запущена другая служба Amen")
+     if(!s.flag("consent_platform_permission")||!WebPrivacyPolicy.ready(s)||AssistantService.running||ConnectionProfile.WEB !in ConnectionProfiles.selected(s))error("Web отключён, разрешение изменилось или запущена другая служба Amen")
      if(!allowedSaved(first.target,first.title))error("Этот чат больше не разрешён в настройках.")
      if(rotation.isNotEmpty()&&(pendingPrivate!=null||returnGroup!=null&&checkedPrivate||returnGroup==null&&android.os.SystemClock.elapsedRealtime()-switchedAt>=WebReplyPolicy.rotationDwell(regular.size,false))){
       val dest=WebReplyPolicy.nextSelectedTarget(first.target,targets,pendingPrivate,returnGroup)

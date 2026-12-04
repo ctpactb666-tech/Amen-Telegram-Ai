@@ -94,7 +94,7 @@ class WebBackgroundService:Service(){
   val n=Notification.Builder(this,"amen_web_failure").setSmallIcon(R.drawable.ic_amen).setContentTitle("Telegram Web остановлен").setContentText(note).setStyle(Notification.BigTextStyle().bigText(note)).setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build()
   runCatching{getSystemService(NotificationManager::class.java).notify(83,n)}
  }
- private fun permitted()=running&&!stopping&&WebPrivacyPolicy.ready(s)&&s.flag("web_background_requested")&&!AssistantService.running&&ConnectionProfiles.active(s)==ConnectionProfile.WEB
+ private fun permitted()=running&&!stopping&&s.flag("consent_platform_permission")&&WebPrivacyPolicy.ready(s)&&s.flag("web_background_requested")&&!AssistantService.running&&ConnectionProfiles.active(s)==ConnectionProfile.WEB
  private fun rows()=bookmarks.all().filter{it.enabled}
  private fun allowed(row:WebBookmark)=permitted()&&rows().any{it.target==row.target&&it.title==row.title&&it.model==row.model}
  private fun model(row:WebBookmark)=row.model.ifBlank{ReplyModel.webDefault(s)}
@@ -104,7 +104,7 @@ class WebBackgroundService:Service(){
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
   if(intent?.action=="STOP"){stopping=true;s.setFlag("web_background_requested",false);s.put("web_background_error","");publish("Служба остановлена");task?.cancel();stopSelf();return START_NOT_STICKY}
   if(task?.isActive==true)return START_STICKY
-  running=true;stopping=false;status="Подключение Web";verified=false;lastCheck=0L;s.put("web_background_error","");s.put("web_background_status",status);getSystemService(NotificationManager::class.java).cancel(83);startForeground(81,notification())
+  lastReplyState.value=null;running=true;stopping=false;status="Подключение Web";verified=false;lastCheck=0L;s.put("web_background_error","");s.put("web_background_status",status);getSystemService(NotificationManager::class.java).cancel(83);startForeground(81,notification())
   if(!permitted()){s.setFlag("web_background_requested",false);reportFailure("Web не выбран, не запрошен запуск или запущен другой транспорт");stopSelf();return START_NOT_STICKY}
   task=scope.launch{
    var failures=0
@@ -285,7 +285,9 @@ class WebBackgroundService:Service(){
       if(cmd.startsWith("@manual:")&&groupDialogue.manualAnswer(row.target,cmd)!=answer)continue
       if(cmd.startsWith("@scm:")&&groupDialogue.scmAnswer(row.target,cmd)!=answer)continue
       s.putDurable(WebReplyPolicy.AUTO_SEND_LAST_KEY,System.currentTimeMillis().toString())
-      val result=send(next,if(cmd=="@private-invite")answer else onlineSession.formatReply(s,row.target,cmd,replyModel,AssistancePolicy.filter(answer),next.replyRequired),row)
+      val outgoing=if(cmd=="@private-invite")answer else onlineSession.formatReply(s,row.target,cmd,replyModel,AssistancePolicy.filter(answer),next.replyRequired)
+      val result=send(next,outgoing,row)
+      lastReplyState.value=WebReplyPreview(row.title,outgoing.take(2200),System.currentTimeMillis(),result=="submitted")
       if(!WebReplyPolicy.canContinueAfterSend(result)){sendIssue(result,row.title);if(failed||gone)connectionFailure(lastLoadError);continue}
        if(result=="submitted"){s.put("web_background_last_send_issue","");recovered()}
        if(result=="submitted"){
@@ -514,8 +516,11 @@ class WebBackgroundService:Service(){
   if(permitted()){s.log("Web: окно приложения закрыто, фоновая служба продолжает работу");web?.onResume();ensureViewport()}
   super.onTaskRemoved(rootIntent)
  }
- override fun onDestroy(){LocalEngine.requestRelease();stopping=true;running=false;verified=false;lastCheck=0L;scope.cancel();release();closeClient();if(!s.flag("web_background_requested")&&s.get("web_background_error").isBlank())status="Служба остановлена";s.put("web_background_status",status);stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()}
+ override fun onDestroy(){lastReplyState.value=null;LocalEngine.requestRelease();stopping=true;running=false;verified=false;lastCheck=0L;scope.cancel();release();closeClient();if(!s.flag("web_background_requested")&&s.get("web_background_error").isBlank())status="Служба остановлена";s.put("web_background_status",status);stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()}
  companion object{
+  data class WebReplyPreview(val chat:String,val text:String,val at:Long,val confirmed:Boolean)
+  private val lastReplyState=MutableStateFlow<WebReplyPreview?>(null)
+  val lastReply=lastReplyState.asStateFlow()
   private val previewReady=MutableStateFlow(false)
   val preview=previewReady.asStateFlow()
   @Volatile private var activeHost:WebServiceDisplay?=null
