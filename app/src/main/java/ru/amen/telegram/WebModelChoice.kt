@@ -134,7 +134,14 @@ internal class WebOnlineSession {
    val title=WebBookmarks(s).all().firstOrNull{it.enabled&&it.target==target}?.title?:return null
    if(sourceMid>0&&ChatArtifactQueue.forSource(s,target,sourceMid)!=null)return null
    if(request.kind=="image"){
-    return try{ChatArtifactQueue.add(s,title,request.kind,request.prompt,"",target,sourceMid);"Запрос на изображение сохранён для владельца. Генерация и отправка требуют его подтверждения."}catch(e:Exception){"Не удалось сохранить запрос на изображение."}
+    val autoPrompt=AutoImagePolicy.consentedPrompt(request.prompt,rule.autoImageModel)
+    return try{
+     val entry=ChatArtifactQueue.add(s,title,request.kind,autoPrompt?:request.prompt,"",target,sourceMid)
+     if(rule.canAutoImage()&&autoPrompt!=null&&sourceMid>0&&onArtifact!=null){
+      onArtifact(entry);"Запрос на изображение сохранён."
+     }else if(rule.canAutoImage())"Запрос сохранён. Для автоматической генерации напиши: Нарисуй картинку [описание]; разрешаю OpenRouter "+rule.autoImageModel
+     else "Запрос на изображение сохранён для владельца. Генерация и отправка требуют его подтверждения."
+    }catch(e:Exception){"Не удалось сохранить запрос на изображение."}
    }
    val task=when(request.kind){"xlsx"->OfficeSpreadsheet.INSTRUCTION+" Задание: "+request.prompt;"pptx"->OfficeSlides.INSTRUCTION+" Задание: "+request.prompt;else->"Подготовь только содержимое документа: "+request.prompt}
    val content=reply(context,s,target,command,task,model,conversation,name,quoted)?.removePrefix("Amen AI: ")?.trim()?:return null

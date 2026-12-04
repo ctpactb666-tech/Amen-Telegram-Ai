@@ -243,7 +243,7 @@ class WebBackgroundService:Service(){
       var rememberedQuestion:String?=null
       var preparedArtifact:ChatArtifactQueue.Entry?=null
       val jump=PrivateChatPriority.target(cmd,selected.map{it.target})
-      val answer=if(cmd.startsWith("@media:")){
+      var answer=if(cmd.startsWith("@media:")){
        val who=onlineSession.sender(cmd)?:continue
        if(!onlineSession.mediaGranted(s,row.target,who,replyModel)||!WebChatRules(s).get(row.target).openConversation()||IgnoredBotPolicy.blocked(s,row.target,who))continue
        publish("Vision читает вложение · "+row.title,true)
@@ -281,6 +281,28 @@ class WebBackgroundService:Service(){
           }
        }
       }
+      val imageRequest=preparedArtifact?.takeIf{it.kind=="image"&&!it.ready}
+      if(imageRequest!=null){
+       preparedArtifact=null
+       val rule=WebChatRules(s).get(row.target);val imageModel=rule.autoImageModel
+       val sourcePrompt=rememberedQuestion?.let{ChatArtifactPolicy.parse(it)}?.takeIf{it.kind=="image"}?.prompt
+       val who=onlineSession.sender(cmd).orEmpty()
+       val stillAllowed={allowed(row)&&ActivityGate.allowed(s)&&replyModel==model(row)&&WebChatRules(s).get(row.target).let{it.canAutoImage()&&it.autoImageModel==imageModel}&&VisionTools.generationAllowed(s)&&!IgnoredBotPolicy.blocked(s,row.target,who)&&System.currentTimeMillis()-next.stamp<=WebReplyPolicy.MAX_RESPONSE_AGE_MS&&(if(cmd.startsWith("@group:"))groupDialogue.query(row.target,cmd)!=null else cmd.startsWith("@text:")&&row.target in consent)&&(WebModelChoice.online(replyModel)==null||onlineSession.granted(s,row.target,who,replyModel))}
+       if(stillAllowed()&&sourcePrompt!=null&&AutoImagePolicy.consentedPrompt(sourcePrompt,imageModel)==imageRequest.prompt&&call("artifactVerify",next.expected().toString())=="verified"&&withContext(Dispatchers.IO){ChatArtifactQueue.beginImage(s,imageRequest,row.target,next.mid)}){
+        publish("AI создаёт изображение · "+row.title,true)
+        try{
+         val file=withContext(Dispatchers.IO){VisionTools.generate(applicationContext,s,imageModel,imageRequest.prompt,null,automatic=true,beforeRequest={permitted()&&WebChatRules(s).get(row.target).let{it.canAutoImage()&&it.autoImageModel==imageModel}&&System.currentTimeMillis()-next.stamp<=WebReplyPolicy.MAX_RESPONSE_AGE_MS})}
+         val ready=withContext(Dispatchers.IO){ChatArtifactQueue.finishAutoImage(s,imageRequest.id,file.name)}
+         if(ready!=null&&stillAllowed()){
+          preparedArtifact=ready;answer="Изображение создано."
+         }else answer="Изображение сохранено для проверки владельцем."
+        }catch(e:CancellationException){throw e}catch(e:Exception){
+         withContext(Dispatchers.IO){ChatArtifactQueue.finishAutoImage(s,imageRequest.id,null)}
+         answer="Не удалось завершить генерацию. Запрос сохранён для проверки владельцем; автоматического повтора не будет."
+         alert("Генерация изображения требует проверки","Проверь лимит, модель и расходы OpenRouter.")
+        }
+       }else answer="Автоматическая генерация недоступна. Запрос сохранён для владельца."
+      }
       val wait=WebReplyPolicy.autoReplyWait(observedElapsed,android.os.SystemClock.elapsedRealtime(),System.currentTimeMillis(),s.get(WebReplyPolicy.AUTO_SEND_LAST_KEY).toLongOrNull()?:0L)
       if(wait>0L){publish("Пауза отправки · "+row.title,true);delay(wait)}
       currentCoroutineContext().ensureActive()
@@ -294,13 +316,13 @@ class WebBackgroundService:Service(){
       s.putDurable(WebReplyPolicy.AUTO_SEND_LAST_KEY,System.currentTimeMillis().toString())
       val outgoing=if(cmd=="@private-invite")answer else onlineSession.formatReply(s,row.target,cmd,replyModel,AssistancePolicy.filter(answer),next.replyRequired)
       val artifact=preparedArtifact
-      if(artifact!=null&&WebChatRules(s).get(row.target).canAutoSendDocument()){
+      if(artifact!=null&&WebChatRules(s).get(row.target).let{if(artifact.kind=="image")it.canAutoImage() else it.canAutoSendDocument()}){
        val who=onlineSession.sender(cmd).orEmpty()
-       val guard={allowed(row)&&ActivityGate.allowed(s)&&replyModel==model(row)&&WebChatRules(s).get(row.target).canAutoSendDocument()&&!IgnoredBotPolicy.blocked(s,row.target,who)&&System.currentTimeMillis()-next.stamp<=WebReplyPolicy.MAX_RESPONSE_AGE_MS&&(if(cmd.startsWith("@group:"))groupDialogue.query(row.target,cmd)!=null else cmd.startsWith("@text:")&&row.target in consent)&&(WebModelChoice.online(replyModel)==null||onlineSession.granted(s,row.target,who,replyModel))}
+       val guard={allowed(row)&&ActivityGate.allowed(s)&&replyModel==model(row)&&WebChatRules(s).get(row.target).let{rule->if(artifact.kind=="image")rule.canAutoImage()&&VisionTools.generationAllowed(s)&&rememberedQuestion?.let{ChatArtifactPolicy.parse(it)}?.let{AutoImagePolicy.consentedPrompt(it.prompt,rule.autoImageModel)}==artifact.prompt else rule.canAutoSendDocument()}&&!IgnoredBotPolicy.blocked(s,row.target,who)&&System.currentTimeMillis()-next.stamp<=WebReplyPolicy.MAX_RESPONSE_AGE_MS&&(if(cmd.startsWith("@group:"))groupDialogue.query(row.target,cmd)!=null else cmd.startsWith("@text:")&&row.target in consent)&&(WebModelChoice.online(replyModel)==null||onlineSession.granted(s,row.target,who,replyModel))}
        val result=try{sendArtifact(next,row,artifact,guard)}catch(e:CancellationException){throw e}catch(e:Exception){"file-unconfirmed"}
        withContext(Dispatchers.IO){ChatArtifactQueue.delivery(s,artifact.id,if(result=="submitted")"submitted" else "uncertain")}
        lastReplyState.value=WebReplyPreview(row.title,artifact.file,System.currentTimeMillis(),result=="submitted")
-       if(result=="submitted"){s.put("web_background_last_send_issue","");recovered();publish("Документ обнаружен в чате · "+row.title,true)}else{val reason=ArtifactDeliveryPolicy.reason(result)+" · файл сохранён. Проверь чат перед повторной отправкой.";s.put("web_background_last_send_issue",reason);s.setFlag("web_background_requested",false);throw ManualConnection(reason)}
+       if(result=="submitted"){s.put("web_background_last_send_issue","");recovered();publish("Файл обнаружен в чате · "+row.title,true)}else{val reason=ArtifactDeliveryPolicy.reason(result)+" · файл сохранён. Проверь чат перед повторной отправкой.";s.put("web_background_last_send_issue",reason);s.setFlag("web_background_requested",false);throw ManualConnection(reason)}
        continue
       }
       val result=send(next,outgoing,row)
@@ -479,7 +501,7 @@ class WebBackgroundService:Service(){
   throw RetryConnection(detail)
  }
  private suspend fun sendArtifact(next:Snap,row:WebBookmark,entry:ChatArtifactQueue.Entry,guard:()->Boolean):String{
-  if(!guard()||entry.peer!=row.target.peer||entry.topic!=row.target.topic||entry.route!=row.target.route||entry.title!=row.title||entry.kind !in listOf("pdf","txt","docx","xlsx","pptx")||!ChatArtifactQueue.validFile(entry.kind,entry.file))return "file-target-changed"
+  if(!guard()||entry.peer!=row.target.peer||entry.topic!=row.target.topic||entry.route!=row.target.route||entry.title!=row.title||entry.kind !in listOf("pdf","txt","docx","xlsx","pptx","image")||!ChatArtifactQueue.validFile(entry.kind,entry.file))return "file-target-changed"
   val file=withContext(Dispatchers.IO){ArtifactStorage.find(applicationContext,entry.file)}?:return "file-missing"
   if(!file.isFile||file.length() !in 1L..8*1024*1024L)return "file-size"
   if(!guard()||!withContext(Dispatchers.IO){ChatArtifactQueue.claim(s,entry,row.target,next.mid)})return "file-already-claimed"

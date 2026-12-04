@@ -37,11 +37,12 @@ internal object ImageBudget{
   check(!hasLimit||keyRemaining!=null){"Не удалось проверить остаток лимита ключа"}
   return KeyStatus(ImageBudgetPolicy.money(o.optDouble("usage_daily",Double.NaN)),listOfNotNull(keyRemaining,remaining).minOrNull(),hasLimit||remaining!=null)
  }
- @Synchronized fun claim(s:Store,key:String):String{
+ @Synchronized fun claim(s:Store,key:String,automatic:Boolean=false):String{
   val x=snapshot(s)
   check(!x.pending){"Предыдущая попытка не завершена. Проверь расходы в OpenRouter."}
   check(x.attempts<max(s)){"Дневной лимит попыток исчерпан"}
   val info=keyStatus(key)
+  check(!automatic||info.hasLimit&&info.remaining!=null){"Для автоматической генерации нужен ограниченный API-ключ OpenRouter"}
   check(ImageBudgetPolicy.canStart(x.attempts,max(s),info.daily,cents(s),info.remaining)){"Дневной порог расходов достигнут или расходы ключа не подтверждены"}
   val ticket=x.day+":"+(x.attempts+1)
   save(s,x.copy(attempts=x.attempts+1,pending=true));return ticket

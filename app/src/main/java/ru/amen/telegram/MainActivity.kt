@@ -1215,8 +1215,8 @@ class MainActivity:ComponentActivity(){
  visibleRequests.forEach{item->
   val readyFile=if(item.ready)ArtifactStorage.find(this@MainActivity,item.file) else null
   val available=readyFile?.isFile==true
-  Tile(item.title,item.kind.uppercase()+" · "+(if(item.delivery=="submitted")"Отправка обнаружена" else if(item.delivery=="attempting"&&webRunning)"Отправка начата" else if(item.delivery in listOf("attempting","uncertain"))"Нужна проверка отправки" else if(available)"Готов к проверке" else if(item.ready)"Файл отсутствует в хранилище" else "Ожидает подтверждения")+"\n"+item.prompt)
-  if(item.kind=="image"&&!item.ready)Action("Подготовить изображение",!busy){question=item.prompt;attached=null;fileResult=null;imageRequestId=item.id;mediaOpen=true;status="Запрос выбран · проверь описание и модель"}
+  Tile(item.title,item.kind.uppercase()+" · "+(if(item.delivery=="submitted")"Отправка обнаружена" else if(item.delivery=="generating"&&webRunning)"Создаётся изображение" else if(item.delivery in listOf("generating","generation-review"))"Проверь генерацию и расходы" else if(item.delivery=="attempting"&&webRunning)"Отправка начата" else if(item.delivery in listOf("attempting","uncertain"))"Нужна проверка отправки" else if(available)"Готов к проверке" else if(item.ready)"Файл отсутствует в хранилище" else "Ожидает подтверждения")+"\n"+item.prompt)
+  if(item.kind=="image"&&!item.ready&&item.delivery!="generating")Action("Подготовить изображение",!busy&&!webRunning){question=item.prompt;attached=null;fileResult=null;imageRequestId=item.id;mediaOpen=true;status="Запрос выбран · проверь описание и модель"}
   if(available)Action("Выбрать готовый файл",!busy&&!webRunning){
    val selected=checkNotNull(readyFile);fileResult=selected;fileType=AmenFiles.mime(selected);imageRequestId=null;status="Готов к ручной отправке в "+item.title
   }
@@ -1250,13 +1250,14 @@ class MainActivity:ComponentActivity(){
  }
  Action("Повернуть фото на 90° · бесплатно",!busy&&attached!=null){val uri=attached!!;scope.launch{workBusy=true;try{fileResult=withContext(Dispatchers.IO){AmenFiles.rotate(this@MainActivity,uri)};fileType="image/jpeg";status="Фото готово"}catch(e:Exception){status="Не удалось обработать фото"}finally{workBusy=false}}}
  AmenSection("Генерация изображений","Модель, расходы и разрешения")
- ImageBudgetPanel(s,!busy)
+ ImageBudgetPanel(s,!busy&&!webRunning)
  OutlinedTextField(imageModel,{imageModel=it.take(180)},label={Text("Модель генерации OpenRouter")},placeholder={Text("ID модели из каталога")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+ Action("Сохранить модель для настроек чатов",!busy&&!webRunning&&AutoImagePolicy.validModel(imageModel.trim())){work{s.putDurable("image_generation_model",imageModel.trim());"Модель сохранена. Разреши автогенерацию отдельно в правилах чата."}}
  Action("Загрузить каталог моделей изображений",!busy){scope.launch{workBusy=true;try{imageCatalog=withContext(Dispatchers.IO){VisionTools.imageModels()};catalogVisible=true;status="Найдено моделей: "+imageCatalog.size}catch(e:CancellationException){throw e}catch(e:Exception){status="Каталог недоступен: "+Api.errorMessage(e)}finally{workBusy=false}}}
  if(catalogVisible)AlertDialog(onDismissRequest={catalogVisible=false},title={Text("Модель изображений")},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState())){imageCatalog.forEach{model->TextButton(onClick={imageModel=model;catalogVisible=false}){Text(model)}}}},confirmButton={TextButton(onClick={catalogVisible=false}){Text("Закрыть")}})
  Text("Генерация и AI-редактирование могут расходовать баланс OpenRouter. Без отдельного подтверждения не запускаются.",fontSize=12.sp,color=AmenMuted)
  if(!VisionTools.generationAllowed(s))Tile("Генерация отключена","Текущий режим моделей запрещает платные запросы. PDF, TXT и поворот фото доступны бесплатно.")
- Action("Создать / изменить изображение",!busy&&VisionTools.generationAllowed(s)&&question.isNotBlank()&&imageModel.isNotBlank()){confirmImage=true}
+ Action("Создать / изменить изображение",!busy&&!webRunning&&VisionTools.generationAllowed(s)&&question.isNotBlank()&&imageModel.isNotBlank()){confirmImage=true}
  if(confirmImage)AlertDialog(onDismissRequest={confirmImage=false},title={Text("Разрешить платный запрос?")},text={Text("Запрос будет отправлен OpenRouter: "+imageModel+". Выбранное фото, если есть, станет референсом. Проверь цену и разрешение на передачу данных. Запрос может стоить денег. Дневной порог расходов проверяется перед запуском. Уже начатый запрос может его превысить. При неопределённом результате запрос не повторяется автоматически.")},confirmButton={TextButton(onClick={
   confirmImage=false;val model=imageModel.trim();val prompt=question;val source=attached;val requestId=imageRequestId
   scope.launch{workBusy=true;status="";try{fileResult=withContext(Dispatchers.IO){

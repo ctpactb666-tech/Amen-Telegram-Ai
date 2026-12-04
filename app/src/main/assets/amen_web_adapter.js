@@ -608,8 +608,9 @@ let artifactIntent=null;
 function artifactBound(expected,name){
  return artifactIntent&&artifactIntent.name===name&&artifactIntent.mid===expected?.mid&&artifactIntent.peer===expected?.peer&&artifactIntent.topic===expected?.topic&&artifactIntent.route===expected?.route;
 }
+function artifactVerify(expected){return /^@(text|group):/.test(expected?.command||"")&&verified(expected,false)?"verified":"target-changed";}
 function artifactOpen(expected,name){
- if(!/^amen-[a-f0-9]{8}\.(pdf|docx|txt|xlsx|pptx)$/.test(name)||!/^@(text|group):/.test(expected?.command||''))return 'invalid-file';
+ if(!/^amen-[a-f0-9]{8}\.(pdf|docx|txt|xlsx|pptx|png|jpg|webp)$/.test(name)||!/^@(text|group):/.test(expected?.command||''))return 'invalid-file';
  const c=verified(expected,false);if(!c)return 'target-changed';
  if(composerGuard(c,expected)||normalize(c.input.innerText||c.input.textContent)||c.input.querySelector('img,video,svg,[data-document-id]'))return 'unsafe-composer';
  if(Array.from(document.querySelectorAll('.btn-menu.active,.btn-menu-item')).some(visible))return 'menu-already-open';
@@ -664,5 +665,5 @@ function artifactConfirm(expected,name){
  }
  return 'pending';
 }
-return {snapshot,send,prepare,commit,inspect,navigate,diagnose,voiceRead,openSavedRoute,prepareNotice,commitNotice,confirmSent,afterSend,recoverDraft,catchUp,openReply,replyState,mediaRead,retrySavedRoute,artifactOpen,artifactChoose,artifactPickerCheck,artifactCommit,artifactConfirm};
+return {snapshot,send,prepare,commit,inspect,navigate,diagnose,voiceRead,openSavedRoute,prepareNotice,commitNotice,confirmSent,afterSend,recoverDraft,catchUp,openReply,replyState,mediaRead,retrySavedRoute,artifactOpen,artifactChoose,artifactPickerCheck,artifactCommit,artifactConfirm,artifactVerify};
 })()

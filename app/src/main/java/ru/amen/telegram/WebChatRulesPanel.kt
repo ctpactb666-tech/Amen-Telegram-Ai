@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.sp
  var documents by remember(t){mutableStateOf(initial.documents)}
  var images by remember(t){mutableStateOf(initial.images)}
  var autoSend by remember(t){mutableStateOf(initial.autoSendDocuments)}
+ var autoImageModel by remember(t){mutableStateOf(initial.autoImageModel)}
+ val configuredImage=s.get("image_generation_model").takeIf{AutoImagePolicy.validModel(it)}.orEmpty()
  val packs=remember(t){runCatching{LearnedManuals(s).active()}.getOrDefault(emptyList())}
  AmenSection("Назначение чата","Выбери, на какие вопросы отвечать")
  val options=listOf("general" to "Свободная беседа","scm" to "Помощь SCM Bot","clients" to "Клиенты / компьютеры","custom" to "Свои темы")
@@ -25,9 +27,16 @@ import androidx.compose.ui.unit.sp
  if(custom)packs.forEach{pack->Row(verticalAlignment=Alignment.CenterVertically){Checkbox(pack.id in selected,{v->selected=if(v)selected+pack.id else selected-pack.id},enabled=enabled);Text(pack.title,fontSize=12.sp)}}
  AmenSection("Создание файлов","Дополнительные возможности этого чата")
  Row(verticalAlignment=Alignment.CenterVertically){Checkbox(documents,{documents=it;if(!it)autoSend=false},enabled=enabled);Text("Разрешить создание PDF / TXT / DOCX / XLSX / PPTX",fontSize=12.sp)}
- Row(verticalAlignment=Alignment.CenterVertically){Checkbox(images,{images=it},enabled=enabled);Text("Принимать запросы на изображения",fontSize=12.sp)}
+ Row(verticalAlignment=Alignment.CenterVertically){Checkbox(images,{images=it;if(!it)autoImageModel=""},enabled=enabled);Text("Принимать запросы на изображения",fontSize=12.sp)}
  Row(verticalAlignment=Alignment.CenterVertically){Checkbox(autoSend,{autoSend=it},enabled=enabled&&documents&&mode!="scm");Text("Автоотправка документов · экспериментально",fontSize=12.sp)}
- Text("PDF, TXT, DOCX, XLSX и PPTX могут отправляться фоновой службой только в исходный чат. При неполученном подтверждении автоматического повтора нет. Изображения требуют ручного подтверждения и отправки.",fontSize=12.sp,color=AmenMuted)
+ Row(verticalAlignment=Alignment.CenterVertically){Checkbox(autoImageModel.isNotBlank(),{autoImageModel=if(it)configuredImage else ""},enabled=enabled&&images&&mode!="scm"&&configuredImage.isNotBlank());Text("Автогенерация и отправка изображений · экспериментально",fontSize=12.sp)}
+ if(autoImageModel.isNotBlank()){
+  Text("Модель этого чата: "+autoImageModel,fontSize=12.sp,color=AmenGreen)
+  Text("Команда участника: Нарисуй картинку кота; разрешаю OpenRouter "+autoImageModel,fontSize=11.sp,color=AmenMuted)
+  if(configuredImage.isNotBlank()&&configuredImage!=autoImageModel)TextButton(enabled=enabled,onClick={autoImageModel=configuredImage}){Text("Использовать новую модель")}
+ }
+ if(configuredImage.isBlank())Text("Сначала сохрани модель изображений в разделе «Документы и медиа».",fontSize=11.sp,color=AmenMuted)
+ Text("Автогенерация требует явного согласия участника на передачу описания в указанную модель OpenRouter, платного режима и проверенного лимита API-ключа. Отправка изображений как файлов — только в исходный чат. Без автоматического повтора.",fontSize=12.sp,color=AmenMuted)
  Text("Справка — локально. Обычная беседа — после согласия. Правила применяются только к этому чату или топику.",fontSize=11.sp,color=AmenMuted)
- AmenGradientButton("Сохранить правила",enabled&&(mode!="custom"||topics.isNotBlank()||selected.isNotEmpty())){rules.save(t,ChatRule(mode,topics,selected,custom,documents,images,autoSend&&documents&&mode!="scm"));onSaved()}
+ AmenGradientButton("Сохранить правила",enabled&&(mode!="custom"||topics.isNotBlank()||selected.isNotEmpty())){rules.save(t,ChatRule(mode,topics,selected,custom,documents,images,autoSend&&documents&&mode!="scm",autoImageModel.takeIf{images&&mode!="scm"}.orEmpty()));onSaved()}
 }

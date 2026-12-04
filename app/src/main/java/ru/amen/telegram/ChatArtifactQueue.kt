@@ -49,8 +49,19 @@ internal object ChatArtifactQueue {
  }
  @Synchronized fun completeImage(s:Store,id:String,file:String){
   require(file.isNotBlank()&&validFile("image",file))
-  val items=all(s);check(items.any{it.id==id&&it.kind=="image"&&!it.ready}){"Запрос уже обработан или истёк"}
-  save(s,items.map{if(it.id==id)it.copy(file=file) else it})
+  val items=all(s);check(items.any{it.id==id&&it.kind=="image"&&!it.ready&&it.delivery!="generating"}){"Запрос уже обработан или истёк"}
+  save(s,items.map{if(it.id==id)it.copy(file=file,delivery="ready") else it})
+ }
+ @Synchronized fun beginImage(s:Store,entry:Entry,target:WebReplyPolicy.Target,mid:Long):Boolean{
+  val items=all(s);val current=items.firstOrNull{it.id==entry.id}?:return false
+  if(current!=entry||!AutoImagePolicy.claimable(current,target,mid))return false
+  save(s,items.map{if(it.id==entry.id)it.copy(delivery="generating") else it});return true
+ }
+ @Synchronized fun finishAutoImage(s:Store,id:String,file:String?):Entry?{
+  require(file==null||file.isNotBlank()&&validFile("image",file))
+  val items=all(s);val current=items.firstOrNull{it.id==id&&it.kind=="image"&&it.delivery=="generating"}?:return null
+  val next=current.copy(file=file.orEmpty(),delivery=if(file==null)"generation-review" else "ready")
+  save(s,items.map{if(it.id==id)next else it});return next
  }
  @Synchronized fun forSource(s:Store,target:WebReplyPolicy.Target,mid:Long):Entry?=all(s).firstOrNull{ArtifactDeliveryPolicy.sameSource(it,target,mid)}
  @Synchronized fun claim(s:Store,entry:Entry,target:WebReplyPolicy.Target,mid:Long):Boolean{
