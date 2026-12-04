@@ -29,6 +29,8 @@ class WebBackgroundService:Service(){
  private var stopping=false
  private var lastLoadError=""
  private var terminalHttp=false
+ private var stableSince=0L
+ private var networkAlert=false
  private data class Upload(val expected:String,val file:java.io.File,val guard:()->Boolean,var claimed:Boolean=false,var supplied:Boolean=false)
  private var pendingUpload:Upload?=null
  private var lastAlertAt=0L
@@ -107,7 +109,7 @@ class WebBackgroundService:Service(){
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
   if(intent?.action=="STOP"){stopping=true;s.setFlag("web_background_requested",false);s.put("web_background_error","");publish("Служба остановлена");task?.cancel();stopSelf();return START_NOT_STICKY}
   if(task?.isActive==true)return START_STICKY
-  lastReplyState.value=null;running=true;stopping=false;status="Подключение Web";verified=false;lastCheck=0L;s.put("web_background_error","");s.put("web_background_status",status);getSystemService(NotificationManager::class.java).cancel(83);startForeground(81,notification())
+  lastReplyState.value=null;recoveryState.value=null;stableSince=0L;networkAlert=false;running=true;stopping=false;status="Подключение Web";verified=false;lastCheck=0L;s.put("web_background_error","");s.put("web_background_status",status);getSystemService(NotificationManager::class.java).cancel(83);startForeground(81,notification())
   if(!permitted()){s.setFlag("web_background_requested",false);reportFailure("Web не выбран, не запрошен запуск или запущен другой транспорт");stopSelf();return START_NOT_STICKY}
   task=scope.launch{
    var failures=0
@@ -115,25 +117,31 @@ class WebBackgroundService:Service(){
     val session=SessionState(s)
     while(isActive&&permitted()){
      try{
+      awaitNetwork()
+      if(!permitted())break
       runSession(session)
       break
      }catch(e:CancellationException){throw e}
      catch(e:RetryConnection){
       closeClient();release()
       if(!permitted())break
-      failures=(failures+1).coerceAtMost(8)
+      val now=android.os.SystemClock.elapsedRealtime()
+      failures=WebReplyPolicy.recoveryFailures(failures,stableSince,now);stableSince=0L
       val wait=WebReplyPolicy.recoveryDelay(failures)
       val reason=(e.message?:"Нет связи").take(160)
       s.put("web_background_error",reason)
-      publish("Ожидание связи · "+reason+" · повтор через "+wait/1000+" с")
+      networkAlert=true
       alert("Потеря связи",reason+" · выполняется переподключение")
+      recoveryState.value=RecoveryStatus(reason,failures,now+wait,false)
+      publish("Ожидание связи · "+reason+" · повтор через "+wait/1000+" с")
+      // Honor the full backoff even if Android changes network.
       delay(wait)
      }
     }
    }catch(e:CancellationException){throw e}
    catch(e:Exception){reportFailure(e.message?:"Web остановлен; требуется проверка")}
    finally{
-    release();verified=false
+    release();verified=false;recoveryState.value=null
     if(currentCoroutineContext().isActive&&!stopping){
      s.setFlag("web_background_requested",false)
      if(!s.flag("consent_platform_permission"))reportFailure("Автоматизация остановлена: разрешение отозвано")
@@ -142,6 +150,17 @@ class WebBackgroundService:Service(){
    }
   }
   return START_STICKY
+ }
+ private suspend fun awaitNetwork(){
+  var wait=2000L
+  while(currentCoroutineContext().isActive&&permitted()&&NetworkRecovery.snapshot(applicationContext).offline){
+   release();stableSince=0L
+   recoveryState.value=RecoveryStatus("Нет сети Android",0,0L,true)
+   publish("Нет сети Android · ожидаю подключения")
+   if(!networkAlert){networkAlert=true;alert("Потеря связи","Интернет недоступен. Служба ожидает восстановления сети.")}
+   delay(wait);wait=NetworkRecoveryPolicy.waitMillis(wait)
+  }
+  if(permitted())recoveryState.value=null
  }
  private suspend fun runSession(session:SessionState){
   var lastResourceCheck=0L
@@ -163,6 +182,7 @@ class WebBackgroundService:Service(){
   check(WebReplyPolicy.selectedTargetsReady(regular)){"Выбери хотя бы один личный чат, группу или топик."}
   var row=selected.first{it.target==regular.first()}
   var current=connectInitial(row)
+  stableSince=android.os.SystemClock.elapsedRealtime()
   s.put("web_background_error","")
   if(!baselines.containsKey(row.target))baselines[row.target]=0L
   var switched=android.os.SystemClock.elapsedRealtime()
@@ -188,7 +208,7 @@ class WebBackgroundService:Service(){
     if(failed||gone)connectionFailure(lastLoadError.ifBlank{"Сбой WebView или загрузки Telegram"})
     if(NetworkRecovery.snapshot(applicationContext).offline)throw RetryConnection("Нет сети Android")
     check(allowed(row)){"Разрешения или модель изменились. Перезапусти службу."}
-    if(!ActivityGate.allowed(s)){publish("Пауза по расписанию");consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear();continue}
+    if(!ActivityGate.allowed(s)){stableSince=0L;publish("Пауза по расписанию");consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear();continue}
     val now=android.os.SystemClock.elapsedRealtime()
     if(pendingPrivate!=null||returnGroup!=null&&checkedPrivate||returnGroup==null&&now-switched>=WebReplyPolicy.rotationDwell(regular.size,idleDelay()>3000)){
      val available=targets.filter{(skipped[it]?:0L)<=now||it==row.target||it==returnGroup}
@@ -221,6 +241,7 @@ class WebBackgroundService:Service(){
     val next=read(current,last,armed,true,row.target in consent,s.flag("web_voice_premium",true)&&(voiceConsent[row.target]?:0L)>System.currentTimeMillis(),groupDialogue.settings(row.target,model(row),onlineSession,true))
     if(next==null||next.target!=row.target||next.title!=row.title){
      if(next!=null){consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear()}
+     stableSince=0L
      publish("Web не подтверждает чат · ожидание")
      current=awaitTarget(row);continue
     }
@@ -228,7 +249,8 @@ class WebBackgroundService:Service(){
     if(next.pending){publish("Распознаю согласие · "+row.title,true);if(returnGroup!=null&&android.os.SystemClock.elapsedRealtime()-switched>15000L)checkedPrivate=true;continue}
     if(returnGroup!=null)checkedPrivate=true
     publish("Чат проверен · "+row.title,true)
-    if(lastAlertKind=="Потеря связи")recovered()
+    if(stableSince==0L)stableSince=android.os.SystemClock.elapsedRealtime()
+    if(networkAlert){networkAlert=false;s.put("web_background_error","");if(lastAlertKind=="Потеря связи")recovered()}
     if(WebReplyPolicy.eligible(row.target,next.target,next.mid,last,next.stamp,armed,System.currentTimeMillis())){
      baselines[row.target]=next.mid
      if(next.observedBotId.isNotBlank()){IgnoredBotPolicy.learn(s,next.observedBotId);continue}
@@ -380,10 +402,10 @@ class WebBackgroundService:Service(){
    }
    webViewClient=object:WebViewClient(){
     override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest):Boolean{if(!request.isForMainFrame)return false;val u=request.url;return u.scheme!="https"||u.host!="web.telegram.org"||u.port !in listOf(-1,443)||!u.path.orEmpty().startsWith("/k/")}
-    override fun onPageStarted(view:WebView,url:String?,favicon:android.graphics.Bitmap?){loading=true}
-    override fun onPageFinished(view:WebView,url:String?){loading=false;CookieManager.getInstance().flush()}
-    override fun onReceivedError(view:WebView,request:WebResourceRequest,error:WebResourceError){if(request.isForMainFrame){lastLoadError="Ошибка сети Web: "+error.errorCode;failed=true;loading=false}}
-    override fun onReceivedHttpError(view:WebView,request:WebResourceRequest,errorResponse:WebResourceResponse){if(request.isForMainFrame){lastLoadError=WebReplyPolicy.httpFailure(errorResponse.statusCode);terminalHttp=WebReplyPolicy.requiresManualHttp(errorResponse.statusCode);failed=true;loading=false}}
+    override fun onPageStarted(view:WebView,url:String?,favicon:android.graphics.Bitmap?){if(web===view){loading=true;stableSince=0L}}
+    override fun onPageFinished(view:WebView,url:String?){if(web===view){loading=false;CookieManager.getInstance().flush()}}
+    override fun onReceivedError(view:WebView,request:WebResourceRequest,error:WebResourceError){if(web===view&&request.isForMainFrame&&!terminalHttp){lastLoadError="Ошибка сети Web: "+error.errorCode;failed=true;loading=false}}
+    override fun onReceivedHttpError(view:WebView,request:WebResourceRequest,errorResponse:WebResourceResponse){if(web===view&&request.isForMainFrame&&!terminalHttp){lastLoadError=WebReplyPolicy.httpFailure(errorResponse.statusCode);terminalHttp=WebReplyPolicy.requiresManualHttp(errorResponse.statusCode);failed=true;loading=false}}
     override fun onRenderProcessGone(view:WebView,detail:RenderProcessGoneDetail):Boolean{
      if(web===view){web=null;gone=true;failed=true;lastLoadError="Процесс WebView завершён Android";previewReady.value=false}
      (view.parent as? ViewGroup)?.removeView(view);view.destroy();return true
@@ -452,6 +474,7 @@ class WebBackgroundService:Service(){
  }
  private suspend fun connectInitial(row:WebBookmark):Snap{
   var reason="Web ещё не подтвердил чат"
+  awaitNetwork()
   repeat(WebReplyPolicy.CONNECT_ATTEMPTS){index->
    currentCoroutineContext().ensureActive()
    check(allowed(row)){"Разрешение чата изменилось"}
@@ -459,7 +482,7 @@ class WebBackgroundService:Service(){
     publish("Переподключение "+(index+1)+"/"+WebReplyPolicy.CONNECT_ATTEMPTS+" · "+reason)
     delay(WebReplyPolicy.connectDelay(index))
    }
-   if(NetworkRecovery.snapshot(applicationContext).offline){reason="Нет сети Android";return@repeat}
+   if(NetworkRecovery.snapshot(applicationContext).offline)throw RetryConnection("Нет сети Android")
    closeClient()
    try{
     acquire(60000L)
@@ -486,11 +509,12 @@ class WebBackgroundService:Service(){
    currentCoroutineContext().ensureActive()
    check(allowed(row)){"Разрешение чата изменилось"}
    if(failed||gone)connectionFailure(lastLoadError.ifBlank{"Web недоступен"})
+   if(NetworkRecovery.snapshot(applicationContext).offline)throw RetryConnection("Нет сети Android")
    val found=read();if(found!=null&&WebReplyPolicy.matchesBookmark(row.target,row.title,found.target,found.title)){publish("Чат проверен · "+row.title,true);return found}
    if(!routeOpened&&!loading){
     when(call("openSavedRoute",JSONObject.quote(row.target.route))){
      "navigation-requested","already-requested","route-in-use"->routeOpened=true
-     "draft-exists","confirmation-required"->throw RetryConnection("Открытие темы требует ручной проверки")
+     "draft-exists","confirmation-required"->throw ManualConnection("Открытие темы требует ручной проверки")
     }
    }
    if(!loading&&!retried&&android.os.SystemClock.elapsedRealtime()>=retryAt){
@@ -613,8 +637,11 @@ class WebBackgroundService:Service(){
   if(permitted()){s.log("Web: окно приложения закрыто, фоновая служба продолжает работу");web?.onResume();ensureViewport()}
   super.onTaskRemoved(rootIntent)
  }
- override fun onDestroy(){lastReplyState.value=null;LocalEngine.requestRelease();stopping=true;running=false;verified=false;lastCheck=0L;scope.cancel();release();closeClient();if(!s.flag("web_background_requested")&&s.get("web_background_error").isBlank())status="Служба остановлена";s.put("web_background_status",status);stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()}
+ override fun onDestroy(){recoveryState.value=null;lastReplyState.value=null;LocalEngine.requestRelease();stopping=true;running=false;verified=false;lastCheck=0L;scope.cancel();release();closeClient();if(!s.flag("web_background_requested")&&s.get("web_background_error").isBlank())status="Служба остановлена";s.put("web_background_status",status);stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()}
  companion object{
+  data class RecoveryStatus(val reason:String,val failures:Int,val retryAt:Long,val offline:Boolean)
+  private val recoveryState=MutableStateFlow<RecoveryStatus?>(null)
+  val recovery=recoveryState.asStateFlow()
   data class WebReplyPreview(val chat:String,val text:String,val at:Long,val confirmed:Boolean)
   private val lastReplyState=MutableStateFlow<WebReplyPreview?>(null)
   val lastReply=lastReplyState.asStateFlow()

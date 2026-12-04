@@ -32,6 +32,9 @@ object WebReplyPolicy {
  const val CONNECT_ATTEMPTS=3
  const val CONNECT_TIMEOUT_MS=45000L
  fun recoveryDelay(failures:Int)=when(failures.coerceAtLeast(1)){1->15000L;2->30000L;3->60000L;else->120000L}
+ const val STABLE_CONNECTION_MS=60000L
+ fun recoveryFailures(failures:Int,stableSince:Long,now:Long):Int=if(stableSince>0L&&now>=stableSince&&now-stableSince>=STABLE_CONNECTION_MS)1 else (failures.coerceIn(0,8)+1).coerceAtMost(8)
+ fun retrySeconds(deadline:Long,now:Long)=if(deadline<=now)0L else (deadline-now+999L)/1000L
  fun requiresManualHttp(code:Int)=code in listOf(401,403,429)
  fun previewFresh(capturedAt:Long,now:Long)=capturedAt>0L&&now>=capturedAt&&now-capturedAt<=4000L
  fun connectDelay(attempt:Int)=when(attempt){0->0L;1->5000L;else->15000L}

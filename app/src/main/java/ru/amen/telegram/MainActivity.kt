@@ -483,7 +483,7 @@ class MainActivity:ComponentActivity(){
  Surface(color=panel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,if(webFresh)AmenGreen.copy(alpha=.45f) else AmenBorder),modifier=Modifier.fillMaxWidth()){
   Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
    Box(Modifier.size(9.dp).background(if(webFresh)AmenGreen else AmenMuted,RoundedCornerShape(50)))
-   Column(Modifier.weight(1f)){Text(if(webRunning)(if(webFresh)"AI · На связи" else "AI · Подключение") else "AI · Остановлен",fontWeight=FontWeight.Bold,fontSize=14.sp);Text(webServiceStatus,fontSize=12.sp,color=AmenMuted,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis)}
+   Column(Modifier.weight(1f)){Text(if(webRunning)(if(webFresh)"AI · На связи" else "AI · Ожидание") else "AI · Остановлен",fontWeight=FontWeight.Bold,fontSize=14.sp);Text(webServiceStatus,fontSize=12.sp,color=AmenMuted,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis)}
    IconButton(onClick={webCapture=!webCapture;s.setFlag("web_capture_configured",true);s.setFlag("web_capture_allowed",webCapture);revision++}){Icon(if(webCapture)Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,contentDescription=if(webCapture)"Скриншоты разрешены" else "Скриншоты запрещены",tint=if(webCapture)AmenGreen else AmenMuted)}
   }
  }
@@ -491,6 +491,8 @@ class MainActivity:ComponentActivity(){
  var expandedPreview by rememberSaveable{mutableStateOf(false)}
  val live by WebBackgroundService.preview.collectAsState()
  val lastReply by WebBackgroundService.lastReply.collectAsState()
+ val recovery by WebBackgroundService.recovery.collectAsState()
+ if(webRunning)recovery?.let{WebRecoveryPanel(it,screenVisible)}
  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
   Column(Modifier.weight(1f)){Text("Рабочий Telegram",fontWeight=FontWeight.Bold);Text(webBookmarks.count{it.enabled}.toString()+" разрешено · только просмотр",color=AmenMuted,fontSize=11.sp)}
   TextButton(onClick={previewHidden=!previewHidden;s.setFlag("web_preview_hidden",previewHidden);expandedPreview=false}){
