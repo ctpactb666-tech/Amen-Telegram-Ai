@@ -39,10 +39,21 @@ internal object VisionTools{
   require(generationAllowed(s)){"Платная генерация запрещена текущим режимом моделей"}
   require(model.matches(Regex("[A-Za-z0-9._:/-]{1,180}"))&&prompt.isNotBlank()&&prompt.length<=2000)
   val key=s.secret("key_OpenRouter").trim();require(key.isNotBlank()){"Настрой ключ OpenRouter"}
-  val body=JSONObject().put("model",model).put("prompt",prompt)
+  val body=JSONObject().put("model",model).put("prompt",prompt).put("n",1)
   if(reference!=null)body.put("input_references",JSONArray().put(part(reference)))
-  val response=Api.request("https://openrouter.ai/api/v1/images",body,key,120000,maxResponseChars=12*1024*1024)
-  val data=response.getJSONArray("data").getJSONObject(0).getString("b64_json")
-  return AmenFiles.imageResult(c,Base64.decode(data,Base64.DEFAULT))
+  require(!AssistancePolicy.blocked(prompt)){"Запрос не поддерживается"}
+  check(ArtifactQuota.fits(ArtifactStorage.used(c),1,ArtifactStorage.limitMiB(s)*ArtifactQuota.MIB)&&ArtifactStorage.free(c)>=ArtifactQuota.MIB){"Освободи место в хранилище"}
+  val permit=ImageBudget.claim(s,key)
+  val started=android.os.SystemClock.elapsedRealtime()
+  var cost:Double?=null;var success=false
+  try{
+   val response=Api.request("https://openrouter.ai/api/v1/images",body,key,120000,maxResponseChars=12*1024*1024)
+   cost=ImageBudgetPolicy.money(response.optJSONObject("usage")?.optDouble("cost",Double.NaN))
+   val data=response.getJSONArray("data").getJSONObject(0).getString("b64_json")
+   val file=AmenFiles.imageResult(c,Base64.decode(data,Base64.DEFAULT));success=true;return file
+  }finally{
+   ImageBudget.finish(s,permit,cost)
+   if(s.flag("usage_metrics",true))runCatching{MetricsDb.get(c).record("OpenRouter",model,success,android.os.SystemClock.elapsedRealtime()-started,usd=cost)}
+  }
  }
 }
