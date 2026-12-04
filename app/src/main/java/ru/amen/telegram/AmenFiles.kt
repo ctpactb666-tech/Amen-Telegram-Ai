@@ -80,6 +80,18 @@ internal object AmenFiles{
    }
   }}
  }
+ fun pdfFrames(c:Context,uri:Uri,start:Int,count:Int):List<String>{
+  require(start>=1&&count in 1..3)
+  val fd=c.contentResolver.openFileDescriptor(uri,"r")?:error("Файл недоступен")
+  fd.use{require(it.statSize in 1L..16*1024*1024L){"PDF должен быть доступен локально и не превышать 16 МБ"};PdfRenderer(it).use{pdf->
+   require(start<=pdf.pageCount){"Страница отсутствует"}
+   return (start-1 until minOf(pdf.pageCount,start-1+count)).map{index->pdf.openPage(index).use{page->
+    val scale=minOf(2.0,1500.0/maxOf(page.width,page.height))
+    val bitmap=Bitmap.createBitmap((page.width*scale).toInt().coerceAtLeast(1),(page.height*scale).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
+    try{bitmap.eraseColor(Color.WHITE);page.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);jpeg(bitmap)}finally{bitmap.recycle()}
+   }}
+  }}
+ }
  fun jpeg(b:Bitmap):String{
   val out=ByteArrayOutputStream()
   check(b.compress(Bitmap.CompressFormat.JPEG,82,out))
