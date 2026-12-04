@@ -974,6 +974,9 @@ class MainActivity:ComponentActivity(){
  LinkTile("Исправления и примеры","Проверить и утвердить новые знания"){reviewOpen=!reviewOpen}
  if(reviewOpen)LearningReviewPanel(s){revision++}
  LinkTile("Примеры ответов",examples.count{it.enabled}.toString()+" активных · просмотр, поиск, исправления и удаление"){nav("Примеры ответов")}
+ var searchPreviewOpen by rememberSaveable{mutableStateOf(false)}
+ LinkTile("Проверить знания","Какие материалы AI найдёт по вопросу"){searchPreviewOpen=!searchPreviewOpen}
+ if(searchPreviewOpen)LearningSearchPanel(s,revision)
  LearnedManualsPanel(s,revision){revision++}
  var archiveOpen by rememberSaveable{mutableStateOf(false)}
  var archiveDelete by remember{mutableStateOf(false)}

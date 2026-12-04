@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
  var note by remember{mutableStateOf("")}
  var query by remember{mutableStateOf("")}
  var manage by remember{mutableStateOf(false)}
+ var filter by remember{mutableStateOf("Все")}
  var removeRule by remember{mutableStateOf<Pair<String,String>?>(null)}
  fun mutate(action:()->Unit){runCatching(action).onSuccess{refresh++;changed();note=""}.onFailure{note=it.message?:"Не удалось сохранить"}}
  Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -38,10 +39,13 @@ import androidx.compose.ui.unit.sp
  AmenGradientButton("+ Добавить материал"){pack=null;rule=null;editing=true}
  if(items.isNotEmpty()){
   AmenSearch(query){query=it}
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+   listOf("Все","Активные","Личные").forEach{label->FilterChip(filter==label,{filter=label},label={Text(label,fontSize=11.sp)},modifier=Modifier.weight(1f))}
+  }
   TextButton(onClick={manage=!manage;if(!manage)selected=emptySet()}){Text(if(manage)"Завершить выбор" else "Выбрать для удаления")}
  }
  if(items.isEmpty())Text("Нет методичек. Добавь свой вопрос и проверенный ответ.",color=AmenMuted)
- val visible=items.filter{it.title.contains(query,true)||it.rules.any{r->r.answer.contains(query,true)||r.questions.any{q->q.contains(query,true)}}}
+ val visible=items.filter{(when(filter){"Активные"->it.enabled;"Личные"->!it.publicUse;else->true})&&(it.title.contains(query,true)||it.rules.any{r->r.answer.contains(query,true)||r.questions.any{q->q.contains(query,true)}})}
  if(items.isNotEmpty()&&visible.isEmpty())Text("Материалы не найдены",color=AmenMuted)
  visible.forEach{m->
   Card(colors=CardDefaults.cardColors(containerColor=AmenPanel),shape=RoundedCornerShape(14.dp),border=BorderStroke(1.dp,if(m.enabled)AmenBlue.copy(alpha=.34f) else AmenBorder),modifier=Modifier.fillMaxWidth()){
