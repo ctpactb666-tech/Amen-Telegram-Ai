@@ -25,7 +25,7 @@ import java.io.File
  val scope=rememberCoroutineScope()
  fun size(n:Long)=android.text.format.Formatter.formatFileSize(c,n)
  LaunchedEffect(refresh){
-  try{val info=withContext(Dispatchers.IO){Triple(ArtifactStorage.files(c),ArtifactStorage.used(c),ArtifactStorage.free(c))};entries=info.first;used=info.second;free=info.third;selected=selected.intersect(entries.map{it.name}.toSet())}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){message="Не удалось прочитать хранилище"}
+  try{val info=withContext(Dispatchers.IO){ArtifactStorage.migrateLegacy(c);Triple(ArtifactStorage.files(c),ArtifactStorage.used(c),ArtifactStorage.free(c))};entries=info.first;used=info.second;free=info.third;selected=selected.intersect(entries.map{it.name}.toSet())}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){message="Не удалось прочитать хранилище"}
  }
  AmenSection("Хранилище AI","Документы и изображения · отдельная папка")
  Text("Занято "+size(used)+" из "+size(limit*ArtifactQuota.MIB)+" · свободно на устройстве "+size(free),fontSize=13.sp)
@@ -42,8 +42,14 @@ import java.io.File
   if(entries.isNotEmpty())TextButton(enabled=enabled&&!processing,onClick={selected=if(selected.size==entries.size)emptySet() else entries.map{it.name}.toSet()}){Text(if(selected.size==entries.size)"Снять выбор" else "Выбрать все")}
   var shown by remember{mutableIntStateOf(30)}
   entries.take(shown).forEach{file->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-   Checkbox(selected=file.name in selected,onCheckedChange={v->selected=if(v)selected+file.name else selected-file.name},enabled=enabled&&!processing)
+   Checkbox(checked=file.name in selected,onCheckedChange={v->selected=if(v)selected+file.name else selected-file.name},enabled=enabled&&!processing)
    Column(Modifier.weight(1f)){Text(file.name,fontSize=12.sp);Text(size(file.length()),fontSize=11.sp,color=AmenMuted)}
+   TextButton(enabled=!processing,onClick={runCatching{
+    val existing=checkNotNull(ArtifactStorage.find(c,file.name)){"Файл уже удалён"}
+    val uri=AmenFiles.uri(c,existing)
+    val intent=android.content.Intent(android.content.Intent.ACTION_SEND).apply{type=AmenFiles.mime(existing);putExtra(android.content.Intent.EXTRA_STREAM,uri);clipData=android.content.ClipData.newRawUri("Amen",uri);addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)}
+    c.startActivity(android.content.Intent.createChooser(intent,"Выбери Telegram и получателя"))
+   }.onFailure{message="Не удалось открыть отправку"}}){Text("Отправить",fontSize=11.sp)}
   }}
   if(entries.size>shown)TextButton(onClick={shown+=30}){Text("Показать ещё")}
   OutlinedButton(onClick={confirm=true},enabled=enabled&&!processing&&selected.isNotEmpty(),modifier=Modifier.fillMaxWidth()){Text("Удалить выбранные ("+selected.size+")")}

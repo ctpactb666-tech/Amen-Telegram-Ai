@@ -17,7 +17,11 @@ internal object ArtifactStorage{
  fun limitMiB(s:Store)=ArtifactQuota.limit(s.get("artifact_storage_mib").toIntOrNull()?:2048)
  fun setLimit(s:Store,mib:Int){require(mib in ArtifactQuota.choices);s.putDurable("artifact_storage_mib",mib.toString())}
  private fun validFiles(dir:File)=dir.listFiles().orEmpty().filter{it.isFile&&ArtifactQuota.valid(it.name)}
- @Synchronized fun files(c:Context):List<File>=(validFiles(dir(c))+validFiles(legacy(c))).distinctBy{it.name}.sortedByDescending{it.lastModified()}
+ @Synchronized fun files(c:Context):List<File> = (validFiles(dir(c))+validFiles(legacy(c))).distinctBy{it.name}.sortedByDescending{it.lastModified()}
+ @Synchronized fun migrateLegacy(c:Context){
+  val destination=dir(c)
+  validFiles(legacy(c)).forEach{old->val next=File(destination,old.name);if(!next.exists())old.renameTo(next)}
+ }
  @Synchronized fun used(c:Context)=files(c).sumOf{it.length()}
  fun free(c:Context)=dir(c).usableSpace
  @Synchronized fun find(c:Context,name:String):File?{
