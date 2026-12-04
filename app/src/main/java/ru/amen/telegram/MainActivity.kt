@@ -66,7 +66,7 @@ class MainActivity:ComponentActivity(){
  override fun onStart(){super.onStart();screenVisible=true}
  override fun onStop(){screenVisible=false;super.onStop()}
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);Store(this).let{if(!it.flag("web_capture_v2")){it.setFlag("web_capture_allowed",true);it.setFlag("web_capture_configured",true);it.setFlag("web_capture_v2",true)};if(!it.flag("web_dialog_v3")){it.setFlag("web_address_conversation",true);it.setFlag("web_dialog_v3",true)};if(!it.flag("background_defaults_v1")){it.setFlag("web_background_wake",true);it.setFlag("bot_recovery",true);it.setFlag("background_defaults_v1",true)}};setContent{
- MaterialTheme(colorScheme=darkColorScheme(primary=cyan,onPrimary=Color(0xFF071429),secondary=violet,secondaryContainer=Color(0xFF30234F),onSecondaryContainer=AmenWhite,background=bg,onBackground=AmenWhite,surface=panel,onSurface=AmenWhite,surfaceVariant=Color(0xFF1B2742),onSurfaceVariant=AmenMuted,outline=AmenBorder),typography=Typography(bodyLarge=TextStyle(fontSize=14.sp,lineHeight=19.sp),bodyMedium=TextStyle(fontSize=13.sp,lineHeight=17.sp),bodySmall=TextStyle(fontSize=11.sp,lineHeight=15.sp),labelLarge=TextStyle(fontSize=13.sp,lineHeight=17.sp),labelMedium=TextStyle(fontSize=12.sp,lineHeight=16.sp),titleMedium=TextStyle(fontSize=15.sp,lineHeight=19.sp))){Amen()}
+ MaterialTheme(colorScheme=darkColorScheme(primary=cyan,onPrimary=Color(0xFF05231B),secondary=violet,secondaryContainer=Color(0xFF123C33),onSecondaryContainer=AmenWhite,background=bg,onBackground=AmenWhite,surface=panel,onSurface=AmenWhite,surfaceVariant=Color(0xFF16312D),onSurfaceVariant=AmenMuted,outline=AmenBorder),typography=Typography(bodyLarge=TextStyle(fontSize=14.sp,lineHeight=19.sp),bodyMedium=TextStyle(fontSize=13.sp,lineHeight=17.sp),bodySmall=TextStyle(fontSize=11.sp,lineHeight=15.sp),labelLarge=TextStyle(fontSize=13.sp,lineHeight=17.sp),labelMedium=TextStyle(fontSize=12.sp,lineHeight=16.sp),titleMedium=TextStyle(fontSize=15.sp,lineHeight=19.sp))){Amen()}
  }}
  @OptIn(ExperimentalLayoutApi::class)
  @Composable private fun Amen(){
@@ -86,7 +86,8 @@ class MainActivity:ComponentActivity(){
   if(secure&&!already)window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
   onDispose{if(secure&&!already)window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);if(cabinetPage)cabinetSession.lock()}
  }
- val motion=screenVisible&&s.flag("ui_motion",false)&&!getSystemService(android.os.PowerManager::class.java).isPowerSaveMode
+ var motionPreference by remember{mutableStateOf(s.flag("ui_motion",false))}
+ val motion=screenVisible&&motionPreference&&!getSystemService(android.os.PowerManager::class.java).isPowerSaveMode
  val transition=remember{Animatable(1f)}
  LaunchedEffect(page,motion){if(motion){transition.snapTo(.65f);transition.animateTo(1f,tween(160))}else transition.snapTo(1f)}
  var loginPreference by rememberSaveable{mutableStateOf("phone")}
@@ -284,6 +285,8 @@ class MainActivity:ComponentActivity(){
      tabs.forEach{t->SideNav(if(t=="Модели")"AI" else t,"",activeTab==t){tabNav(t)}}
      HorizontalDivider(Modifier.padding(vertical=8.dp))
      listOf("Обучение","Правила ответов","Помощь").forEach{t->SideNav(t,"›",page==t){nav(t)}}
+     Spacer(Modifier.height(6.dp))
+     AmenGradientButton(if(running||webRunning)"Остановить AI" else "Запустить AI"){toggleAssistant()}
     }
    }
   }
@@ -292,8 +295,8 @@ class MainActivity:ComponentActivity(){
  Column(Modifier.weight(1f).fillMaxHeight()){
  if(page!="Добро пожаловать")Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
  if((page !in tabs||botHub&&page!="Бот") && page!="Добро пожаловать")IconButton(onClick={nav(backDestination())}){Icon(Icons.Outlined.ArrowBack,contentDescription="Назад",tint=cyan)}
- if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(34.dp));Column{Text(androidx.compose.ui.text.buildAnnotatedString{append("Amen Telegram ");pushStyle(androidx.compose.ui.text.SpanStyle(color=cyan));append("AI");pop()},fontSize=17.sp,lineHeight=21.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text("Твой Telegram-помощник",fontSize=10.sp,color=AmenMuted,maxLines=1)}}}else Text(if(botHub&&page!="Бот")"Бот · "+(botSections.firstOrNull{it.first==page}?.second?:page) else if(page=="Telegram Business")"Подключение бота" else if(page=="Отправитель")"Панель подключения" else if(page=="Инструменты")"Поддержка и система" else if(page=="Модели"||page=="Обучение")"AI" else page,fontSize=if(screenWidth<360.dp)17.sp else 19.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
- if(page=="Главная"&&!width)AmenStatus(if(webSelected)webFresh else running&&!AssistantService.botDiscoveryOnly,activeText="Активен",inactiveText=if(webRunning||running)"Ожидание" else "Стоп")
+ if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(34.dp));Column{Text(androidx.compose.ui.text.buildAnnotatedString{append("Amen Telegram ");pushStyle(androidx.compose.ui.text.SpanStyle(color=cyan));append("AI");pop()},fontSize=17.sp,lineHeight=21.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text("Твой Telegram-помощник",fontSize=10.sp,color=AmenMuted,maxLines=1,overflow=TextOverflow.Ellipsis)}}}else Text(if(botHub&&page!="Бот")"Бот · "+(botSections.firstOrNull{it.first==page}?.second?:page) else if(page=="Telegram Business")"Подключение бота" else if(page=="Отправитель")"Панель подключения" else if(page=="Инструменты")"Поддержка и система" else if(page=="Модели"||page=="Обучение")"AI" else page,fontSize=if(screenWidth<360.dp)17.sp else 19.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
+ if(page=="Главная"&&!width&&screenWidth>=380.dp)AmenStatus(if(webSelected)webFresh else running&&!AssistantService.botDiscoveryOnly,activeText="Активен",inactiveText=if(webRunning||running)"Ожидание" else "Стоп")
  if(page=="Главная")IconButton(onClick={nav("Настройки")}){Icon(Icons.Outlined.Settings,contentDescription="Настройки",tint=cyan)}
  }
  if(botHub&&page!="Бот")Surface(color=panel,modifier=Modifier.fillMaxWidth()){
@@ -306,11 +309,7 @@ class MainActivity:ComponentActivity(){
  Column(Modifier.widthIn(max=760.dp).fillMaxWidth().align(Alignment.TopCenter).graphicsLayer{alpha=transition.value}.verticalScroll(pageScroll).padding(horizontal=if(screenWidth<360.dp)12.dp else 16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(if(page=="Главная")6.dp else 8.dp)){
  when(page){
  "Добро пожаловать"->ScreenContent {
- Spacer(Modifier.height(8.dp));AmenMark(Modifier.widthIn(max=320.dp).fillMaxWidth().aspectRatio(1f).align(Alignment.CenterHorizontally))
- Text("Amen\nTelegram AI",fontSize=34.sp,fontWeight=FontWeight.Bold,lineHeight=36.sp,textAlign=androidx.compose.ui.text.style.TextAlign.Center,modifier=Modifier.align(Alignment.CenterHorizontally))
- Text("Твой умный помощник в Telegram",color=AmenWhite,modifier=Modifier.align(Alignment.CenterHorizontally))
- listOf("Отвечает от твоего имени","Работает в группах и личке","Адаптируется на твоих примерах","Помогает управлять сообществами").forEach{label->Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){Icon(amenIcon(label),contentDescription=null,tint=violet);Text(label,fontSize=14.sp)}}
- Action("Начать настройку"){s.setFlag("onboard",true);nav("Подключение Telegram")}
+ AmenWelcome(buildVersion){s.setFlag("onboard",true);nav("Подключение Telegram")}
  }
  "Подключение Telegram"->ScreenContent {
  Box(Modifier.fillMaxWidth().padding(vertical=10.dp),contentAlignment=Alignment.Center){TelegramMark(Modifier.size(72.dp))}
@@ -1665,7 +1664,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Обучение и память","Методички · экономия токенов"){nav("Обучение")}
  LinkTile("Уведомления и разрешения","Статус AI, ошибки и фоновая работа"){if(showWeb)nav("Фоновый Web") else startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,packageName))}
  LinkTile("Режим активности","Расписание и временная пауза"){nav("Режим активности")}
- Flag("Анимации интерфейса","Тёмный неон · анимация сферы",s,"ui_motion",false)
+ ChatToggle("Анимации интерфейса","Плавное свечение сферы · выключается для экономии энергии",motionPreference){motionPreference=it;s.setFlag("ui_motion",it)}
  Text("Сервис",fontWeight=FontWeight.Bold)
  LinkTile("Архив и память","Сохранить или восстановить знания"){nav("База знаний")}
  LinkTile("Диагностика","Проверить подключение и готовность"){nav("Диагностика")}

@@ -48,6 +48,9 @@ internal fun amenIcon(title:String):ImageVector=when{
  title=="Чаты"->Icons.Outlined.Forum
  title=="Подключение"->Icons.Outlined.Link
  title=="AI"->Icons.Outlined.Psychology
+ title.contains("Архив",true)->Icons.Outlined.FolderOpen
+ title.contains("Документ",true)->Icons.Outlined.Description
+ title.contains("Изображен",true)->Icons.Outlined.Image
  title.contains("Клиент",true)->Icons.Outlined.SupportAgent
  title.contains("Топик",true)->Icons.Outlined.Forum
  title.contains("Память бесед",true)->Icons.Outlined.History
@@ -151,67 +154,54 @@ internal fun amenIcon(title:String):ImageVector=when{
   transition.animateFloat(.52f,1f,infiniteRepeatable(tween(2600),RepeatMode.Reverse),label="orbGlow")
  }else remember{mutableStateOf(.78f)}
  BoxWithConstraints(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
-  val orbHeight=(maxWidth*.48f).coerceIn(140.dp,220.dp)
+  val orbHeight=(maxWidth*.58f).coerceIn(156.dp,236.dp)
   Box(Modifier.fillMaxWidth().height(orbHeight),contentAlignment=Alignment.Center){
    Canvas(Modifier.matchParentSize()){
-    val r=size.height*.34f
-    val c=Offset(size.width*.5f,size.height*.43f)
+    val r=size.height*.36f
+    val c=Offset(size.width*.5f,size.height*.44f)
     val aura=pulse.value
     val bright=if(active)AmenBlue else AmenMuted
     drawCircle(Brush.radialGradient(listOf(bright.copy(alpha=.28f*aura),Color.Transparent),center=c,radius=r*1.65f),radius=r*1.65f,center=c)
-    // Static city silhouette, drawn behind the sphere without a video decoder.
-    val horizon=size.height*.79f
-    for(i in 0..26){
-     val x=size.width*i/27f
-     val bw=(size.width/35f).coerceAtLeast(1f)
-     val bh=size.height*(.055f+((i*17)%11)*.016f)
-     val top=horizon-bh
-     drawRect(Color(0xFF061523),topLeft=Offset(x,top),size=androidx.compose.ui.geometry.Size(bw,bh))
-     drawLine(bright.copy(alpha=.20f),Offset(x,top),Offset(x+bw,top),strokeWidth=1.dp.toPx())
-     for(j in 0..3){
-      val yy=top+bh*(j+1)/5f
-      drawCircle(if(i%4==0)AmenViolet.copy(alpha=.35f) else bright.copy(alpha=.30f),radius=.7.dp.toPx(),center=Offset(x+bw*.48f,yy))
+    val sphere=Brush.radialGradient(listOf(Color(0xFF1A846E),Color(0xFF0A423B),Color(0xFF041313)),center=Offset(c.x-r*.36f,c.y-r*.45f),radius=r*1.65f)
+    val rim=Brush.sweepGradient(listOf(Color(0xFF116C59),bright,Color.White,Color(0xFF126C59),bright),center=c)
+    val energy=if(active)aura else .35f
+    drawCircle(sphere,radius=r,center=c)
+    drawCircle(rim,radius=r,center=c,alpha=.20f*energy,style=Stroke(16.dp.toPx()))
+    drawCircle(rim,radius=r,center=c,style=Stroke(2.4.dp.toPx()))
+    drawCircle(bright.copy(alpha=.45f),radius=r*.94f,center=c,style=Stroke(.8.dp.toPx()))
+    for(k in 1..3){
+     val w=r*2f*k/4f
+     drawOval(bright.copy(alpha=.14f),topLeft=Offset(c.x-w/2,c.y-r*.93f),size=androidx.compose.ui.geometry.Size(w,r*1.86f),style=Stroke(.7.dp.toPx()))
+     val h=r*2f*k/4f
+     drawOval(bright.copy(alpha=.13f),topLeft=Offset(c.x-r*.93f,c.y-h/2),size=androidx.compose.ui.geometry.Size(r*1.86f,h),style=Stroke(.7.dp.toPx()))
+    }
+    for(k in 0..27){
+     val angle=k*2.39996323
+     val rr=r*.88f*kotlin.math.sqrt((k+1)/28.0).toFloat()
+     val spot=Offset(c.x+(kotlin.math.cos(angle)*rr).toFloat(),c.y+(kotlin.math.sin(angle)*rr).toFloat())
+     drawCircle(bright.copy(alpha=.40f*energy),radius=1.dp.toPx(),center=spot)
+    }
+    // A decorative energy waveform, not a microphone or network activity meter.
+    val wave=Path().apply{
+     for(k in 0..96){
+      val x=size.width*k/96f
+      val envelope=(1f-kotlin.math.abs(x-c.x)/(size.width*.5f)).coerceIn(0f,1f)
+      val y=c.y+(kotlin.math.sin(k*.43+energy*2).toFloat()*.7f+kotlin.math.sin(k*1.17).toFloat()*.3f)*r*.22f*envelope*energy
+      if(k==0)moveTo(x,y) else lineTo(x,y)
      }
     }
-    drawLine(Brush.horizontalGradient(listOf(Color.Transparent,AmenViolet,bright,Color.Transparent)),Offset(0f,horizon),Offset(size.width,horizon),strokeWidth=2.dp.toPx(),alpha=.65f)
-    val floor=Offset(c.x,size.height*.89f)
-    for(i in 0..3){
-     val w=r*(2.25f+i*.30f);val h=r*(.24f+i*.09f)
-     drawOval(Brush.horizontalGradient(listOf(AmenViolet,bright,AmenViolet)),topLeft=Offset(floor.x-w/2,floor.y-h/2),size=androidx.compose.ui.geometry.Size(w,h),alpha=.65f-i*.12f,style=Stroke((2f-i*.25f).dp.toPx()))
+    val waveBrush=Brush.horizontalGradient(listOf(Color.Transparent,bright.copy(alpha=.8f),Color.White,bright.copy(alpha=.8f),Color.Transparent))
+    drawPath(wave,waveBrush,alpha=.17f,style=Stroke(9.dp.toPx()))
+    drawPath(wave,waveBrush,alpha=.8f,style=Stroke(1.4.dp.toPx()))
+    val plane=Path().apply{moveTo(c.x-r*.55f,c.y-r*.03f);lineTo(c.x+r*.57f,c.y-r*.48f);lineTo(c.x+r*.31f,c.y+r*.48f);lineTo(c.x-r*.02f,c.y+r*.19f);lineTo(c.x-r*.22f,c.y+r*.32f);lineTo(c.x-r*.17f,c.y+r*.02f);lineTo(c.x+r*.33f,c.y-r*.27f);lineTo(c.x-r*.35f,c.y+r*.11f);close()}
+    drawPath(plane,Brush.verticalGradient(listOf(Color.White,AmenBlue,Color(0xFF168A69)),startY=c.y-r*.5f,endY=c.y+r*.5f),alpha=if(active)1f else .7f)
+    drawCircle(Color.White.copy(alpha=.15f),radius=r*.12f,center=Offset(c.x-r*.43f,c.y-r*.6f))
+    for(k in 0..2){
+     val w=r*(1.9f+k*.35f);val h=r*(.19f+k*.06f)
+     drawOval(Brush.horizontalGradient(listOf(Color.Transparent,bright,Color.Transparent)),topLeft=Offset(c.x-w/2,size.height*.87f-h/2),size=androidx.compose.ui.geometry.Size(w,h),alpha=.42f-k*.10f,style=Stroke(1.2.dp.toPx()))
     }
-    val sphere=Brush.radialGradient(listOf(Color(0xFF137B64),Color(0xFF092E2A),Color(0xFF01090F)),center=Offset(c.x-r*.36f,c.y-r*.45f),radius=r*1.65f)
-    drawCircle(sphere,radius=r,center=c)
-    val rim=Brush.sweepGradient(listOf(AmenBlue,AmenViolet,Color(0xFF11594B),AmenBlue),center=c)
-    drawCircle(rim,radius=r,center=c,alpha=.20f*aura,style=Stroke(15.dp.toPx()))
-    drawCircle(rim,radius=r,center=c,style=Stroke(3.dp.toPx()))
-    drawCircle(bright.copy(alpha=.37f),radius=r*.91f,center=c,style=Stroke(1.dp.toPx()))
-    for(i in 0..4){
-     val y=c.y+(i-2)*r*.30f
-     val w=r*(1.74f-kotlin.math.abs(i-2)*.22f)
-     drawLine(bright.copy(alpha=.10f),Offset(c.x-w/2,y),Offset(c.x+w/2,y),strokeWidth=1.dp.toPx())
-    }
-    for(i in 0..8){
-     val angle=i*2.39996323
-     val rr=r*(.31f+.064f*i)
-     val spot=Offset(c.x+(kotlin.math.cos(angle)*rr).toFloat(),c.y+(kotlin.math.sin(angle)*rr).toFloat())
-     drawCircle(bright.copy(alpha=.48f),radius=1.6.dp.toPx(),center=spot)
-    }
-    // Headphone silhouette and metallic ear cups.
-    val arcR=r*1.16f
-    drawArc(Color(0xFF061019),180f,180f,false,topLeft=Offset(c.x-arcR,c.y-arcR),size=androidx.compose.ui.geometry.Size(arcR*2,arcR*2),style=Stroke(10.dp.toPx()))
-    drawArc(rim,180f,180f,false,topLeft=Offset(c.x-arcR,c.y-arcR),size=androidx.compose.ui.geometry.Size(arcR*2,arcR*2),style=Stroke(2.5.dp.toPx()))
-    for(side in listOf(-1,1)){
-     val ear=Offset(c.x+side*r*1.08f,c.y+r*.08f)
-     val w=r*.30f;val h=r*.84f
-     drawRoundRect(Brush.horizontalGradient(listOf(Color(0xFF0B1725),Color(0xFF3B6070),Color(0xFF061019))),topLeft=Offset(ear.x-w/2,ear.y-h/2),size=androidx.compose.ui.geometry.Size(w,h),cornerRadius=androidx.compose.ui.geometry.CornerRadius(w*.35f))
-     drawRoundRect(bright.copy(alpha=.8f),topLeft=Offset(ear.x-w/2,ear.y-h/2),size=androidx.compose.ui.geometry.Size(w,h),cornerRadius=androidx.compose.ui.geometry.CornerRadius(w*.35f),style=Stroke(1.7.dp.toPx()))
-    }
-    val a=Path().apply{moveTo(c.x,c.y-r*.56f);lineTo(c.x-r*.46f,c.y+r*.13f);lineTo(c.x,c.y-r*.05f);lineTo(c.x+r*.46f,c.y+r*.13f);close()}
-    drawPath(a,Brush.verticalGradient(listOf(Color.White,AmenBlue,Color(0xFF168A69)),startY=c.y-r*.6f,endY=c.y+r*.2f),alpha=if(active)1f else .65f)
-    val inner=Path().apply{moveTo(c.x,c.y-r*.33f);lineTo(c.x-r*.16f,c.y-r*.08f);lineTo(c.x,c.y-r*.15f);lineTo(c.x+r*.16f,c.y-r*.08f);close()}
-    drawPath(inner,Color(0xFF071A26))
    }
-   Text("AMEN AI",color=AmenWhite,fontSize=18.sp,fontWeight=FontWeight.Bold,modifier=Modifier.offset(y=orbHeight*.075f))
+   Text("AMEN AI",color=AmenMuted,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.align(Alignment.BottomCenter).padding(bottom=4.dp))
   }
  }
  Surface(color=Color(0xFF0B2227),shape=RoundedCornerShape(15.dp),border=BorderStroke(1.dp,tone.copy(alpha=.6f)),modifier=Modifier.fillMaxWidth()){
