@@ -136,10 +136,10 @@ internal class WebOnlineSession {
     return try{ChatArtifactQueue.add(s,title,request.kind,request.prompt,"");"Запрос на изображение сохранён для владельца. Генерация и отправка требуют его подтверждения."}catch(e:Exception){"Не удалось сохранить запрос на изображение."}
    }
    val content=reply(context,s,target,command,"Подготовь только содержимое документа: "+request.prompt,model,conversation,name,quoted)?.removePrefix("Amen AI: ")?.trim()?:return null
-   if(content.isBlank()||content==AssistancePolicy.REDIRECT)return content
+   if(content.isBlank()||content==AssistancePolicy.REDIRECT||content==ReplyQuality.FAILURE)return content
    return try{
-    val file=if(request.kind=="pdf")AmenFiles.pdf(context,content) else AmenFiles.text(context,content)
-    try{ChatArtifactQueue.add(s,title,request.kind,"",file.name)}catch(e:Exception){file.delete();throw e}
+    val file=when(request.kind){"pdf"->AmenFiles.pdf(context,content);"docx"->AmenFiles.docx(context,content);else->AmenFiles.text(context,content)}
+    try{ChatArtifactQueue.add(s,title,request.kind,request.prompt,file.name)}catch(e:Exception){file.delete();throw e}
     "Документ "+request.kind.uppercase()+" создан. Владелец сможет проверить и отправить файл вручную."
    }catch(e:Exception){"Не удалось создать файл. Вот текст: "+content}
   }

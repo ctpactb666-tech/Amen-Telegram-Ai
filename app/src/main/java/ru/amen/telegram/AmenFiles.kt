@@ -47,6 +47,12 @@ internal object AmenFiles{
   require(body.isNotBlank()&&body.length<=50000)
   return output(c,"txt").apply{writeText(body,Charsets.UTF_8)}
  }
+ fun docx(c:Context,body:String):File{
+  require(body.isNotBlank()&&body.length<=50000){"Текст до 50 000 символов"}
+  val file=output(c,"docx")
+  try{file.outputStream().use{OfficeDocument.write(it,body)};return file}catch(e:Exception){file.delete();throw e}
+ }
+ fun mime(file:File)=when(file.extension.lowercase(java.util.Locale.ROOT)){"pdf"->"application/pdf";"txt"->"text/plain";"docx"->"application/vnd.openxmlformats-officedocument.wordprocessingml.document";"png"->"image/png";"webp"->"image/webp";"jpg"->"image/jpeg";else->"application/octet-stream"}
  fun bitmap(c:Context,uri:Uri):Bitmap{
   val source=ImageDecoder.createSource(c.contentResolver,uri)
   return ImageDecoder.decodeBitmap(source){decoder,info,_->

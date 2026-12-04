@@ -6,10 +6,10 @@ import java.util.UUID
 
 internal object ChatArtifactPolicy {
  data class Request(val kind:String,val prompt:String)
- private val pattern=Regex("""^\s*(?:создай|сделай|сгенерируй|подготовь|нарисовать|создать|сгенерировать|сделать|нарисуй|нарисуешь|нарисуете|сделаешь|создашь|create|generate|make)\s+(?:мне\s+)?(pdf|пдф|txt|текстовый файл|картинку|картину|изображение|рисунок|image|picture)\s*[:—-]?\s+(.+)$""",setOf(RegexOption.IGNORE_CASE,RegexOption.DOT_MATCHES_ALL))
+ private val pattern=Regex("""^\s*(?:создай|сделай|сгенерируй|подготовь|нарисовать|создать|сгенерировать|сделать|нарисуй|нарисуешь|нарисуете|сделаешь|создашь|create|generate|make)\s+(?:мне\s+)?(pdf|пдф|txt|текстовый файл|docx|word|документ word|картинку|картину|изображение|рисунок|image|picture)(?:\s*[:—-]\s*|\s+)(.+)$""",setOf(RegexOption.IGNORE_CASE,RegexOption.DOT_MATCHES_ALL))
  fun parse(query:String):Request?{
   val m=pattern.matchEntire(query.trim().replace(Regex("^можешь\\s+",RegexOption.IGNORE_CASE),"").trimEnd('?'))?:return null
-  val kind=when(m.groupValues[1].lowercase(java.util.Locale.ROOT)){"pdf","пдф"->"pdf";"txt","текстовый файл"->"txt";else->"image"}
+  val kind=when(m.groupValues[1].lowercase(java.util.Locale.ROOT)){"pdf","пдф"->"pdf";"txt","текстовый файл"->"txt";"docx","word","документ word"->"docx";else->"image"}
   val prompt=m.groupValues[2].trim()
   return if(prompt.isNotBlank()&&prompt.length<=500)Request(kind,prompt) else null
  }
@@ -19,13 +19,18 @@ internal object ChatArtifactPolicy {
 internal object ChatArtifactQueue {
  private const val KEY="web_artifact_queue_v1"
  private const val TTL=86400000L
- data class Entry(val id:String,val title:String,val kind:String,val prompt:String,val file:String,val at:Long)
+ data class Entry(val id:String,val title:String,val kind:String,val prompt:String,val file:String,val at:Long){val ready get()=file.isNotBlank()}
  @Synchronized fun all(s:Store):List<Entry>{
   val a=JSONArray(s.secret(KEY).ifBlank{"[]"});val now=System.currentTimeMillis()
   return (0 until a.length()).mapNotNull{i->runCatching{
    val o=a.getJSONObject(i)
    Entry(o.getString("id"),o.getString("title"),o.getString("kind"),o.getString("prompt"),o.getString("file"),o.getLong("at"))
-  }.getOrNull()}.filter{it.at in (now-TTL)..now&&(it.kind=="image"&&it.file.isBlank()||it.kind in listOf("pdf","txt")&&it.file.matches(Regex("amen-[a-f0-9]{8}\\.(pdf|txt)")))}
+  }.getOrNull()}.filter{it.at in (now-TTL)..now&&validFile(it.kind,it.file)}
+ }
+ internal fun validFile(kind:String,file:String):Boolean{
+  if(kind=="image"&&file.isBlank())return true
+  val ext=file.substringAfterLast('.', "")
+  return file.matches(Regex("amen-[a-f0-9]{8}\\.(pdf|txt|docx|png|jpg|webp)"))&&(if(kind=="image")ext in listOf("png","jpg","webp") else kind in listOf("pdf","txt","docx")&&ext==kind)
  }
  private fun save(s:Store,items:List<Entry>){
   val a=JSONArray()
@@ -33,9 +38,14 @@ internal object ChatArtifactQueue {
   s.saveSecret(KEY,a.toString(),true)
  }
  @Synchronized fun add(s:Store,title:String,kind:String,prompt:String,file:String){
-  require(kind in listOf("image","pdf","txt"))
+  require(validFile(kind,file))
   val items=all(s);check(items.size<20){"Очередь файлов заполнена"}
   save(s,listOf(Entry(UUID.randomUUID().toString(),title.take(120),kind,prompt.take(500),file,System.currentTimeMillis()))+items)
+ }
+ @Synchronized fun completeImage(s:Store,id:String,file:String){
+  require(file.isNotBlank()&&validFile("image",file))
+  val items=all(s);check(items.any{it.id==id&&it.kind=="image"&&!it.ready}){"Запрос уже обработан или истёк"}
+  save(s,items.map{if(it.id==id)it.copy(file=file) else it})
  }
  @Synchronized fun remove(s:Store,id:String){save(s,all(s).filterNot{it.id==id})}
 }

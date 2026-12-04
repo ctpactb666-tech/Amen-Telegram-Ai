@@ -13,5 +13,11 @@ class ChatArtifactPolicyTest {
   assertEquals(ChatArtifactPolicy.Request("image","кота"),ChatArtifactPolicy.parse("Можешь нарисовать картинку кота?"))
   assertNull(ChatArtifactPolicy.parse("Что такое PDF?"))
   assertNull(ChatArtifactPolicy.parse("Создай PDF"))
+  assertEquals(ChatArtifactPolicy.Request("docx","инструкция"),ChatArtifactPolicy.parse("Создай Word:инструкция"))
+  assertEquals(ChatArtifactPolicy.Request("docx","отчёт"),ChatArtifactPolicy.parse("Подготовь DOCX отчёт"))
+  assertTrue(ChatArtifactQueue.validFile("docx","amen-0123abcd.docx"))
+  assertTrue(ChatArtifactQueue.validFile("image","amen-0123abcd.png"))
+  assertFalse(ChatArtifactQueue.validFile("pdf","amen-0123abcd.docx"))
+  assertFalse(ChatArtifactQueue.validFile("image","../amen-0123abcd.png"))
  }
 }

@@ -23,9 +23,9 @@ import androidx.compose.ui.unit.sp
  Row(verticalAlignment=Alignment.CenterVertically){Checkbox(custom,{v->custom=v;if(v&&selected.isEmpty())selected=packs.map{it.id}.toSet()},enabled=enabled);Text("Только выбранные методички",fontSize=12.sp)}
  if(custom)packs.forEach{pack->Row(verticalAlignment=Alignment.CenterVertically){Checkbox(pack.id in selected,{v->selected=if(v)selected+pack.id else selected-pack.id},enabled=enabled);Text(pack.title,fontSize=12.sp)}}
  AmenSection("Создание файлов","Дополнительные возможности этого чата")
- Row(verticalAlignment=Alignment.CenterVertically){Checkbox(documents,{documents=it},enabled=enabled);Text("Разрешить создание PDF / TXT",fontSize=12.sp)}
+ Row(verticalAlignment=Alignment.CenterVertically){Checkbox(documents,{documents=it},enabled=enabled);Text("Разрешить создание PDF / TXT / DOCX",fontSize=12.sp)}
  Row(verticalAlignment=Alignment.CenterVertically){Checkbox(images,{images=it},enabled=enabled);Text("Принимать запросы на изображения",fontSize=12.sp)}
- Text("PDF и TXT создаются по запросу. Изображения — после подтверждения владельцем. Отправка файлов пока ручная.",fontSize=12.sp,color=AmenMuted)
+ Text("PDF, TXT и DOCX создаются по запросу. Изображения — после подтверждения владельцем. Отправка файлов пока ручная.",fontSize=12.sp,color=AmenMuted)
  Text("Справка — локально. Обычная беседа — после согласия. Правила применяются только к этому чату или топику.",fontSize=11.sp,color=AmenMuted)
  AmenGradientButton("Сохранить правила",enabled&&(mode!="custom"||topics.isNotBlank()||selected.isNotEmpty())){rules.save(t,ChatRule(mode,topics,selected,custom,documents,images));onSaved()}
 }

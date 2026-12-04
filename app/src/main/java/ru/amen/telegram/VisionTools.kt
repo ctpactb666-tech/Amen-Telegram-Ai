@@ -31,6 +31,10 @@ internal object VisionTools{
   val result=Api.request(endpoint+"/chat/completions",JSONObject().put("model",o.model).put("messages",messages).put("max_tokens",600),s.secret("key_"+o.provider).trim(),60000)
   return AssistancePolicy.filter(result.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim()).take(2200).also{require(it.isNotBlank())}
  }
+ fun imageModels():List<String>{
+  val data=Api.request("https://openrouter.ai/api/v1/images/models",timeout=30000).getJSONArray("data")
+  return (0 until data.length()).mapNotNull{data.optJSONObject(it)?.optString("id")?.takeIf{it.matches(Regex("[A-Za-z0-9._:/-]{1,180}"))}}.distinct().sorted().take(200)
+ }
  fun generate(c:Context,s:Store,model:String,prompt:String,reference:String?):java.io.File{
   require(generationAllowed(s)){"Платная генерация запрещена текущим режимом моделей"}
   require(model.matches(Regex("[A-Za-z0-9._:/-]{1,180}"))&&prompt.isNotBlank()&&prompt.length<=2000)
