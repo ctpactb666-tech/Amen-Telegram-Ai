@@ -6,10 +6,10 @@ import java.util.UUID
 
 internal object ChatArtifactPolicy {
  data class Request(val kind:String,val prompt:String)
- private val pattern=Regex("""^\s*(?:создай|сделай|сгенерируй|подготовь|нарисовать|создать|сгенерировать|сделать|нарисуй|нарисуешь|нарисуете|сделаешь|создашь|create|generate|make)\s+(?:мне\s+)?(pdf|пдф|txt|текстовый файл|docx|word|документ word|картинку|картину|изображение|рисунок|image|picture)(?:\s*[:—-]\s*|\s+)(.+)$""",setOf(RegexOption.IGNORE_CASE,RegexOption.DOT_MATCHES_ALL))
+ private val pattern=Regex("""^\s*(?:создай|сделай|сгенерируй|подготовь|нарисовать|создать|сгенерировать|сделать|нарисуй|нарисуешь|нарисуете|сделаешь|создашь|create|generate|make)\s+(?:мне\s+)?(pdf|пдф|txt|текстовый файл|docx|word|документ word|xlsx|excel|таблицу excel|таблицу|картинку|картину|изображение|рисунок|image|picture)(?:\s*[:—-]\s*|\s+)(.+)$""",setOf(RegexOption.IGNORE_CASE,RegexOption.DOT_MATCHES_ALL))
  fun parse(query:String):Request?{
   val m=pattern.matchEntire(query.trim().replace(Regex("^можешь\\s+",RegexOption.IGNORE_CASE),"").trimEnd('?'))?:return null
-  val kind=when(m.groupValues[1].lowercase(java.util.Locale.ROOT)){"pdf","пдф"->"pdf";"txt","текстовый файл"->"txt";"docx","word","документ word"->"docx";else->"image"}
+  val kind=when(m.groupValues[1].lowercase(java.util.Locale.ROOT)){"pdf","пдф"->"pdf";"txt","текстовый файл"->"txt";"docx","word","документ word"->"docx";"xlsx","excel","таблицу excel","таблицу"->"xlsx";else->"image"}
   val prompt=m.groupValues[2].trim()
   return if(prompt.isNotBlank()&&prompt.length<=500)Request(kind,prompt) else null
  }
@@ -30,7 +30,7 @@ internal object ChatArtifactQueue {
  internal fun validFile(kind:String,file:String):Boolean{
   if(kind=="image"&&file.isBlank())return true
   val ext=file.substringAfterLast('.', "")
-  return file.matches(Regex("amen-[a-f0-9]{8}\\.(pdf|txt|docx|png|jpg|webp)"))&&(if(kind=="image")ext in listOf("png","jpg","webp") else kind in listOf("pdf","txt","docx")&&ext==kind)
+  return file.matches(Regex("amen-[a-f0-9]{8}\\.(pdf|txt|docx|xlsx|png|jpg|webp)"))&&(if(kind=="image")ext in listOf("png","jpg","webp") else kind in listOf("pdf","txt","docx","xlsx")&&ext==kind)
  }
  private fun save(s:Store,items:List<Entry>){
   val a=JSONArray()

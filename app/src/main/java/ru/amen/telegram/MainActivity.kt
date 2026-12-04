@@ -875,7 +875,7 @@ class MainActivity:ComponentActivity(){
  }
  Tile("Для Telegram Web","Назначь выбранную Vision-модель нужным чатам и включи Vision. Для облака понадобится действующий ключ и новое согласие участника.")
  if(!running&&!webRunning)Flag("Vision в Telegram Web","Только выбранная модель и новое согласие на обработку медиа",s,"web_vision",false)
- LinkTile("Документы и изображения","PDF / TXT / фото · запросы чатов и ручная отправка"){nav("Черновики")}
+ LinkTile("Документы и изображения","PDF / Word / Excel / TXT / фото · запросы чатов и ручная отправка"){nav("Черновики")}
  if(webSelected){
  AmenSection("Правила Telegram Web","Отдельный режим")
  Tile("Разрешённые чаты","Выбери чаты и запусти службу с главного экрана. Ответы только в выбранных чатах.")
@@ -1280,6 +1280,10 @@ class MainActivity:ComponentActivity(){
  Action("Сформировать Word (DOCX)",!busy&&answer.isNotBlank()){
   val body=answer;scope.launch{workBusy=true;try{fileResult=withContext(Dispatchers.IO){AmenFiles.docx(this@MainActivity,body)};fileType=AmenFiles.mime(checkNotNull(fileResult));status="DOCX готов"}catch(e:CancellationException){throw e}catch(e:Exception){status="Ошибка создания DOCX"}finally{workBusy=false}}
  }
+ Action("Сформировать Excel (XLSX)",!busy&&answer.isNotBlank()){
+  val body=answer;scope.launch{workBusy=true;try{fileResult=withContext(Dispatchers.IO){AmenFiles.xlsx(this@MainActivity,body)};fileType=AmenFiles.mime(checkNotNull(fileResult));status="XLSX готов"}catch(e:CancellationException){throw e}catch(e:Exception){status="Нужна таблица с разделителями TAB или Markdown; проверь формат"}finally{workBusy=false}}
+ }
+ Text("Для Excel введи таблицу в поле ответа: столбцы через TAB либо Markdown-таблица с вертикальными чертами.",fontSize=12.sp,color=AmenMuted)
  Action("Скопировать ответ",!busy&&answer.isNotBlank()){
  val cb=getSystemService(android.content.ClipboardManager::class.java);cb.setPrimaryClip(android.content.ClipData.newPlainText("Amen",answer));status="Ответ скопирован"
  }

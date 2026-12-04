@@ -50,7 +50,12 @@ internal object AmenFiles{
   val file=output(c,"docx")
   try{file.outputStream().use{OfficeDocument.write(it,body)};return ArtifactStorage.commit(c,file)}catch(e:Exception){file.delete();throw e}
  }
- fun mime(file:File)=when(file.extension.lowercase(java.util.Locale.ROOT)){"pdf"->"application/pdf";"txt"->"text/plain";"docx"->"application/vnd.openxmlformats-officedocument.wordprocessingml.document";"png"->"image/png";"webp"->"image/webp";"jpg"->"image/jpeg";else->"application/octet-stream"}
+ fun xlsx(c:Context,body:String):File{
+  val rows=OfficeSpreadsheet.parse(body)
+  val file=output(c,"xlsx")
+  try{file.outputStream().use{OfficeSpreadsheet.write(it,rows)};return ArtifactStorage.commit(c,file)}catch(e:Exception){file.delete();throw e}
+ }
+ fun mime(file:File)=when(file.extension.lowercase(java.util.Locale.ROOT)){"pdf"->"application/pdf";"txt"->"text/plain";"docx"->"application/vnd.openxmlformats-officedocument.wordprocessingml.document";"xlsx"->"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";"png"->"image/png";"webp"->"image/webp";"jpg"->"image/jpeg";else->"application/octet-stream"}
  fun bitmap(c:Context,uri:Uri):Bitmap{
   val source=ImageDecoder.createSource(c.contentResolver,uri)
   return ImageDecoder.decodeBitmap(source){decoder,info,_->

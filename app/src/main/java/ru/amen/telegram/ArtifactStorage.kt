@@ -8,7 +8,7 @@ internal object ArtifactQuota {
  val choices=listOf(512,1024,2048,5120,10240,20480)
  fun limit(mib:Int)=mib.takeIf{it in choices}?:2048
  fun fits(used:Long,extra:Long,limit:Long)=used>=0&&extra>=0&&limit>=used&&extra<=limit-used
- fun valid(name:String)=name.matches(Regex("amen-[a-f0-9]{8}\\.(pdf|txt|docx|png|jpg|webp)"))
+ fun valid(name:String)=name.matches(Regex("amen-[a-f0-9]{8}\\.(pdf|txt|docx|xlsx|png|jpg|webp)"))
 }
 internal object ArtifactStorage{
  private fun dir(c:Context)=File(c.filesDir,"amen-artifacts").apply{check(isDirectory||mkdirs()){"Не удалось открыть хранилище"}}
@@ -29,7 +29,7 @@ internal object ArtifactStorage{
   return File(dir(c),name).takeIf{it.isFile}?:File(legacy(c),name).takeIf{it.isFile}
  }
  @Synchronized fun stage(c:Context,ext:String):File{
-  require(ext in listOf("pdf","txt","docx","png","jpg","webp"))
+  require(ext in listOf("pdf","txt","docx","xlsx","png","jpg","webp"))
   val s=Store(c);val limit=limitMiB(s)*ArtifactQuota.MIB
   check(ArtifactQuota.fits(used(c),1,limit)){"Лимит файлов исчерпан. Удали ненужные файлы или увеличь лимит."}
   check(free(c)>=ArtifactQuota.MIB){"Недостаточно места на устройстве"}

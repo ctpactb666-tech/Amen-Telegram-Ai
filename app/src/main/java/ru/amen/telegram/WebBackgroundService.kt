@@ -479,7 +479,7 @@ class WebBackgroundService:Service(){
   throw RetryConnection(detail)
  }
  private suspend fun sendArtifact(next:Snap,row:WebBookmark,entry:ChatArtifactQueue.Entry,guard:()->Boolean):String{
-  if(!guard()||entry.peer!=row.target.peer||entry.topic!=row.target.topic||entry.route!=row.target.route||entry.title!=row.title||entry.kind !in listOf("pdf","txt","docx")||!ChatArtifactQueue.validFile(entry.kind,entry.file))return "file-target-changed"
+  if(!guard()||entry.peer!=row.target.peer||entry.topic!=row.target.topic||entry.route!=row.target.route||entry.title!=row.title||entry.kind !in listOf("pdf","txt","docx","xlsx")||!ChatArtifactQueue.validFile(entry.kind,entry.file))return "file-target-changed"
   val file=withContext(Dispatchers.IO){ArtifactStorage.find(applicationContext,entry.file)}?:return "file-missing"
   if(!file.isFile||file.length() !in 1L..8*1024*1024L)return "file-size"
   if(!guard()||!withContext(Dispatchers.IO){ChatArtifactQueue.claim(s,entry,row.target,next.mid)})return "file-already-claimed"
