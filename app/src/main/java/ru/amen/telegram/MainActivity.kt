@@ -1208,7 +1208,7 @@ class MainActivity:ComponentActivity(){
  artifactRequests.forEach{item->
   val readyFile=if(item.ready)ArtifactStorage.find(this@MainActivity,item.file) else null
   val available=readyFile?.isFile==true
-  Tile(item.title,item.kind.uppercase()+" · "+(if(available)"Готов к проверке" else if(item.ready)"Файл отсутствует в хранилище" else "Ожидает подтверждения")+"\n"+item.prompt)
+  Tile(item.title,item.kind.uppercase()+" · "+(if(item.delivery=="submitted")"Отправка обнаружена" else if(item.delivery in listOf("attempting","uncertain"))"Нужна проверка отправки" else if(available)"Готов к проверке" else if(item.ready)"Файл отсутствует в хранилище" else "Ожидает подтверждения")+"\n"+item.prompt)
   if(item.kind=="image"&&!item.ready)Action("Подготовить изображение",!busy){question=item.prompt;attached=null;fileResult=null;imageRequestId=item.id;status="Запрос выбран · проверь описание и модель"}
   if(available)Action("Выбрать готовый файл",!busy){
    val selected=checkNotNull(readyFile);fileResult=selected;fileType=AmenFiles.mime(selected);imageRequestId=null;status="Готов к ручной отправке в "+item.title

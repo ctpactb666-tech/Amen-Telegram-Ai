@@ -37,6 +37,9 @@ function smoke(source, log) {
  assert(boot.api.retrySavedRoute("#-123?thread=5")==="reload-required","retry requested topic if composer never opens");
  assert(boot.api.retrySavedRoute("#-124?thread=5")==="route-in-use","recovery cannot open unrelated chat");
  const f=fixture(), expected=f.api.inspect();
+ assert(f.api.artifactOpen({...expected,mid:"12",command:"@text:test"},"../secret.pdf")==="invalid-file","artifact refuses arbitrary filename");
+ assert(f.api.artifactOpen({...expected,mid:"99",command:"@text:test"},"amen-123456ab.pdf")==="target-changed","artifact refuses wrong incoming message");
+ assert(f.api.artifactCommit({...expected,mid:"12",command:"@text:test"},"amen-123456ab.pdf")==="target-changed","artifact refuses unowned preview");
  assert(expected.route==="#-123?thread=5","canonical private topic route");
  f.loc.hash="";assert(f.api.inspect().route===expected.route,"private group without URL hash");f.loc.hash="#-123_5";
  f.head.dataset.threadId="4294967301";assert(f.api.inspect().topic==="5","Web K internal channel topic ID normalized");f.head.dataset.threadId="5";

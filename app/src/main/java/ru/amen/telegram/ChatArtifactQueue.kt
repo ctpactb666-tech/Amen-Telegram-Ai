@@ -19,12 +19,12 @@ internal object ChatArtifactPolicy {
 internal object ChatArtifactQueue {
  private const val KEY="web_artifact_queue_v1"
  private const val TTL=86400000L
- data class Entry(val id:String,val title:String,val kind:String,val prompt:String,val file:String,val at:Long,val peer:String="",val topic:String="",val route:String=""){val ready get()=file.isNotBlank()}
+ data class Entry(val id:String,val title:String,val kind:String,val prompt:String,val file:String,val at:Long,val peer:String="",val topic:String="",val route:String="",val delivery:String="ready"){val ready get()=file.isNotBlank()}
  @Synchronized fun all(s:Store):List<Entry>{
   val a=JSONArray(s.secret(KEY).ifBlank{"[]"});val now=System.currentTimeMillis()
   return (0 until a.length()).mapNotNull{i->runCatching{
    val o=a.getJSONObject(i)
-   Entry(o.getString("id"),o.getString("title"),o.getString("kind"),o.getString("prompt"),o.getString("file"),o.getLong("at"),o.optString("peer"),o.optString("topic"),o.optString("route"))
+   Entry(o.getString("id"),o.getString("title"),o.getString("kind"),o.getString("prompt"),o.getString("file"),o.getLong("at"),o.optString("peer"),o.optString("topic"),o.optString("route"),o.optString("delivery","ready"))
   }.getOrNull()}.filter{it.at in (now-TTL)..now&&validFile(it.kind,it.file)}
  }
  internal fun validFile(kind:String,file:String):Boolean{
@@ -34,19 +34,24 @@ internal object ChatArtifactQueue {
  }
  private fun save(s:Store,items:List<Entry>){
   val a=JSONArray()
-  items.forEach{a.put(JSONObject().put("id",it.id).put("title",it.title).put("kind",it.kind).put("prompt",it.prompt).put("file",it.file).put("at",it.at).put("peer",it.peer).put("topic",it.topic).put("route",it.route))}
+  items.forEach{a.put(JSONObject().put("id",it.id).put("title",it.title).put("kind",it.kind).put("prompt",it.prompt).put("file",it.file).put("at",it.at).put("peer",it.peer).put("topic",it.topic).put("route",it.route).put("delivery",it.delivery))}
   s.saveSecret(KEY,a.toString(),true)
  }
- @Synchronized fun add(s:Store,title:String,kind:String,prompt:String,file:String,target:WebReplyPolicy.Target?=null){
+ @Synchronized fun add(s:Store,title:String,kind:String,prompt:String,file:String,target:WebReplyPolicy.Target?=null):Entry{
   require(target==null||target.valid())
   require(validFile(kind,file))
-  val items=all(s);check(items.size<20){"Очередь файлов заполнена"}
-  save(s,listOf(Entry(UUID.randomUUID().toString(),title.take(120),kind,prompt.take(500),file,System.currentTimeMillis(),target?.peer.orEmpty(),target?.topic.orEmpty(),target?.route.orEmpty()))+items)
+  val items=all(s).filterNot{it.delivery=="submitted"};check(items.size<20){"Очередь файлов заполнена"}
+  val entry=Entry(UUID.randomUUID().toString(),title.take(120),kind,prompt.take(500),file,System.currentTimeMillis(),target?.peer.orEmpty(),target?.topic.orEmpty(),target?.route.orEmpty())
+  save(s,listOf(entry)+items);return entry
  }
  @Synchronized fun completeImage(s:Store,id:String,file:String){
   require(file.isNotBlank()&&validFile("image",file))
   val items=all(s);check(items.any{it.id==id&&it.kind=="image"&&!it.ready}){"Запрос уже обработан или истёк"}
   save(s,items.map{if(it.id==id)it.copy(file=file) else it})
+ }
+ @Synchronized fun delivery(s:Store,id:String,state:String){
+  require(state in listOf("attempting","submitted","uncertain","manual"))
+  val items=all(s);save(s,items.map{if(it.id==id)it.copy(delivery=state) else it})
  }
  @Synchronized fun remove(s:Store,id:String){save(s,all(s).filterNot{it.id==id})}
 }

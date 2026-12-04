@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.sp
  var selected by remember(t){mutableStateOf(initial.manuals)}
  var documents by remember(t){mutableStateOf(initial.documents)}
  var images by remember(t){mutableStateOf(initial.images)}
+ var autoSend by remember(t){mutableStateOf(initial.autoSendDocuments)}
  val packs=remember(t){runCatching{LearnedManuals(s).active()}.getOrDefault(emptyList())}
  AmenSection("Назначение чата","Выбери, на какие вопросы отвечать")
  val options=listOf("general" to "Свободная беседа","scm" to "Помощь SCM Bot","clients" to "Клиенты / компьютеры","custom" to "Свои темы")
@@ -23,9 +24,10 @@ import androidx.compose.ui.unit.sp
  Row(verticalAlignment=Alignment.CenterVertically){Checkbox(custom,{v->custom=v;if(v&&selected.isEmpty())selected=packs.map{it.id}.toSet()},enabled=enabled);Text("Только выбранные методички",fontSize=12.sp)}
  if(custom)packs.forEach{pack->Row(verticalAlignment=Alignment.CenterVertically){Checkbox(pack.id in selected,{v->selected=if(v)selected+pack.id else selected-pack.id},enabled=enabled);Text(pack.title,fontSize=12.sp)}}
  AmenSection("Создание файлов","Дополнительные возможности этого чата")
- Row(verticalAlignment=Alignment.CenterVertically){Checkbox(documents,{documents=it},enabled=enabled);Text("Разрешить создание PDF / TXT / DOCX",fontSize=12.sp)}
+ Row(verticalAlignment=Alignment.CenterVertically){Checkbox(documents,{documents=it;if(!it)autoSend=false},enabled=enabled);Text("Разрешить создание PDF / TXT / DOCX",fontSize=12.sp)}
  Row(verticalAlignment=Alignment.CenterVertically){Checkbox(images,{images=it},enabled=enabled);Text("Принимать запросы на изображения",fontSize=12.sp)}
- Text("PDF, TXT и DOCX создаются по запросу. Изображения — после подтверждения владельцем. Отправка файлов пока ручная.",fontSize=12.sp,color=AmenMuted)
+ Row(verticalAlignment=Alignment.CenterVertically){Checkbox(autoSend,{autoSend=it},enabled=enabled&&documents&&mode!="scm");Text("Автоотправка документов · экспериментально",fontSize=12.sp)}
+ Text("PDF, TXT и DOCX могут отправляться фоновой службой только в исходный чат. При неполученном подтверждении автоматического повтора нет. Изображения требуют ручного подтверждения и отправки.",fontSize=12.sp,color=AmenMuted)
  Text("Справка — локально. Обычная беседа — после согласия. Правила применяются только к этому чату или топику.",fontSize=11.sp,color=AmenMuted)
- AmenGradientButton("Сохранить правила",enabled&&(mode!="custom"||topics.isNotBlank()||selected.isNotEmpty())){rules.save(t,ChatRule(mode,topics,selected,custom,documents,images));onSaved()}
+ AmenGradientButton("Сохранить правила",enabled&&(mode!="custom"||topics.isNotBlank()||selected.isNotEmpty())){rules.save(t,ChatRule(mode,topics,selected,custom,documents,images,autoSend&&documents&&mode!="scm"));onSaved()}
 }

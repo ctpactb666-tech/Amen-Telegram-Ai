@@ -29,6 +29,8 @@ class WebBackgroundService:Service(){
  private var stopping=false
  private var lastLoadError=""
  private var terminalHttp=false
+ private data class Upload(val expected:String,val file:java.io.File,val guard:()->Boolean,var claimed:Boolean=false,var supplied:Boolean=false)
+ private var pendingUpload:Upload?=null
  private var lastAlertAt=0L
  private var lastAlertKind=""
  private var alertActive=false
@@ -239,6 +241,7 @@ class WebBackgroundService:Service(){
       if(cmd.startsWith("@join")||cmd=="/amen_cloud_chat"||cmd=="/amen_ai_chat"){publish("Согласие распознано · "+row.title,true);s.log("Web: получено согласие на диалог")}
       val replyModel=model(row)
       var rememberedQuestion:String?=null
+      var preparedArtifact:ChatArtifactQueue.Entry?=null
       val jump=PrivateChatPriority.target(cmd,selected.map{it.target})
       val answer=if(cmd.startsWith("@media:")){
        val who=onlineSession.sender(cmd)?:continue
@@ -274,7 +277,7 @@ class WebBackgroundService:Service(){
            if(DialoguePolicy.acknowledgment(query)&&!onlineSession.hasConversation(row.target,cmd,replyModel,s))continue
            rememberedQuestion=query
            publish("ИИ готовит ответ · "+WebModelChoice.label(replyModel),true)
-           if(PrivateChatPriority.requested(cmd)){if(jump!=null)"Хорошо, проверю личку и вернусь сюда." else "Эта личка не включена владельцем в список разрешённых чатов."} else try{withContext(Dispatchers.IO){onlineSession.answer(applicationContext,s,row.target,cmd,query,replyModel,context,next.senderName,next.quoted)}}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Web: ошибка обработки модели ("+e.javaClass.simpleName+")");publish("Модель временно недоступна · ожидаю следующие сообщения");alert("Ошибка модели","Не удалось сформировать ответ. AI продолжает ожидание.");null}?:continue
+           if(PrivateChatPriority.requested(cmd)){if(jump!=null)"Хорошо, проверю личку и вернусь сюда." else "Эта личка не включена владельцем в список разрешённых чатов."} else try{withContext(Dispatchers.IO){onlineSession.answer(applicationContext,s,row.target,cmd,query,replyModel,context,next.senderName,next.quoted){preparedArtifact=it}}}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Web: ошибка обработки модели ("+e.javaClass.simpleName+")");publish("Модель временно недоступна · ожидаю следующие сообщения");alert("Ошибка модели","Не удалось сформировать ответ. AI продолжает ожидание.");null}?:continue
           }
        }
       }
@@ -290,6 +293,16 @@ class WebBackgroundService:Service(){
       if(cmd.startsWith("@scm:")&&groupDialogue.scmAnswer(row.target,cmd)!=answer)continue
       s.putDurable(WebReplyPolicy.AUTO_SEND_LAST_KEY,System.currentTimeMillis().toString())
       val outgoing=if(cmd=="@private-invite")answer else onlineSession.formatReply(s,row.target,cmd,replyModel,AssistancePolicy.filter(answer),next.replyRequired)
+      val artifact=preparedArtifact
+      if(artifact!=null&&WebChatRules(s).get(row.target).canAutoSendDocument()){
+       val who=onlineSession.sender(cmd).orEmpty()
+       val guard={allowed(row)&&ActivityGate.allowed(s)&&replyModel==model(row)&&WebChatRules(s).get(row.target).canAutoSendDocument()&&!IgnoredBotPolicy.blocked(s,row.target,who)&&System.currentTimeMillis()-next.stamp<=WebReplyPolicy.MAX_RESPONSE_AGE_MS&&(if(cmd.startsWith("@group:"))groupDialogue.query(row.target,cmd)!=null else cmd.startsWith("@text:")&&row.target in consent)&&(WebModelChoice.online(replyModel)==null||onlineSession.granted(s,row.target,who,replyModel))}
+       val result=try{sendArtifact(next,row,artifact,guard)}catch(e:CancellationException){throw e}catch(e:Exception){"file-unconfirmed"}
+       withContext(Dispatchers.IO){ChatArtifactQueue.delivery(s,artifact.id,if(result=="submitted")"submitted" else "uncertain")}
+       lastReplyState.value=WebReplyPreview(row.title,artifact.file,System.currentTimeMillis(),result=="submitted")
+       if(result=="submitted"){s.put("web_background_last_send_issue","");publish("Документ обнаружен в чате · "+row.title,true)}else{val reason="Файл не подтверждён: "+result+" · сохранён для ручной проверки";s.put("web_background_last_send_issue",reason);publish(reason);alert("Документ требует проверки",reason)}
+       continue
+      }
       val result=send(next,outgoing,row)
       lastReplyState.value=WebReplyPreview(row.title,outgoing.take(2200),System.currentTimeMillis(),result=="submitted")
       if(!WebReplyPolicy.canContinueAfterSend(result)){sendIssue(result,row.title);if(failed||gone)connectionFailure(lastLoadError);continue}
@@ -315,6 +328,24 @@ class WebBackgroundService:Service(){
   web=WebView(createConfigurationContext(cfg)).apply{
    settings.javaScriptEnabled=true;settings.domStorageEnabled=true;settings.textZoom=100;settings.useWideViewPort=true;settings.loadWithOverviewMode=true;settings.allowFileAccess=false;settings.allowContentAccess=false;settings.mixedContentMode=WebSettings.MIXED_CONTENT_NEVER_ALLOW;settings.setSupportMultipleWindows(false)
    CookieManager.getInstance().setAcceptThirdPartyCookies(this,false)
+   webChromeClient=object:WebChromeClient(){
+    override fun onShowFileChooser(view:WebView,callback:ValueCallback<Array<android.net.Uri>>,params:FileChooserParams):Boolean{
+     val upload=pendingUpload
+     if(view!==web||upload==null||upload.claimed||!upload.guard()||params.isCaptureEnabled||params.mode !in listOf(FileChooserParams.MODE_OPEN,FileChooserParams.MODE_OPEN_MULTIPLE)||params.acceptTypes.any{it.isNotBlank()&&it!="*/*"}){
+      callback.onReceiveValue(null);return true
+     }
+     upload.claimed=true
+     scope.launch{
+      var result:Array<android.net.Uri>?=null
+      try{
+       if(pendingUpload===upload&&upload.guard()&&call("artifactPickerCheck",upload.expected+","+JSONObject.quote(upload.file.name))=="picker-ready"&&pendingUpload===upload&&upload.guard()&&upload.file.isFile){
+        result=arrayOf(AmenFiles.uri(applicationContext,upload.file));upload.supplied=true
+       }
+      }finally{callback.onReceiveValue(result)}
+     }
+     return true
+    }
+   }
    webViewClient=object:WebViewClient(){
     override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest):Boolean{if(!request.isForMainFrame)return false;val u=request.url;return u.scheme!="https"||u.host!="web.telegram.org"||u.port !in listOf(-1,443)||!u.path.orEmpty().startsWith("/k/")}
     override fun onPageStarted(view:WebView,url:String?,favicon:android.graphics.Bitmap?){loading=true}
@@ -445,6 +476,35 @@ class WebBackgroundService:Service(){
    delay(1500)
   }
   throw RetryConnection(detail)
+ }
+ private suspend fun sendArtifact(next:Snap,row:WebBookmark,entry:ChatArtifactQueue.Entry,guard:()->Boolean):String{
+  if(!guard()||entry.peer!=row.target.peer||entry.topic!=row.target.topic||entry.route!=row.target.route||entry.title!=row.title||entry.kind !in listOf("pdf","txt","docx")||!ChatArtifactQueue.validFile(entry.kind,entry.file))return "file-target-changed"
+  val file=withContext(Dispatchers.IO){ArtifactStorage.find(applicationContext,entry.file)}?:return "file-missing"
+  if(!file.isFile||file.length() !in 1L..8*1024*1024L)return "file-size"
+  val expected=next.expected().toString();val args=expected+","+JSONObject.quote(file.name)
+  if(next.replyRequired){
+   val opened=call("openReply",expected);if(opened !in listOf("reply-pending","reply-ready"))return "reply-unavailable"
+   var ready=opened=="reply-ready"
+   repeat(16){if(!ready){delay(250);if(!guard())return "reply-unavailable";when(call("replyState",expected)){"reply-ready"->ready=true;"reply-pending"->Unit;else->return "reply-unavailable"}}}
+   if(!ready)return "reply-unavailable"
+  }
+  if(!guard())return "permission-changed"
+  withContext(Dispatchers.IO){ChatArtifactQueue.delivery(s,entry.id,"attempting")}
+  val upload=Upload(expected,file,guard)
+  pendingUpload=upload
+  try{
+   if(!guard()||call("artifactOpen",args)!="menu-requested")return "attachment-unavailable"
+   var picked=false
+   repeat(12){if(!picked){delay(250);if(!guard())return "permission-changed";when(call("artifactChoose",args)){"picker-requested"->picked=true;"menu-pending"->Unit;else->return "attachment-unavailable"}}}
+   if(!picked)return "attachment-unavailable"
+   repeat(24){if(!upload.supplied){delay(250);if(!guard())return "permission-changed"}}
+   if(!upload.supplied)return "file-picker-unavailable"
+   var submitted=false
+   repeat(40){if(!submitted){delay(250);if(!guard())return "permission-changed";when(call("artifactCommit",args)){"submitted"->submitted=true;"preview-pending"->Unit;else->return "file-preview-unconfirmed"}}}
+   if(!submitted)return "file-preview-unconfirmed"
+   repeat(40){delay(500);if(!guard())return "file-unconfirmed";when(call("artifactConfirm",args)){"observed"->return "submitted";"changed"->return "file-unconfirmed"}}
+   return "file-unconfirmed"
+  }finally{pendingUpload=null}
  }
  private suspend fun sendGroupNotice(next:Snap,row:WebBookmark):String?=sendChecked(next,WebModelChoice.cloudNotice(s,model(row)),row,true)
  private suspend fun send(next:Snap,text:String,row:WebBookmark):String?=sendChecked(next,text,row,false)

@@ -124,7 +124,7 @@ internal class WebOnlineSession {
  }
  fun noticeOnce(t:WebReplyPolicy.Target,sender:String,config:String)=notices.add(key(t,sender,config))
  fun fallbackStatus(status:Int)=status==402||status==429
- fun answer(context:Context,s:Store,target:WebReplyPolicy.Target,command:String,query:String,model:String,conversation:String,name:String="",quoted:String=""):String?{
+ fun answer(context:Context,s:Store,target:WebReplyPolicy.Target,command:String,query:String,model:String,conversation:String,name:String="",quoted:String="",onArtifact:((ChatArtifactQueue.Entry)->Unit)?=null):String?{
   val request=ChatArtifactPolicy.parse(query)
   val rule=WebChatRules(s).get(target)
   val who=sender(command)
@@ -139,7 +139,8 @@ internal class WebOnlineSession {
    if(content.isBlank()||content==AssistancePolicy.REDIRECT||content==ReplyQuality.FAILURE)return content
    return try{
     val file=when(request.kind){"pdf"->AmenFiles.pdf(context,content);"docx"->AmenFiles.docx(context,content);else->AmenFiles.text(context,content)}
-    try{ChatArtifactQueue.add(s,title,request.kind,request.prompt,file.name,target)}catch(e:Exception){file.delete();throw e}
+    val entry=try{ChatArtifactQueue.add(s,title,request.kind,request.prompt,file.name,target)}catch(e:Exception){file.delete();throw e}
+    if(rule.canAutoSendDocument())onArtifact?.invoke(entry)
     "Документ "+request.kind.uppercase()+" создан. Владелец сможет проверить и отправить файл вручную."
    }catch(e:Exception){"Не удалось создать файл. Вот текст: "+content}
   }
