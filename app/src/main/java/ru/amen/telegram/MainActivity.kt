@@ -270,6 +270,7 @@ class MainActivity:ComponentActivity(){
  val screenWidth=maxWidth
  val plan=LayoutPolicy.plan(screenWidth.value.toInt(),left,right,page=="Добро пожаловать")
  val width=plan.wide
+ val contentWidth=LayoutPolicy.contentWidth(screenWidth.value.toInt(),plan).dp
  val wizardPage=page=="Telegram Web без API"&&!webRunning
  val splitTop=horizontal?.let{with(density){(it.bounds.top-origin.y).toDp()}}?.coerceIn(0.dp,maxHeight)
  val splitBottom=horizontal?.let{with(density){(it.bounds.bottom-origin.y).toDp()}}?.coerceIn(0.dp,maxHeight)
@@ -300,7 +301,7 @@ class MainActivity:ComponentActivity(){
  Column(Modifier.weight(1f).fillMaxHeight()){
  if(page!="Добро пожаловать")Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
  if((page !in tabs||botHub&&page!="Бот") && page!="Добро пожаловать")IconButton(onClick={nav(backDestination())}){Icon(Icons.Outlined.ArrowBack,contentDescription="Назад",tint=cyan)}
- if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(34.dp));Column{Text(androidx.compose.ui.text.buildAnnotatedString{append("Amen Telegram ");pushStyle(androidx.compose.ui.text.SpanStyle(color=cyan));append("AI");pop()},fontSize=17.sp,lineHeight=21.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text("Твой Telegram-помощник",fontSize=10.sp,color=AmenMuted,maxLines=1,overflow=TextOverflow.Ellipsis)}}}else Text(if(botHub&&page!="Бот")"Бот · "+(botSections.firstOrNull{it.first==page}?.second?:page) else if(page=="Telegram Business")"Подключение бота" else if(page=="Отправитель")"Панель подключения" else if(page=="Инструменты")"Поддержка и система" else if(page=="Модели"||page=="Обучение")"AI" else page,fontSize=if(screenWidth<360.dp)17.sp else 19.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
+ if(page=="Главная"){Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){TelegramMark(Modifier.size(34.dp));Column{Text(androidx.compose.ui.text.buildAnnotatedString{append("Amen Telegram ");pushStyle(androidx.compose.ui.text.SpanStyle(color=cyan));append("AI");pop()},fontSize=17.sp,lineHeight=21.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text("Твой Telegram-помощник",fontSize=10.sp,color=AmenMuted,maxLines=1,overflow=TextOverflow.Ellipsis)}}}else Text(if(botHub&&page!="Бот")"Бот · "+(botSections.firstOrNull{it.first==page}?.second?:page) else if(page=="Telegram Business")"Подключение бота" else if(page=="Отправитель")"Панель подключения" else if(page=="Инструменты")"Поддержка и система" else if(page=="Модели"||page=="Обучение")"AI" else page,fontSize=if(contentWidth<360.dp)17.sp else 19.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
  if(page=="Главная"&&!width&&screenWidth>=380.dp)AmenStatus(if(webSelected)webFresh else running&&!AssistantService.botDiscoveryOnly,activeText="Активен",inactiveText=if(webRunning||running)"Ожидание" else "Стоп")
  if(page=="Главная")IconButton(onClick={nav("Настройки")}){Icon(Icons.Outlined.Settings,contentDescription="Настройки",tint=cyan)}
  }
@@ -311,7 +312,7 @@ class MainActivity:ComponentActivity(){
  TextButton(onClick={nav("Помощь")}){Text("Помощь")}
  }} 
  Box(Modifier.weight(1f).fillMaxWidth()){
- Column(Modifier.widthIn(max=760.dp).fillMaxWidth().align(Alignment.TopCenter).graphicsLayer{alpha=transition.value}.verticalScroll(pageScroll).padding(horizontal=if(screenWidth<360.dp)12.dp else 16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(if(page=="Главная")6.dp else 8.dp)){
+ Column(Modifier.widthIn(max=760.dp).fillMaxWidth().align(Alignment.TopCenter).graphicsLayer{alpha=transition.value}.verticalScroll(pageScroll).padding(horizontal=if(contentWidth<360.dp)10.dp else 16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(if(page=="Главная")6.dp else 8.dp)){
  when(page){
  "Добро пожаловать"->ScreenContent {
  AmenWelcome(buildVersion){s.setFlag("onboard",true);nav("Подключение Telegram")}

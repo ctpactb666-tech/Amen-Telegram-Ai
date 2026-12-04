@@ -13,6 +13,9 @@ object LayoutPolicy{
   if(onboarding||width<600)return LayoutPlan(0)
   return LayoutPlan(if(width>=840)240 else 192)
  }
+ fun contentWidth(width:Int,plan:LayoutPlan)= (width-plan.railDp-plan.gapDp-plan.leftInsetDp-plan.rightInsetDp).coerceAtLeast(0)
+ fun documentColumns(width:Int,fontScale:Float=1f)=when{width/fontScale.coerceAtLeast(1f)>=570->3;width/fontScale.coerceAtLeast(1f)>=330->2;else->1}
+ fun wizardColumns(width:Int,fontScale:Float=1f)=if(width/fontScale.coerceAtLeast(1f)>=408)8 else 4
  fun parent(page:String):String=when(page){
   "Фоновый Web"->"Telegram Web без API"
   "Рабочий Web"->"Фоновый Web"

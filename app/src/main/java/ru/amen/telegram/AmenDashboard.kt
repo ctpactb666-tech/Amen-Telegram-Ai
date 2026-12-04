@@ -41,10 +41,17 @@ private val stepDescriptions=listOf("Восстановление знаний",
     Box(Modifier.size(54.dp).background(Color(0xFF0E5140),RoundedCornerShape(15.dp)),contentAlignment=Alignment.Center){Icon(stepIcons[step],null,tint=AmenBlue,modifier=Modifier.size(30.dp))}
     Column(Modifier.weight(1f)){Text(WebSetupOrder.titles[step],fontSize=21.sp,lineHeight=24.sp,fontWeight=FontWeight.Bold,color=AmenWhite);Text(stepDescriptions[step],fontSize=12.sp,color=AmenMuted)}
    }
-   if(showSteps)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-    WebSetupOrder.titles.forEachIndexed{i,_->Surface(onClick={select(i)},modifier=Modifier.weight(1f).heightIn(min=40.dp).semantics{selected=i==step},shape=RoundedCornerShape(8.dp),color=if(i==step)AmenBlue else AmenBackground,border=BorderStroke(1.dp,if(i==step)AmenBlue else AmenBorder)){
-     Box(contentAlignment=Alignment.Center){Text((i+1).toString(),fontSize=12.sp,fontWeight=FontWeight.Bold,color=if(i==step)AmenBackground else AmenMuted)}
-    }}
+   if(showSteps)BoxWithConstraints(Modifier.fillMaxWidth()){
+    val columns=LayoutPolicy.wizardColumns(maxWidth.value.toInt(),androidx.compose.ui.platform.LocalDensity.current.fontScale)
+    Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
+     WebSetupOrder.titles.indices.toList().chunked(columns).forEach{group->
+      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+       group.forEach{i->Surface(onClick={select(i)},modifier=Modifier.weight(1f).heightIn(min=48.dp).semantics{selected=i==step},shape=RoundedCornerShape(8.dp),color=if(i==step)AmenBlue else AmenBackground,border=BorderStroke(1.dp,if(i==step)AmenBlue else AmenBorder)){
+        Box(contentAlignment=Alignment.Center){Text((i+1).toString(),fontSize=12.sp,fontWeight=FontWeight.Bold,color=if(i==step)AmenBackground else AmenMuted)}
+       }}
+      }
+     }
+    }
    }
   }
  }
@@ -69,7 +76,7 @@ private val stepDescriptions=listOf("Восстановление знаний",
 }
 @Composable internal fun AmenDashboardTiles(items:List<AmenShortcut>,nav:(String)->Unit){
  BoxWithConstraints(Modifier.fillMaxWidth()){
-  val columns=if(maxWidth>=390.dp)2 else 1
+  val columns=if(maxWidth.value/androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)>=390f)2 else 1
   Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
    items.chunked(columns).forEach{group->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
     group.forEach{item->Surface(onClick={nav(item.target)},modifier=Modifier.weight(1f).heightIn(min=82.dp),shape=RoundedCornerShape(16.dp),color=AmenPanel,border=BorderStroke(1.dp,AmenBlue.copy(alpha=.4f))){

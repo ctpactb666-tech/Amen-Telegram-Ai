@@ -8,6 +8,17 @@ class LayoutPolicyTest{
  @Test fun hinge(){assertEquals(LayoutPlan(320,12),LayoutPolicy.plan(680,320,332))}
  @Test fun narrowFold(){assertEquals(LayoutPlan(0,leftInsetDp=120),LayoutPolicy.plan(500,110,120))}
  @Test fun onboarding(){assertEquals(LayoutPlan(0),LayoutPolicy.plan(900,onboarding=true))}
+ @Test fun paneWidthAndAdaptiveCards(){
+  assertEquals(348,LayoutPolicy.contentWidth(680,LayoutPolicy.plan(680,320,332)))
+  assertEquals(380,LayoutPolicy.contentWidth(500,LayoutPolicy.plan(500,110,120)))
+  assertEquals(1,LayoutPolicy.documentColumns(290))
+  assertEquals(2,LayoutPolicy.documentColumns(360))
+  assertEquals(3,LayoutPolicy.documentColumns(600))
+  assertEquals(1,LayoutPolicy.documentColumns(360,1.3f))
+  assertEquals(4,LayoutPolicy.wizardColumns(320))
+  assertEquals(8,LayoutPolicy.wizardColumns(440))
+  assertEquals(4,LayoutPolicy.wizardColumns(440,1.5f))
+ }
  @Test fun parentTab(){assertEquals("Инструменты",LayoutPolicy.tab("Личный аккаунт"));assertEquals("Чаты",LayoutPolicy.tab("Личные чаты Telegram"))}
  @Test fun botRoutes(){assertEquals("Бот",LayoutPolicy.parent("Ответы бота"));assertEquals("Бот",LayoutPolicy.tab("Ответы бота"))}
  @Test fun telegramAuthRoutes(){

@@ -16,6 +16,7 @@ import kotlin.coroutines.resume
 
 /** Independent user-started Web runtime. A detached renderer is best effort, not a guaranteed transport. */
 class WebBackgroundService:Service(){
+ data class RecoveryStatus(val reason:String,val failures:Int,val retryAt:Long,val offline:Boolean)
  private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
  private lateinit var s:Store
  private var web:WebView?=null
@@ -639,7 +640,6 @@ class WebBackgroundService:Service(){
  }
  override fun onDestroy(){recoveryState.value=null;lastReplyState.value=null;LocalEngine.requestRelease();stopping=true;running=false;verified=false;lastCheck=0L;scope.cancel();release();closeClient();if(!s.flag("web_background_requested")&&s.get("web_background_error").isBlank())status="Служба остановлена";s.put("web_background_status",status);stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()}
  companion object{
-  data class RecoveryStatus(val reason:String,val failures:Int,val retryAt:Long,val offline:Boolean)
   private val recoveryState=MutableStateFlow<RecoveryStatus?>(null)
   val recovery=recoveryState.asStateFlow()
   data class WebReplyPreview(val chat:String,val text:String,val at:Long,val confirmed:Boolean)

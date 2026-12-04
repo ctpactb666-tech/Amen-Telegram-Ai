@@ -13,7 +13,7 @@ import kotlinx.coroutines.isActive
 
 @Composable internal fun WebRecoveryPanel(state:WebBackgroundService.RecoveryStatus,visible:Boolean){
  var seconds by remember(state){mutableLongStateOf(WebReplyPolicy.retrySeconds(state.retryAt,android.os.SystemClock.elapsedRealtime()))}
- LaunchedEffect(state,visible){if(visible&&!state.offline)while(isActive&&seconds>0){seconds=WebReplyPolicy.retrySeconds(state.retryAt,android.os.SystemClock.elapsedRealtime());delay(1000)}}
+ LaunchedEffect(state,visible){if(visible&&!state.offline){seconds=WebReplyPolicy.retrySeconds(state.retryAt,android.os.SystemClock.elapsedRealtime());while(isActive&&seconds>0){delay(1000);seconds=WebReplyPolicy.retrySeconds(state.retryAt,android.os.SystemClock.elapsedRealtime())}}}
  val amber=Color(0xFFFFC078)
  Surface(color=AmenPanel,shape=RoundedCornerShape(14.dp),border=BorderStroke(1.dp,amber.copy(alpha=.45f)),modifier=Modifier.fillMaxWidth()){
   Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
