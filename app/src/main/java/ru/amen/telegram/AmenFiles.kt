@@ -15,9 +15,7 @@ import android.util.Base64
 
 internal object AmenFiles{
  private fun output(c:Context,ext:String):File{
-  val dir=File(c.cacheDir,"share");check(dir.exists()||dir.mkdirs())
-  dir.listFiles()?.filter{System.currentTimeMillis()-it.lastModified()>86400000L}?.forEach{it.delete()}
-  return File(dir,"amen-"+UUID.randomUUID().toString().take(8)+"."+ext)
+  return ArtifactStorage.stage(c,ext)
  }
  fun uri(c:Context,f:File):Uri=FileProvider.getUriForFile(c,c.packageName+".files",f)
  fun pdf(c:Context,body:String):File{
@@ -40,17 +38,17 @@ internal object AmenFiles{
     doc.finishPage(page);line=end;pageNo++
    }
    file.outputStream().use{doc.writeTo(it)}
-   return file
+   return ArtifactStorage.commit(c,file)
   }catch(e:Exception){file.delete();throw e}finally{doc.close()}
  }
  fun text(c:Context,body:String):File{
   require(body.isNotBlank()&&body.length<=50000)
-  return output(c,"txt").apply{writeText(body,Charsets.UTF_8)}
+  val file=output(c,"txt");try{file.writeText(body,Charsets.UTF_8);return ArtifactStorage.commit(c,file)}catch(e:Exception){file.delete();throw e}
  }
  fun docx(c:Context,body:String):File{
   require(body.isNotBlank()&&body.length<=50000){"Текст до 50 000 символов"}
   val file=output(c,"docx")
-  try{file.outputStream().use{OfficeDocument.write(it,body)};return file}catch(e:Exception){file.delete();throw e}
+  try{file.outputStream().use{OfficeDocument.write(it,body)};return ArtifactStorage.commit(c,file)}catch(e:Exception){file.delete();throw e}
  }
  fun mime(file:File)=when(file.extension.lowercase(java.util.Locale.ROOT)){"pdf"->"application/pdf";"txt"->"text/plain";"docx"->"application/vnd.openxmlformats-officedocument.wordprocessingml.document";"png"->"image/png";"webp"->"image/webp";"jpg"->"image/jpeg";else->"application/octet-stream"}
  fun bitmap(c:Context,uri:Uri):Bitmap{
@@ -80,7 +78,7 @@ internal object AmenFiles{
  fun rotate(c:Context,source:Uri):File{
   val b=bitmap(c,source)
   try{val rotated=Bitmap.createBitmap(b,0,0,b.width,b.height,Matrix().apply{postRotate(90f)},true)
-   try{return output(c,"jpg").apply{outputStream().use{check(rotated.compress(Bitmap.CompressFormat.JPEG,92,it))}}}finally{if(rotated!==b)rotated.recycle()}
+   try{val file=output(c,"jpg");try{file.outputStream().use{check(rotated.compress(Bitmap.CompressFormat.JPEG,92,it))};return ArtifactStorage.commit(c,file)}catch(e:Exception){file.delete();throw e}}finally{if(rotated!==b)rotated.recycle()}
   }finally{b.recycle()}
  }
  fun imageResult(c:Context,bytes:ByteArray):File{
@@ -89,6 +87,6 @@ internal object AmenFiles{
   BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
   require(opts.outWidth>0&&opts.outHeight>0&&opts.outWidth.toLong()*opts.outHeight<=25000000L){"Некорректный результат изображения"}
   val ext=when(opts.outMimeType){"image/png"->"png";"image/jpeg"->"jpg";"image/webp"->"webp";else->error("Неподдерживаемый формат изображения")}
-  return output(c,ext).apply{writeBytes(bytes)}
+  val file=output(c,ext);try{file.writeBytes(bytes);return ArtifactStorage.commit(c,file)}catch(e:Exception){file.delete();throw e}
  }
 }

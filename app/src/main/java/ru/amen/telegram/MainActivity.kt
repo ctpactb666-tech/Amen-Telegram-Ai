@@ -351,6 +351,7 @@ class MainActivity:ComponentActivity(){
    0->{
     Tile("Есть архив памяти?","Если ранее сохранял файл .amenmem, восстанови знания и обучение. Если архива нет — пропусти этот шаг.")
     Tile("Обновление приложения","При установке поверх версии с той же подписью данные остаются. Импорт архива при обычном обновлении не нужен.")
+    ArtifactStoragePanel(this@MainActivity,s,false,!busy&&!running&&!webRunning)
     AmenPermissionRow("Последнее восстановление",s.get("memory_archive_last_import").isNotBlank(),MemoryArchive.operationLabel(s,"memory_archive_last_import"))
     Action("Загрузить архив памяти",!busy&&!running&&!webRunning&&!archivePending){archivePassword="";archiveAction="import"}
     OutlinedButton(onClick={webStep(1)},enabled=!busy&&!archivePending,modifier=Modifier.fillMaxWidth()){Text("Нет архива / пропустить")}
@@ -1190,6 +1191,7 @@ class MainActivity:ComponentActivity(){
  var question by remember{mutableStateOf("")}
  var answer by remember{mutableStateOf("")}
  AmenSection("Документы и медиа","Создание файлов, чтение изображений и редактирование")
+ LinkTile("Хранилище файлов","Лимит, свободное место и удаление"){nav("Настройки")}
  var attached by remember{mutableStateOf<Uri?>(null)}
  var fileResult by remember{mutableStateOf<java.io.File?>(null)}
  var fileType by remember{mutableStateOf("application/octet-stream")}
@@ -1204,9 +1206,9 @@ class MainActivity:ComponentActivity(){
  AmenSection("Запросы из Telegram","Разрешения настраиваются отдельно в правилах каждого чата")
  if(artifactRequests.isEmpty())Tile("Нет запросов","Например: создай PDF: инструкция по настройке")
  artifactRequests.forEach{item->
-  val readyFile=if(item.ready)File(File(cacheDir,"share"),item.file) else null
+  val readyFile=if(item.ready)ArtifactStorage.find(this@MainActivity,item.file) else null
   val available=readyFile?.isFile==true
-  Tile(item.title,item.kind.uppercase()+" · "+(if(available)"Готов к проверке" else if(item.ready)"Файл отсутствует в кэше" else "Ожидает подтверждения")+"\n"+item.prompt)
+  Tile(item.title,item.kind.uppercase()+" · "+(if(available)"Готов к проверке" else if(item.ready)"Файл отсутствует в хранилище" else "Ожидает подтверждения")+"\n"+item.prompt)
   if(item.kind=="image"&&!item.ready)Action("Подготовить изображение",!busy){question=item.prompt;attached=null;fileResult=null;imageRequestId=item.id;status="Запрос выбран · проверь описание и модель"}
   if(available)Action("Выбрать готовый файл",!busy){
    val selected=checkNotNull(readyFile);fileResult=selected;fileType=AmenFiles.mime(selected);imageRequestId=null;status="Готов к ручной отправке в "+item.title
@@ -1709,6 +1711,9 @@ class MainActivity:ComponentActivity(){
  ChatToggle("Анимации интерфейса","Плавное свечение сферы · выключается для экономии энергии",motionPreference){motionPreference=it;s.setFlag("ui_motion",it)}
  Text("Сервис",fontWeight=FontWeight.Bold)
  LinkTile("Архив и память","Сохранить или восстановить знания"){nav("База знаний")}
+ var storageOpen by rememberSaveable{mutableStateOf(false)}
+ LinkTile("Хранилище файлов","Постоянная папка AI · размер и очистка"){storageOpen=!storageOpen}
+ if(storageOpen)ArtifactStoragePanel(this@MainActivity,s,true,!busy&&!running&&!webRunning)
  LinkTile("Диагностика","Проверить подключение и готовность"){nav("Диагностика")}
  LinkTile("Статистика AI","Реальные запросы, токены и тарифы"){nav("Статистика ИИ")}
  LinkTile("Помощь","Пошаговые инструкции"){nav("Помощь")}
