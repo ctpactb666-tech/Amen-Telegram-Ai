@@ -13,6 +13,8 @@ object PerformancePolicy{
  }
  fun webInterval(interactive:Boolean,economy:Boolean,saver:Boolean,thermal:Int?):Long=
   if((thermal?:0)>=2)12000L else if(saver)6000L else if(!interactive&&economy)3000L else 1200L
+ /** No wake lock or DOM polling while activity is suspended by the owner schedule. */
+ fun webPausedInterval()=15000L
  fun uiInterval(running:Boolean)=if(running)2000L else 5000L
  fun plan(mode:PerformanceMode,cores:Int,saver:Boolean,thermal:Int?,keep:Boolean):PerformancePlan{
   val reduced=saver||(thermal!=null&&thermal>=2)

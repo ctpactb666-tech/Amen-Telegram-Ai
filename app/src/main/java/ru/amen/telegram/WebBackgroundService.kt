@@ -192,11 +192,30 @@ class WebBackgroundService:Service(){
   var returnGroup:WebReplyPolicy.Target?=null
   var checkedPrivate=false
   val skipped=mutableMapOf<WebReplyPolicy.Target,Long>()
+  var scheduledPause=false
+  fun enterScheduledPause(){
+   release();stableSince=0L
+   if(!scheduledPause){
+    scheduledPause=true
+    consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear()
+    if(LocalEngine.isResident())LocalEngine.requestRelease()
+   }
+   publish("Пауза по расписанию")
+  }
   while(currentCoroutineContext().isActive&&permitted()){
+   if(!ActivityGate.allowed(s)){
+    enterScheduledPause()
+    delay(PerformancePolicy.webPausedInterval())
+    continue
+   }
+   scheduledPause=false
    acquire(60000L)
+   try{
    delay(idleDelay())
+   if(!permitted())break
+   if(!ActivityGate.allowed(s)){enterScheduledPause();continue}
    ensureViewport()
-   val version=LearnedManuals(s).revision()
+   val version=withContext(Dispatchers.IO){LearnedManuals(s).revision()}
    if(version!=session.manualVersion){session.manualVersion=version;dialogue.clear();onlineSession.clearContext();groupDialogue.clearHelp()}
    val clock=android.os.SystemClock.elapsedRealtime()
    if(clock-lastResourceCheck>=60000L){
@@ -205,11 +224,10 @@ class WebBackgroundService:Service(){
     if(s.flag("resource_history",false))withContext(Dispatchers.IO){runCatching{MetricsDb.get(applicationContext).sample(monitor.sample())}}
    }
    acquire(60000L)
-   try{
     if(failed||gone)connectionFailure(lastLoadError.ifBlank{"Сбой WebView или загрузки Telegram"})
     if(NetworkRecovery.snapshot(applicationContext).offline)throw RetryConnection("Нет сети Android")
     check(allowed(row)){"Разрешения или модель изменились. Перезапусти службу."}
-    if(!ActivityGate.allowed(s)){stableSince=0L;publish("Пауза по расписанию");consent.clear();voiceConsent.clear();dialogue.clear();contextual.clear();groupDialogue.clear();onlineSession.clear();continue}
+    if(!ActivityGate.allowed(s)){enterScheduledPause();continue}
     val now=android.os.SystemClock.elapsedRealtime()
     if(pendingPrivate!=null||returnGroup!=null&&checkedPrivate||returnGroup==null&&now-switched>=WebReplyPolicy.rotationDwell(regular.size,idleDelay()>3000)){
      val available=targets.filter{(skipped[it]?:0L)<=now||it==row.target||it==returnGroup}
@@ -222,6 +240,7 @@ class WebBackgroundService:Service(){
      val previous=row.target
      val requested=pendingPrivate==other.target
      try{current=awaitTarget(other)}catch(e:RetryConnection){
+      if(NetworkRecovery.snapshot(applicationContext).offline)throw e
       skipped[other.target]=android.os.SystemClock.elapsedRealtime()+120000L;pendingPrivate=null;returnGroup=null;checkedPrivate=false
       val fallback=selected.firstOrNull{it.target==previous&&it.target in regular}?:selected.first{it.target==regular.first()}
       row=fallback;current=connectInitial(fallback);switched=android.os.SystemClock.elapsedRealtime();catchUpBudget=4;continue
