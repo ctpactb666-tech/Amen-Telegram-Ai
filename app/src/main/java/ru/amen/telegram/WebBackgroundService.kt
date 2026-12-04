@@ -277,7 +277,7 @@ class WebBackgroundService:Service(){
            if(DialoguePolicy.acknowledgment(query)&&!onlineSession.hasConversation(row.target,cmd,replyModel,s))continue
            rememberedQuestion=query
            publish("ИИ готовит ответ · "+WebModelChoice.label(replyModel),true)
-           if(PrivateChatPriority.requested(cmd)){if(jump!=null)"Хорошо, проверю личку и вернусь сюда." else "Эта личка не включена владельцем в список разрешённых чатов."} else try{withContext(Dispatchers.IO){onlineSession.answer(applicationContext,s,row.target,cmd,query,replyModel,context,next.senderName,next.quoted){preparedArtifact=it}}}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Web: ошибка обработки модели ("+e.javaClass.simpleName+")");publish("Модель временно недоступна · ожидаю следующие сообщения");alert("Ошибка модели","Не удалось сформировать ответ. AI продолжает ожидание.");null}?:continue
+           if(PrivateChatPriority.requested(cmd)){if(jump!=null)"Хорошо, проверю личку и вернусь сюда." else "Эта личка не включена владельцем в список разрешённых чатов."} else try{withContext(Dispatchers.IO){onlineSession.answer(applicationContext,s,row.target,cmd,query,replyModel,context,next.senderName,next.quoted,next.mid){preparedArtifact=it}}}catch(e:CancellationException){throw e}catch(e:Exception){s.log("Web: ошибка обработки модели ("+e.javaClass.simpleName+")");publish("Модель временно недоступна · ожидаю следующие сообщения");alert("Ошибка модели","Не удалось сформировать ответ. AI продолжает ожидание.");null}?:continue
           }
        }
       }
@@ -300,7 +300,7 @@ class WebBackgroundService:Service(){
        val result=try{sendArtifact(next,row,artifact,guard)}catch(e:CancellationException){throw e}catch(e:Exception){"file-unconfirmed"}
        withContext(Dispatchers.IO){ChatArtifactQueue.delivery(s,artifact.id,if(result=="submitted")"submitted" else "uncertain")}
        lastReplyState.value=WebReplyPreview(row.title,artifact.file,System.currentTimeMillis(),result=="submitted")
-       if(result=="submitted"){s.put("web_background_last_send_issue","");publish("Документ обнаружен в чате · "+row.title,true)}else{val reason="Файл не подтверждён: "+result+" · сохранён для ручной проверки";s.put("web_background_last_send_issue",reason);publish(reason);alert("Документ требует проверки",reason)}
+       if(result=="submitted"){s.put("web_background_last_send_issue","");recovered();publish("Документ обнаружен в чате · "+row.title,true)}else{val reason=ArtifactDeliveryPolicy.reason(result)+" · файл сохранён. Проверь чат перед повторной отправкой.";s.put("web_background_last_send_issue",reason);s.setFlag("web_background_requested",false);throw ManualConnection(reason)}
        continue
       }
       val result=send(next,outgoing,row)
@@ -338,7 +338,7 @@ class WebBackgroundService:Service(){
      scope.launch{
       var result:Array<android.net.Uri>?=null
       try{
-       if(pendingUpload===upload&&upload.guard()&&call("artifactPickerCheck",upload.expected+","+JSONObject.quote(upload.file.name))=="picker-ready"&&pendingUpload===upload&&upload.guard()&&upload.file.isFile){
+       if(pendingUpload===upload&&view===web&&upload.guard()&&call("artifactPickerCheck",upload.expected+","+JSONObject.quote(upload.file.name))=="picker-ready"&&pendingUpload===upload&&view===web&&upload.guard()&&upload.file.isFile){
         result=arrayOf(AmenFiles.uri(applicationContext,upload.file));upload.supplied=true
        }
       }finally{callback.onReceiveValue(result)}
@@ -402,6 +402,7 @@ class WebBackgroundService:Service(){
   }.getOrNull()
  }
  private fun closeClient(){
+  pendingUpload=null
   previewReady.value=false
   val old=web;web=null;gone=true
   activeHost=null
@@ -481,6 +482,7 @@ class WebBackgroundService:Service(){
   if(!guard()||entry.peer!=row.target.peer||entry.topic!=row.target.topic||entry.route!=row.target.route||entry.title!=row.title||entry.kind !in listOf("pdf","txt","docx")||!ChatArtifactQueue.validFile(entry.kind,entry.file))return "file-target-changed"
   val file=withContext(Dispatchers.IO){ArtifactStorage.find(applicationContext,entry.file)}?:return "file-missing"
   if(!file.isFile||file.length() !in 1L..8*1024*1024L)return "file-size"
+  if(!guard()||!withContext(Dispatchers.IO){ChatArtifactQueue.claim(s,entry,row.target,next.mid)})return "file-already-claimed"
   val expected=next.expected().toString();val args=expected+","+JSONObject.quote(file.name)
   if(next.replyRequired){
    val opened=call("openReply",expected);if(opened !in listOf("reply-pending","reply-ready"))return "reply-unavailable"
@@ -489,7 +491,6 @@ class WebBackgroundService:Service(){
    if(!ready)return "reply-unavailable"
   }
   if(!guard())return "permission-changed"
-  withContext(Dispatchers.IO){ChatArtifactQueue.delivery(s,entry.id,"attempting")}
   val upload=Upload(expected,file,guard)
   pendingUpload=upload
   try{

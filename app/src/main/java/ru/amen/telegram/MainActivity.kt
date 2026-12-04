@@ -1208,15 +1208,15 @@ class MainActivity:ComponentActivity(){
  artifactRequests.forEach{item->
   val readyFile=if(item.ready)ArtifactStorage.find(this@MainActivity,item.file) else null
   val available=readyFile?.isFile==true
-  Tile(item.title,item.kind.uppercase()+" · "+(if(item.delivery=="submitted")"Отправка обнаружена" else if(item.delivery in listOf("attempting","uncertain"))"Нужна проверка отправки" else if(available)"Готов к проверке" else if(item.ready)"Файл отсутствует в хранилище" else "Ожидает подтверждения")+"\n"+item.prompt)
+  Tile(item.title,item.kind.uppercase()+" · "+(if(item.delivery=="submitted")"Отправка обнаружена" else if(item.delivery=="attempting"&&webRunning)"Отправка начата" else if(item.delivery in listOf("attempting","uncertain"))"Нужна проверка отправки" else if(available)"Готов к проверке" else if(item.ready)"Файл отсутствует в хранилище" else "Ожидает подтверждения")+"\n"+item.prompt)
   if(item.kind=="image"&&!item.ready)Action("Подготовить изображение",!busy){question=item.prompt;attached=null;fileResult=null;imageRequestId=item.id;status="Запрос выбран · проверь описание и модель"}
-  if(available)Action("Выбрать готовый файл",!busy){
+  if(available)Action("Выбрать готовый файл",!busy&&!webRunning){
    val selected=checkNotNull(readyFile);fileResult=selected;fileType=AmenFiles.mime(selected);imageRequestId=null;status="Готов к ручной отправке в "+item.title
   }
-  TextButton(enabled=!busy,onClick={removeArtifact=item}){Text("Убрать запрос")}
+  TextButton(enabled=!busy&&!webRunning,onClick={removeArtifact=item}){Text("Убрать запрос")}
  }
- removeArtifact?.let{item->AlertDialog(onDismissRequest={removeArtifact=null},title={Text("Убрать запрос?")},text={Text("Запись исчезнет из очереди. Сохранённые вне приложения файлы и сообщения Telegram не изменятся.")},confirmButton={TextButton(onClick={
-  runCatching{ChatArtifactQueue.remove(s,item.id)}.onSuccess{if(imageRequestId==item.id)imageRequestId=null;artifactRequests=runCatching{ChatArtifactQueue.all(s)}.getOrDefault(emptyList())}.onFailure{status="Не удалось убрать запрос"};removeArtifact=null
+ removeArtifact?.let{item->AlertDialog(onDismissRequest={removeArtifact=null},title={Text("Убрать запрос?")},text={Text("Запись исчезнет из очереди. Сохранённые вне приложения файлы и сообщения Telegram не изменятся.")},confirmButton={TextButton(enabled=!WebBackgroundService.running,onClick={
+  runCatching{check(!WebBackgroundService.running);ChatArtifactQueue.remove(s,item.id)}.onSuccess{if(imageRequestId==item.id)imageRequestId=null;artifactRequests=runCatching{ChatArtifactQueue.all(s)}.getOrDefault(emptyList())}.onFailure{status="Не удалось убрать запрос"};removeArtifact=null
  }){Text("Убрать")}},dismissButton={TextButton(onClick={removeArtifact=null}){Text("Отмена")}})}
  if(imageRequestId!=null)TextButton(onClick={imageRequestId=null}){Text("Отвязать выбранный запрос")}
  OutlinedTextField(question,{question=it},label={Text("Ситуация / вопрос / описание изображения")},modifier=Modifier.fillMaxWidth(),minLines=3)
