@@ -937,10 +937,10 @@ class MainActivity:ComponentActivity(){
  val examples=remember(revision){runCatching{LearningStore(s).examples()}.getOrDefault(emptyList())}
  val manuals=remember(revision){runCatching{LearnedManuals(s).all()}.getOrDefault(emptyList())}
  AmenLearningOverview(examples.count{it.enabled},examples.size,manuals.count{it.enabled},manuals.filter{it.enabled}.sumOf{it.rules.size})
- Flag("Самообучение","Подбор подтверждённых знаний и примеров без переобучения модели",s,"learning",true)
- Flag("Экономия токенов","Готовые ответы локально; короткие запросы к облаку",s,"web_token_economy",true)
- Flag("Общая база для облачного AI","Только утверждённые публичные примеры и правила; не весь архив.",s,"web_learning_cloud",false)
- LearningReviewPanel(s){revision++}
+ Flag("Обучение на подтверждённых материалах","Использовать проверенные знания и примеры",s,"learning",true)
+ var reviewOpen by rememberSaveable{mutableStateOf(false)}
+ LinkTile("Исправления и примеры","Проверить и утвердить новые знания"){reviewOpen=!reviewOpen}
+ if(reviewOpen)LearningReviewPanel(s){revision++}
  LinkTile("Примеры ответов",examples.count{it.enabled}.toString()+" активных · просмотр, поиск, исправления и удаление"){nav("Примеры ответов")}
  LearnedManualsPanel(s,revision){revision++}
  var archiveOpen by rememberSaveable{mutableStateOf(false)}
@@ -963,6 +963,8 @@ class MainActivity:ComponentActivity(){
  var learningDetails by rememberSaveable{mutableStateOf(false)}
  TextButton(onClick={learningDetails=!learningDetails},modifier=Modifier.fillMaxWidth()){Text(if(learningDetails)"Скрыть настройки обучения" else "Настройки и примеры обучения");Icon(if(learningDetails)Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,contentDescription=null)}
  if(learningDetails)ScreenContent {
+ Flag("Экономия токенов","Готовые ответы локально; короткие запросы к облаку",s,"web_token_economy",true)
+ Flag("Общая база для облачного AI","Только утверждённые публичные примеры и правила; не весь архив.",s,"web_learning_cloud",false)
  Flag("Публичные примеры для автоответов","Только одобренные примеры; готовый ответ локально, подсказка облаку при отдельном разрешении",s,"public_examples")
  Flag("Передавать память облачному ИИ","По умолчанию выключено; при включении знания, стиль и примеры идут провайдеру в ручных черновиках",s,"cloud_learning")
  Field("Мой стиль общения",s,"style","Дружелюбный",3)
@@ -1685,7 +1687,8 @@ class MainActivity:ComponentActivity(){
  }
  "Модели"->ScreenContent {
  if(!botHub)AmenAiTabs("Модели",tabNav)
- if(showWeb&&webSetupStep==2)Action("Вернуться к выбору модели в мастере"){nav("Telegram Web без API")}
+ AmenSection("Модели AI","Выбери основной интеллект и резерв")
+ if(showWeb&&webSetupStep==2)Action("Вернуться в мастер настройки"){nav("Telegram Web без API")}
  var p by remember{mutableStateOf(ModelPolicy.provider(s))}
  var mode by remember{mutableStateOf(ModelPolicy.mode(s))}
  var showLocal by rememberSaveable{mutableStateOf(s.get("model_tab","online")!="online")}
@@ -1703,10 +1706,15 @@ class MainActivity:ComponentActivity(){
  val installed=remember(revision){ModelFiles.list(this@MainActivity)}
  val currentModel=s.get("model_"+ModelPolicy.provider(s))
  val webModelLabel=WebModelChoice.label(ReplyModel.webDefault(s)).ifBlank{"Не выбрана"}
+ val webMainReady=WebModelChoice.ready(this@MainActivity,s,ReplyModel.webDefault(s))
  LaunchedEffect(revision){p=ModelPolicy.provider(s);mode=ModelPolicy.mode(s)}
  fun activateLocal(file:File){
   if(file.extension.equals("gguf",true)&&!GgufEngine.available){status="Нужна полная сборка с GGUF";return}
-  s.put("provider","Локальная модель");s.put("model_Локальная модель",file.name);p="Локальная модель";revision++;status="Выбрана: "+file.name
+  if(running||webRunning){status="Останови AI перед сменой модели";return}
+  if(!ReplyModel.ready(this@MainActivity,file.name)){status="Модель не готова к запуску";return}
+  s.putDurable("provider","Локальная модель");s.putDurable("model_Локальная модель",file.name);p="Локальная модель"
+  if(showWeb&&webSetupStep==2)s.putDurable("web_reply_model",file.name)
+  revision++;status=if(showWeb&&webSetupStep==2)"Основная модель Web: "+file.name else "Выбрана: "+file.name
  }
  fun download(source:String,hash:String,label:String,useToken:Boolean=false){
   if(busy||source.isBlank())return
@@ -1715,18 +1723,18 @@ class MainActivity:ComponentActivity(){
  }
 
  Surface(color=panel,shape=RoundedCornerShape(18.dp),border=BorderStroke(1.dp,cyan.copy(alpha=.30f)),modifier=Modifier.fillMaxWidth()){
- Row(Modifier.background(Brush.horizontalGradient(listOf(Color(0xFF122C40),Color(0xFF251E45)))).padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+ Row(Modifier.background(Brush.horizontalGradient(listOf(Color(0xFF103D35),Color(0xFF0B1C20)))).padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
  Icon(Icons.Outlined.Memory,contentDescription=null,tint=cyan,modifier=Modifier.size(32.dp))
- Column(Modifier.weight(1f)){Text("Активная модель",fontSize=12.sp,color=AmenMuted);Text(currentModel.ifBlank{"Не выбрана"},fontWeight=FontWeight.Bold,fontSize=14.sp,maxLines=2,overflow=TextOverflow.Ellipsis);Text(ModelPolicy.provider(s),color=cyan,fontSize=12.sp)}
+ Column(Modifier.weight(1f)){Text("Модель по умолчанию",fontSize=12.sp,color=AmenMuted);Text(currentModel.ifBlank{"Не выбрана"},fontWeight=FontWeight.Bold,fontSize=14.sp,maxLines=2,overflow=TextOverflow.Ellipsis);Text(ModelPolicy.provider(s),color=cyan,fontSize=12.sp)}
  }}
  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
   FilterChip(!showLocal&&onlineProvider!="Свой сервер",{showLocal=false;onlineProvider="";s.put("model_tab","online")},label={Text("Онлайн")},modifier=Modifier.weight(1f))
   FilterChip(showLocal,{showLocal=true;s.put("model_tab","local")},label={Text("Локальные")},modifier=Modifier.weight(1f))
   FilterChip(!showLocal&&onlineProvider=="Свой сервер",{showLocal=false;onlineProvider="Свой сервер";providerStep=0;s.put("model_tab","online")},label={Text("Свой AI")},modifier=Modifier.weight(1f))
  }
- if(showWeb){Tile("Модель Telegram Web",webModelLabel)
+ if(showWeb){AmenPermissionRow("Основная модель Telegram Web",webMainReady,webModelLabel)
   var reserveOpen by rememberSaveable{mutableStateOf(false)}
-  LinkTile("Резервная модель",WebModelChoice.fallback(this@MainActivity,s).ifBlank{"Не настроена"}+" · при исчерпании квоты"){reserveOpen=!reserveOpen}
+  LinkTile("Локальная резервная модель",WebModelChoice.fallback(this@MainActivity,s).ifBlank{"Не настроена"}+" · при недоступности основной"){reserveOpen=!reserveOpen}
   if(reserveOpen){
    Flag("Автоматический резерв","Локальный ИИ загружается только при необходимости и выгружается после ответа",s,"web_auto_fallback",true,enabled=!webRunning)
    if(!webRunning)ReplyModelPicker("Локальная модель",s.get("web_local_fallback"),WebModelChoice.fallback(this@MainActivity,s)){s.putDurable("web_local_fallback",it);revision++}

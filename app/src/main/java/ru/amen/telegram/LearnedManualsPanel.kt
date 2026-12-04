@@ -27,17 +27,27 @@ import androidx.compose.ui.unit.sp
  var delete by remember{mutableStateOf(false)}
  var expanded by remember{mutableStateOf(emptySet<String>())}
  var note by remember{mutableStateOf("")}
+ var query by remember{mutableStateOf("")}
+ var manage by remember{mutableStateOf(false)}
+ var removeRule by remember{mutableStateOf<Pair<String,String>?>(null)}
  fun mutate(action:()->Unit){runCatching(action).onSuccess{refresh++;changed();note=""}.onFailure{note=it.message?:"Не удалось сохранить"}}
  Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
  Icon(Icons.Outlined.MenuBook,null,tint=AmenBlue,modifier=Modifier.size(23.dp))
  Column(Modifier.weight(1f)){Text("Методички и справки",fontSize=17.sp,fontWeight=FontWeight.Bold);Text(items.size.toString()+" наборов · "+items.sumOf{it.rules.size}+" ответов · без срока хранения",fontSize=11.sp,color=AmenMuted)}
  }
+ AmenGradientButton("+ Добавить материал"){pack=null;rule=null;editing=true}
+ if(items.isNotEmpty()){
+  AmenSearch(query){query=it}
+  TextButton(onClick={manage=!manage;if(!manage)selected=emptySet()}){Text(if(manage)"Завершить выбор" else "Выбрать для удаления")}
+ }
  if(items.isEmpty())Text("Нет методичек. Добавь свой вопрос и проверенный ответ.",color=AmenMuted)
- items.forEach{m->
+ val visible=items.filter{it.title.contains(query,true)||it.rules.any{r->r.answer.contains(query,true)||r.questions.any{q->q.contains(query,true)}}}
+ if(items.isNotEmpty()&&visible.isEmpty())Text("Материалы не найдены",color=AmenMuted)
+ visible.forEach{m->
   Card(colors=CardDefaults.cardColors(containerColor=AmenPanel),shape=RoundedCornerShape(14.dp),border=BorderStroke(1.dp,if(m.enabled)AmenBlue.copy(alpha=.34f) else AmenBorder),modifier=Modifier.fillMaxWidth()){
    Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
     Row(verticalAlignment=Alignment.CenterVertically){
-     Checkbox(m.id in selected,{v->selected=if(v)selected+m.id else selected-m.id})
+     if(manage)Checkbox(m.id in selected,{v->selected=if(v)selected+m.id else selected-m.id})
      Column(Modifier.weight(1f)){Text(m.title,fontWeight=FontWeight.SemiBold,fontSize=13.sp);Text(m.rules.size.toString()+" ответов · "+if(m.enabled)"Активен" else "Выключен",fontSize=11.sp,color=if(m.enabled)AmenGreen else AmenMuted);Text(if(m.publicUse)"Разрешён для автоответов" else "Личный материал",fontSize=10.sp,color=AmenMuted)}
      Switch(m.enabled,{v->mutate{store.configure(m.id,v,m.publicUse)}},colors=SwitchDefaults.colors(checkedTrackColor=Color(0xFF009E72),checkedThumbColor=Color.White))
      IconButton(onClick={expanded=if(m.id in expanded)expanded-m.id else expanded+m.id},modifier=Modifier.size(40.dp)){Icon(Icons.Outlined.MoreVert,"Настройки методички",tint=AmenBlue)}
@@ -53,25 +63,23 @@ import androidx.compose.ui.unit.sp
      HorizontalDivider(color=AmenBorder)
      Text(r.questions.firstOrNull()?:r.id,fontWeight=FontWeight.Medium)
      Text(r.answer,fontSize=12.sp,color=AmenMuted)
-     Row{TextButton(onClick={pack=m;rule=r;editing=true}){Text("Изменить")};TextButton(onClick={mutate{store.removeRule(m.id,r.id)}}){Text("Удалить ответ")}}
+     Row{TextButton(onClick={pack=m;rule=r;editing=true}){Text("Изменить")};TextButton(onClick={removeRule=m.id to r.id}){Text("Удалить ответ")}}
     }
     }
    }
   }
  }
- Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
-  Box(Modifier.weight(1f)){AmenGradientButton("+ Добавить"){pack=null;rule=null;editing=true}}
-  OutlinedButton(onClick={delete=true},enabled=selected.isNotEmpty(),colors=ButtonDefaults.outlinedButtonColors(contentColor=Color(0xFFFF9AAB))){Icon(Icons.Outlined.Delete,null,modifier=Modifier.size(18.dp));Text(" "+selected.size+" Удалить",fontSize=12.sp)}
- }
+ if(manage)OutlinedButton(onClick={delete=true},enabled=selected.isNotEmpty(),modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.outlinedButtonColors(contentColor=Color(0xFFFF9AAB))){Icon(Icons.Outlined.Delete,null,modifier=Modifier.size(18.dp));Text("Удалить выбранные ("+selected.size+")")}
+ removeRule?.let{ids->AlertDialog(onDismissRequest={removeRule=null},containerColor=AmenPanel,title={Text("Удалить ответ?")},text={Text("Этот ответ больше не будет использоваться в методичке.")},confirmButton={TextButton(onClick={mutate{store.removeRule(ids.first,ids.second)};removeRule=null}){Text("Удалить")}},dismissButton={TextButton(onClick={removeRule=null}){Text("Отмена")}})}
  if(note.isNotBlank())Text(note,color=MaterialTheme.colorScheme.error,fontSize=12.sp)
- if(delete)AlertDialog(onDismissRequest={delete=false},title={Text("Удалить выбранные наборы?")},text={Text("Все ответы внутри выбранных наборов удалятся из рабочей памяти. Они не будут восстановлены при перезапуске.")},confirmButton={TextButton(onClick={mutate{store.remove(selected)};selected=emptySet();delete=false}){Text("Удалить")}},dismissButton={TextButton(onClick={delete=false}){Text("Отмена")}})
+ if(delete)AlertDialog(onDismissRequest={delete=false},containerColor=AmenPanel,title={Text("Удалить выбранные наборы?")},text={Text("Все ответы внутри выбранных наборов удалятся из рабочей памяти. Они не будут восстановлены при перезапуске.")},confirmButton={TextButton(onClick={mutate{store.remove(selected)};selected=emptySet();delete=false}){Text("Удалить")}},dismissButton={TextButton(onClick={delete=false}){Text("Отмена")}})
  if(editing){
   var title by remember(pack?.id,rule?.id){mutableStateOf(pack?.title.orEmpty())}
   var questions by remember(pack?.id,rule?.id){mutableStateOf(rule?.questions?.joinToString("\n").orEmpty())}
   var answer by remember(pack?.id,rule?.id){mutableStateOf(rule?.answer.orEmpty())}
   var publicUse by remember(pack?.id,rule?.id){mutableStateOf(pack?.publicUse?:false)}
   var error by remember{mutableStateOf("")}
-  AlertDialog(onDismissRequest={editing=false},title={Text(if(rule!=null)"Изменить ответ" else "Новый учебный материал")},text={Column(Modifier.fillMaxWidth().heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+  AlertDialog(onDismissRequest={editing=false},containerColor=AmenPanel,title={Text(if(rule!=null)"Изменить ответ" else "Новый учебный материал")},text={Column(Modifier.fillMaxWidth().heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
    OutlinedTextField(title,{title=it},label={Text("Название набора")},modifier=Modifier.fillMaxWidth(),singleLine=true)
    OutlinedTextField(questions,{questions=it},label={Text("Варианты вопроса")},supportingText={Text("Каждый вариант с новой строки")},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=5)
    OutlinedTextField(answer,{answer=it},label={Text("Проверенный ответ")},modifier=Modifier.fillMaxWidth(),minLines=3,maxLines=7)

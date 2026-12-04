@@ -55,8 +55,8 @@ class TelegramWebActivity:Activity(){
  private var visibleTitle=""
  private fun dp(value:Int)=(value*resources.displayMetrics.density+0.5f).toInt()
  private fun buttonStyle(button:Button,primary:Boolean=false){
-  fun bg(color:Int)=GradientDrawable().apply{setColor(color);cornerRadius=dp(14).toFloat()}
-  button.background=StateListDrawable().apply{addState(intArrayOf(-android.R.attr.state_enabled),bg(Color.rgb(35,43,67)));addState(intArrayOf(android.R.attr.state_pressed),bg(Color.rgb(76,56,170)));addState(intArrayOf(),bg(if(primary)Color.rgb(30,92,203) else Color.rgb(27,38,64)))}
+  fun bg(color:Int)=GradientDrawable().apply{setColor(color);cornerRadius=dp(12).toFloat();setStroke(dp(1),Color.rgb(37,88,78))}
+  button.background=StateListDrawable().apply{addState(intArrayOf(-android.R.attr.state_enabled),bg(Color.rgb(31,43,43)));addState(intArrayOf(android.R.attr.state_pressed),bg(Color.rgb(12,104,82)));addState(intArrayOf(),bg(if(primary)Color.rgb(8,117,88) else Color.rgb(12,38,36)))}
   button.setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled),intArrayOf()),intArrayOf(Color.rgb(136,150,153),Color.WHITE)))
   button.isAllCaps=false;button.textSize=13f;button.minHeight=dp(44);button.minimumHeight=dp(44);button.setPadding(dp(6),dp(4),dp(6),dp(4))
  }
@@ -87,17 +87,17 @@ class TelegramWebActivity:Activity(){
   if(ConnectionProfile.WEB !in ConnectionProfiles.selected(s)||AssistantService.running||WebBackgroundService.running){finish();return}
   s.put("web_last_check","loading");bookmarks=WebBookmarks(s);adapter=assets.open("amen_web_adapter.js").bufferedReader().use{it.readText().trim()}
   WindowCompat.setDecorFitsSystemWindows(window,false)
-  val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(Color.rgb(8,13,28))}
+  val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(Color.rgb(3,14,15))}
   ViewCompat.setOnApplyWindowInsetsListener(box){v,insets->val edges=insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime());v.setPadding(edges.left,edges.top,edges.right,edges.bottom);insets}
-  label=TextView(this).apply{setTextColor(Color.WHITE);setPadding(16,8,16,8);text="Открой нужную тему → выбери чат → запусти ИИ."}
-  ai=CheckBox(this).apply{setTextColor(Color.WHITE);text="Разрешаю локальный ИИ для добровольных запросов собеседников"}
-  modelLabel=TextView(this).apply{setTextColor(Color.rgb(160,211,244));setPadding(16,0,16,4)}
-  connectionLabel=TextView(this).apply{setTextColor(Color.rgb(160,211,244));setPadding(16,4,16,4);text="Подключение: проверка…"}
+  label=TextView(this).apply{setTextColor(Color.WHITE);setPadding(16,8,16,8);text=if(loginWizard())"Войди в Telegram и продолжи настройку" else "Открой переписку и нажми «Выбрать чат»."}
+  ai=CheckBox(this).apply{setTextColor(Color.WHITE);text="Разрешить ответы локальной модели после согласия собеседника"}
+  modelLabel=TextView(this).apply{setTextColor(Color.rgb(115,225,199));setPadding(16,0,16,4)}
+  connectionLabel=TextView(this).apply{setTextColor(Color.rgb(115,225,199));setPadding(16,4,16,4);text="Подключение: проверка…"}
   modelButton=Button(this).apply{text="Выбрать ИИ"}
   retry=Button(this).apply{text="Перезагрузить Web"}
-  inspect=Button(this).apply{text="Тест связи"}
+  inspect=Button(this).apply{text="Проверить"}
   capture=Button(this).apply{text="Скриншоты"}
-  arm=Button(this).apply{text="Запустить в фоне"}
+  arm=Button(this).apply{text="Запустить AI"}
   stop=Button(this).apply{text="Стоп";isEnabled=false}
   rotate=Button(this).apply{text="Несколько чатов"}
   favorites=Button(this).apply{text="Выбранные (0)"}
@@ -145,19 +145,20 @@ class TelegramWebActivity:Activity(){
     }
    }
   }
-  val back=Button(this).apply{text="‹ Меню";setOnClickListener{finish()}}
+  val back=Button(this).apply{text="‹ В приложение";setOnClickListener{finish()}}
   loginContinue=Button(this).apply{text="Продолжить настройку";visibility=if(loginWizard())View.VISIBLE else View.GONE;isEnabled=false;setOnClickListener{if(loginConfirmed){CookieManager.getInstance().flush();s.setFlag("web_login_confirmed",true);s.putDurable("web_setup_step","2");finish()}}}
   buttonStyle(loginContinue,true)
-  settingsButton=Button(this).apply{text="Настройки"}
+  settingsButton=Button(this).apply{text="Настройки Web"}
   fun row(vararg buttons:Button)=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;buttons.forEach{button->addView(button,LinearLayout.LayoutParams(0,-2,1f).apply{setMargins(dp(3),dp(3),dp(3),dp(3))})}}
   listOf(back,settingsButton,capture,inspect,arm,stop,rotate,favorites,pin,chatSettings,savedButton,retry,modelButton).forEach{buttonStyle(it,it===arm||it===pin)}
   connectionLabel.textSize=14f;label.textSize=13f;modelLabel.textSize=14f
   connectionLabel.setPadding(dp(12),dp(4),dp(12),dp(3));label.setPadding(dp(12),dp(2),dp(12),dp(5))
-  details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(12));setBackgroundColor(Color.rgb(8,13,28))}
+  details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(12));setBackgroundColor(Color.rgb(3,14,15))}
   val guide=TextView(this).apply{setTextColor(Color.WHITE);text="Отправитель: личный аккаунт. После согласия собеседники пишут обычные сообщения. Тест связи не требует модели.";setPadding(dp(4),dp(8),dp(4),dp(8))}
   details.addView(guide);details.addView(modelLabel);details.addView(modelButton);details.addView(ai);listOf(chatSettings,savedButton,rotate,capture,retry).forEach{button->details.addView(button,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(6)})}
   settingsButton.setOnClickListener{showSettings()}
   box.addView(row(back,settingsButton));box.addView(connectionLabel);box.addView(label);box.addView(loginContinue)
+  if(loginWizard())label.maxLines=3
   chatActions=row(pin,favorites);replyActions=row(inspect,arm,stop)
   box.addView(chatActions);box.addView(replyActions)
   box.addView(web,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
@@ -274,7 +275,7 @@ class TelegramWebActivity:Activity(){
  }
  private fun pinChat(){
   if(job!=null||inspectJob?.isActive==true||!active||pageLoading||pageFailed||rendererGone)return
-  web.requestFocus();label.text="Проверка выбранного чата…"
+  web.requestFocus();label.text="Проверяю и сохраняю выбранный чат…"
   inspectJob=scope.launch{
    pin.isEnabled=false;favorites.isEnabled=false;arm.isEnabled=false;inspect.isEnabled=false
    try{
@@ -427,6 +428,7 @@ class TelegramWebActivity:Activity(){
      if(loginWizard()){
       val state=withTimeoutOrNull(2500){eval("(function(){const v=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!==\"hidden\"&&getComputedStyle(e).display!==\"none\";return v(document.querySelector(\"#page-chats\"))&&!document.body.classList.contains(\"has-auth-pages\")?\"ready\":document.body.classList.contains(\"has-auth-pages\")?\"login\":\"loading\"})()")}.orEmpty()
       val loginState=runCatching{JSONTokener(state).nextValue() as? String}.getOrNull()
+      if(checkedEpoch!=pageEpoch||!hasWindowFocus()||pageFailed){delay(1500);continue}
       loginConfirmed=loginState=="ready";loginContinue.isEnabled=loginConfirmed
       if(loginState=="login"){s.setFlag("web_login_confirmed",false);if(WebPrivacyPolicy.mode(s)!="keep")s.putDurable(WebPrivacyPolicy.VERIFIED,"")}
       connectionLabel.text=if(loginConfirmed)"Telegram подключён · вход подтверждён" else if(loginState=="login")"Войди через QR-код или номер телефона" else "Ожидаю загрузки Telegram"
