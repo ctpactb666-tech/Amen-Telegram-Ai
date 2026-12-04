@@ -10,17 +10,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
 
-@Composable internal fun WebDocumentInboxPanel(c:Context,s:Store,enabled:Boolean){
+@Composable internal fun WebDocumentInboxPanel(c:Context,s:Store,enabled:Boolean,shared:android.net.Uri?=null,onSharedConsumed:()->Unit={}){
  var requests by remember{mutableStateOf(emptyList<WebDocumentInbox.Entry>())}
  var selected by remember{mutableStateOf("")}
  var message by remember{mutableStateOf("")}
+ var search by remember{mutableStateOf("")}
  var remove by remember{mutableStateOf<String?>(null)}
  val scope=rememberCoroutineScope()
- LaunchedEffect(Unit){while(isActive){requests=withContext(Dispatchers.IO){runCatching{WebDocumentInbox.all(s)}.getOrDefault(emptyList())};delay(2000)}}
+ LaunchedEffect(Unit){while(isActive){requests=withContext(Dispatchers.IO){runCatching{WebDocumentInbox.purge(s)}.getOrDefault(emptyList())};delay(2000)}}
  val active=requests.firstOrNull{it.id==selected}
  AmenSection("Входящие документы Web","Запросы ожидают локального анализа")
  if(requests.isEmpty())Text("Нет запросов. Участник может приложить файл с подписью /amen_doc и вопросом.",fontSize=12.sp,color=AmenMuted)
- requests.forEach{entry->
+ if(requests.isNotEmpty())AmenSearch(search){search=it}
+ if(shared!=null)Text("Вложение получено. Выбери запрос либо прочитай файл отдельно.",fontSize=12.sp,color=AmenGreen)
+ requests.filter{entry->listOf(entry.filename,entry.title,entry.question).any{it.contains(search,true)}}.forEach{entry->
   Card(modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp),colors=CardDefaults.cardColors(containerColor=AmenPanel),border=BorderStroke(1.dp,if(selected==entry.id)AmenGreen else AmenBorder)){
    Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
     Text(entry.filename,color=AmenWhite,fontSize=14.sp)
@@ -39,7 +42,7 @@ import kotlinx.coroutines.*
   if(id!=null)scope.launch{try{withContext(Dispatchers.IO){WebDocumentInbox.remove(s,id)};requests=requests.filterNot{it.id==id};if(selected==id)selected=""}catch(e:CancellationException){throw e}catch(e:Exception){message="Не удалось удалить запрос"}}
  }){Text("Убрать")}},dismissButton={TextButton(onClick={remove=null}){Text("Отмена")}})
  if(selected.isNotBlank())TextButton(onClick={selected=""}){Text("Закрыть запрос")}
- if(selected.isBlank()||active!=null)key(selected){DocumentReaderPanel(c,s,enabled,active)}
+ if(selected.isBlank()||active!=null)key(selected){DocumentReaderPanel(c,s,enabled,active,shared,onSharedConsumed)}
  else Text("Запрос больше недоступен.",fontSize=12.sp,color=AmenMuted)
  if(message.isNotBlank())Text(message,fontSize=12.sp,color=AmenMuted)
  Text("Очередь хранит только сведения о запросах до 24 часов. Файл скачивается владельцем через Telegram; ответ копируется и отправляется вручную. Имя файла не является доказательством его содержимого.",fontSize=11.sp,color=AmenMuted)

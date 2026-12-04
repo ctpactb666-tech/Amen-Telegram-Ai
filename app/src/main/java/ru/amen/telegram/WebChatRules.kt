@@ -31,6 +31,7 @@ internal class WebChatRules(private val s:Store){
  }.getOrDefault(ChatRule())
  fun save(t:WebReplyPolicy.Target,r:ChatRule){
   require(t.valid()&&r.valid())
+  if(!r.readDocuments||!r.openConversation())WebDocumentInbox.revoke(s,t)
   s.putDurable(key(t),JSONObject().put("mode",r.mode).put("topics",r.topics).put("manuals",JSONArray(r.manuals.toList())).put("custom",r.custom).put("documents",r.documents).put("images",r.images).put("autoSendDocuments",r.autoSendDocuments).put("autoImageModel",r.autoImageModel).put("readDocuments",r.readDocuments).toString())
  }
  fun remove(t:WebReplyPolicy.Target){s.putDurable(key(t),"{}")}

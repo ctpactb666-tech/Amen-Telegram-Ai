@@ -42,7 +42,8 @@ class WebBookmarks(private val s:Store){
   val rows=all()
   require(rows.any{it.target.peer==peer&&it.target.topic==topic})
   save(rows.map{if(it.target.peer==peer&&it.target.topic==topic)it.copy(enabled=enabled) else it})
+  if(!enabled)rows.filter{it.target.peer==peer&&it.target.topic==topic}.forEach{WebDocumentInbox.revoke(s,it.target)}
  }
- fun remove(peer:String,topic:String?){val rows=all();val removed=rows.filter{it.target.peer==peer&&(topic==null||it.target.topic==topic)};save(rows-removed.toSet());removed.forEach{WebChatRules(s).remove(it.target)}}
- fun clear(){s.saveSecret(KEY,"",true)}
+ fun remove(peer:String,topic:String?){val rows=all();val removed=rows.filter{it.target.peer==peer&&(topic==null||it.target.topic==topic)};save(rows-removed.toSet());removed.forEach{WebChatRules(s).remove(it.target);WebDocumentInbox.revoke(s,it.target)}}
+ fun clear(){s.saveSecret(KEY,"",true);WebDocumentInbox.purge(s)}
 }

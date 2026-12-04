@@ -63,9 +63,12 @@ private val cyan=AmenBlue
 private val violet=AmenViolet
 class MainActivity:ComponentActivity(){
  private var screenVisible by mutableStateOf(false)
+ private var sharedDocument by mutableStateOf<Uri?>(null)
+ private fun receiveDocument(value:Intent?){sharedDocument=DocumentShare.incoming(value)}
+ override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);receiveDocument(intent)}
  override fun onStart(){super.onStart();screenVisible=true}
  override fun onStop(){screenVisible=false;super.onStop()}
- override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);Store(this).let{if(!it.flag("web_capture_v2")){it.setFlag("web_capture_allowed",true);it.setFlag("web_capture_configured",true);it.setFlag("web_capture_v2",true)};if(!it.flag("web_dialog_v3")){it.setFlag("web_address_conversation",true);it.setFlag("web_dialog_v3",true)};if(!it.flag("background_defaults_v1")){it.setFlag("web_background_wake",true);it.setFlag("bot_recovery",true);it.setFlag("background_defaults_v1",true)}};setContent{
+ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);receiveDocument(intent);Store(this).let{if(!it.flag("web_capture_v2")){it.setFlag("web_capture_allowed",true);it.setFlag("web_capture_configured",true);it.setFlag("web_capture_v2",true)};if(!it.flag("web_dialog_v3")){it.setFlag("web_address_conversation",true);it.setFlag("web_dialog_v3",true)};if(!it.flag("background_defaults_v1")){it.setFlag("web_background_wake",true);it.setFlag("bot_recovery",true);it.setFlag("background_defaults_v1",true)}};setContent{
  MaterialTheme(colorScheme=darkColorScheme(primary=cyan,onPrimary=Color(0xFF05231B),secondary=violet,secondaryContainer=Color(0xFF123C33),onSecondaryContainer=AmenWhite,background=bg,onBackground=AmenWhite,surface=panel,onSurface=AmenWhite,surfaceVariant=Color(0xFF16312D),onSurfaceVariant=AmenMuted,outline=AmenBorder),typography=Typography(bodyLarge=TextStyle(fontSize=14.sp,lineHeight=19.sp),bodyMedium=TextStyle(fontSize=13.sp,lineHeight=17.sp),bodySmall=TextStyle(fontSize=11.sp,lineHeight=15.sp),labelLarge=TextStyle(fontSize=13.sp,lineHeight=17.sp),labelMedium=TextStyle(fontSize=12.sp,lineHeight=16.sp),titleMedium=TextStyle(fontSize=15.sp,lineHeight=19.sp))){Amen()}
  }}
  @OptIn(ExperimentalLayoutApi::class)
@@ -77,6 +80,7 @@ class MainActivity:ComponentActivity(){
  fun cabinetAllowed()=cabinetSession.allowed(android.os.SystemClock.elapsedRealtime(),keyguard.isDeviceLocked,keyguard.isDeviceSecure)
  fun requireCabinet(){check(cabinetAllowed()){"Сеанс кабинета закрыт. Подтверди вход снова."}}
  var page by rememberSaveable{mutableStateOf(if(s.flag("onboard"))"Главная" else "Добро пожаловать")}
+ LaunchedEffect(sharedDocument){if(sharedDocument!=null&&s.flag("onboard"))page="Черновики"}
  var webCapture by remember{mutableStateOf(s.flag("web_capture_allowed",true))}
  LaunchedEffect(screenVisible){if(screenVisible)webCapture=s.flag("web_capture_allowed",true)}
  DisposableEffect(page,webCapture){
@@ -1193,8 +1197,9 @@ class MainActivity:ComponentActivity(){
  AmenSection("Документы и медиа","Создание файлов, чтение изображений и редактирование")
  LinkTile("Хранилище файлов","Лимит, свободное место и удаление"){nav("Настройки")}
  var readerOpen by rememberSaveable{mutableStateOf(false)}
+ LaunchedEffect(sharedDocument){if(sharedDocument!=null)readerOpen=true}
  LinkTile("Читать документ","PDF · Word · Excel · PowerPoint · TXT"){readerOpen=!readerOpen}
- if(readerOpen)WebDocumentInboxPanel(this@MainActivity,s,!busy&&!running&&!webRunning)
+ if(readerOpen)WebDocumentInboxPanel(this@MainActivity,s,!busy&&!running&&!webRunning,sharedDocument){sharedDocument=null}
  var attached by remember{mutableStateOf<Uri?>(null)}
  var fileResult by remember{mutableStateOf<java.io.File?>(null)}
  var fileType by remember{mutableStateOf("application/octet-stream")}

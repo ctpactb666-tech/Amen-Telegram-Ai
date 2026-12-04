@@ -37,6 +37,13 @@ internal object WebDocumentInbox{
   if(items.size>=20||items.any{it.target==target&&it.mid==mid})return false
   save(s,listOf(Entry(target,title.take(120),mid,request.sender,request.filename,request.question,model,System.currentTimeMillis()))+items);return true
  }
+ @Synchronized fun purge(s:Store):List<Entry>{
+  val items=all(s);val valid=items.filter{entry->available(s,entry)}
+  val raw=JSONArray(s.secret(KEY).ifBlank{"[]"})
+  if(raw.length()!=valid.size)save(s,valid)
+  return valid
+ }
+ fun available(s:Store,entry:Entry):Boolean=entry.fresh()&&WebChatRules(s).get(entry.target).let{it.readDocuments&&it.openConversation()&&it.matches(entry.question)}&&WebBookmarks(s).all().any{it.enabled&&it.target==entry.target&&it.model.ifBlank{ReplyModel.webDefault(s)}==entry.model}&&all(s).any{it==entry}
  @Synchronized fun remove(s:Store,id:String){save(s,all(s).filterNot{it.id==id})}
  @Synchronized fun revoke(s:Store,target:WebReplyPolicy.Target,sender:String?=null){save(s,all(s).filterNot{it.target==target&&(sender==null||it.sender==sender)})}
 }
