@@ -36,10 +36,11 @@ function smoke(source, log) {
  const boot=fixture(true);boot.state.noInput=true;boot.loc.hash="";assert(boot.api.openSavedRoute("#-123?thread=5")==="waiting-for-shell","wait for Telegram shell");boot.state.shell=true;assert(boot.api.diagnose()==="chat-not-open","loaded Telegram but no chat");assert(boot.api.openSavedRoute("https://example.com")==="invalid-route","reject arbitrary route");assert(boot.api.openSavedRoute("#-123?thread=5")==="navigation-requested","open saved route after shell");assert(boot.api.openSavedRoute("#-124?thread=5")==="route-in-use","do not override current route");
  assert(boot.api.retrySavedRoute("#-123?thread=5")==="reload-required","retry requested topic if composer never opens");
  assert(boot.api.retrySavedRoute("#-124?thread=5")==="route-in-use","recovery cannot open unrelated chat");
+ const af=fixture(), artifactExpected=af.api.inspect();
+ assert(af.api.artifactOpen({...artifactExpected,mid:"12",command:"@text:test"},"../secret.pdf")==="invalid-file","artifact refuses arbitrary filename");
+ assert(af.api.artifactOpen({...artifactExpected,mid:"99",command:"@text:test"},"amen-123456ab.pdf")==="target-changed","artifact refuses wrong incoming message");
+ assert(af.api.artifactCommit({...artifactExpected,mid:"12",command:"@text:test"},"amen-123456ab.pdf")==="target-changed","artifact refuses unowned preview");
  const f=fixture(), expected=f.api.inspect();
- assert(f.api.artifactOpen({...expected,mid:"12",command:"@text:test"},"../secret.pdf")==="invalid-file","artifact refuses arbitrary filename");
- assert(f.api.artifactOpen({...expected,mid:"99",command:"@text:test"},"amen-123456ab.pdf")==="target-changed","artifact refuses wrong incoming message");
- assert(f.api.artifactCommit({...expected,mid:"12",command:"@text:test"},"amen-123456ab.pdf")==="target-changed","artifact refuses unowned preview");
  assert(expected.route==="#-123?thread=5","canonical private topic route");
  f.loc.hash="";assert(f.api.inspect().route===expected.route,"private group without URL hash");f.loc.hash="#-123_5";
  f.head.dataset.threadId="4294967301";assert(f.api.inspect().topic==="5","Web K internal channel topic ID normalized");f.head.dataset.threadId="5";
