@@ -85,6 +85,19 @@ function smoke(source, log) {
  const mediaSnap=vis.api.snapshot(vt,"11",armedAt,true,false,false,mediaRules);assert(mediaSnap.command==="@media:777:photo:Посмотри"&&mediaSnap.replyRequired,"media bound to exact sender and reply");
  assert(vis.api.snapshot(vt,"11",armedAt,true,false,false,{...mediaRules,mediaMembers:[]}).command==="","media requires explicit participant consent");
  vis.state.media=false;assert(vis.api.mediaRead({...vt,...mediaSnap}).status==="changed","changed attachment cannot be read");
+ const df=fixture(),de=df.api.inspect();df.state.groupName=true;df.state.message="/amen_doc Резюме";
+ const dn={isConnected:true,getClientRects:()=>[1],textContent:"report.docx"};
+ const docNode={isConnected:true,getClientRects:()=>[1],closest:s=>s===".bubble"?df.bubble:null,querySelectorAll:s=>s===".document-name"?[dn]:[]};
+ const oldDocQuery=df.bubble.querySelectorAll;
+ df.bubble.querySelectorAll=s=>s===".document"||s.startsWith(".bubble-name-forwarded,.attachment")?[docNode]:oldDocQuery(s);
+ const docRules={enabled:true,members:["777"],documentEnabled:true};
+ const ds=df.api.snapshot(de,"11",armedAt,true,false,false,docRules);
+ assert(ds.command.startsWith("@document:777:")&&ds.command.includes("report.docx"),"document request bound to consenting sender");
+ assert(df.api.documentVerify({...de,...ds})==="verified","document request verified");
+ assert(df.api.snapshot(de,"11",armedAt,true,false,false,{...docRules,documentEnabled:false}).command==="","documents disabled");
+ assert(df.api.snapshot(de,"11",armedAt,true,false,false,{...docRules,members:[]}).command==="","documents require consent");
+ dn.textContent="different.docx";assert(df.api.documentVerify({...de,...ds})==="target-changed","changed document refused");
+ df.state.forwarded=true;assert(df.api.snapshot(de,"11",armedAt,true,false,false,docRules).command==="","forwarded document refused");
  const aliasRules={...rules,name:"Иван Амен, Иван, Ваня, Вань, Ванёк",mention:false,question:false,greeting:false,conversation:false,reply:false};
  for(const value of ["Ваня, всё сломалось","Иван!","Слушай, Вань, помоги","Привет, Ванёк","ИВАН АМЕН: вопрос"]){gr.state.message=value;assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,aliasRules).command.startsWith("@group:777:"),"alias "+value);}
  for(const value of ["диван сломался","Иванов приехал","Ванюшка приехал"]){gr.state.message=value;assert(gr.api.snapshot(gd,"11",armedAt,true,false,false,aliasRules).command==="","not a whole alias "+value);}

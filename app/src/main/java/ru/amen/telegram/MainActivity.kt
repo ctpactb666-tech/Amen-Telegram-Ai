@@ -1194,7 +1194,7 @@ class MainActivity:ComponentActivity(){
  LinkTile("Хранилище файлов","Лимит, свободное место и удаление"){nav("Настройки")}
  var readerOpen by rememberSaveable{mutableStateOf(false)}
  LinkTile("Читать документ","PDF · Word · Excel · PowerPoint · TXT"){readerOpen=!readerOpen}
- if(readerOpen)DocumentReaderPanel(this@MainActivity,s,!busy&&!running&&!webRunning)
+ if(readerOpen)WebDocumentInboxPanel(this@MainActivity,s,!busy&&!running&&!webRunning)
  var attached by remember{mutableStateOf<Uri?>(null)}
  var fileResult by remember{mutableStateOf<java.io.File?>(null)}
  var fileType by remember{mutableStateOf("application/octet-stream")}

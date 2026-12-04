@@ -233,13 +233,23 @@ class WebBackgroundService:Service(){
      baselines[row.target]=next.mid
      if(next.observedBotId.isNotBlank()){IgnoredBotPolicy.learn(s,next.observedBotId);continue}
      val cmd=next.command
-     if(cmd.startsWith("@leave:")){val who=cmd.substringAfter(":");onlineSession.forget(row.target,who);withContext(Dispatchers.IO){onlineSession.revokeArchive(s,row.target,who)}}
-     if(cmd=="/amen_revoke"){onlineSession.forget(row.target);withContext(Dispatchers.IO){onlineSession.revokeArchive(s,row.target)};consent.remove(row.target);voiceConsent.remove(row.target);dialogue.forget(row.target);contextual.remove(row.target)}
+     if(cmd.startsWith("@leave:")){val who=cmd.substringAfter(":");onlineSession.forget(row.target,who);withContext(Dispatchers.IO){onlineSession.revokeArchive(s,row.target,who);WebDocumentInbox.revoke(s,row.target,who)}}
+     if(cmd=="/amen_revoke"){onlineSession.forget(row.target);withContext(Dispatchers.IO){onlineSession.revokeArchive(s,row.target);WebDocumentInbox.revoke(s,row.target)};consent.remove(row.target);voiceConsent.remove(row.target);dialogue.forget(row.target);contextual.remove(row.target)}
      if(cmd.isNotBlank()){
       val observedElapsed=android.os.SystemClock.elapsedRealtime()
       if(!allowed(row)||!ActivityGate.allowed(s))continue
       if(cmd.startsWith("@join")||cmd=="/amen_cloud_chat"||cmd=="/amen_ai_chat"){publish("Согласие распознано · "+row.title,true);s.log("Web: получено согласие на диалог")}
       val replyModel=model(row)
+      if(cmd.startsWith("@document:")){
+       val request=WebDocumentInbox.parse(cmd)?:continue
+       val rule=WebChatRules(s).get(row.target)
+       if(!rule.readDocuments||!rule.openConversation()||!rule.matches(request.question)||!ReplyModel.ready(applicationContext,replyModel)||IgnoredBotPolicy.blocked(s,row.target,request.sender))continue
+       if(if(row.target.peer.startsWith("-"))!groupDialogue.hasMember(row.target,request.sender) else row.target !in consent||request.sender!="private")continue
+       if(call("documentVerify",next.expected().toString())!="verified")continue
+       val added=withContext(Dispatchers.IO){WebDocumentInbox.add(s,row.target,row.title,next.mid,request,replyModel)}
+       if(added){publish("Запрос по документу · "+row.title,true);alert("Документ ожидает анализа","Открой «Документы и медиа», затем выбери файл из Telegram.")}
+       continue
+      }
       var rememberedQuestion:String?=null
       var preparedArtifact:ChatArtifactQueue.Entry?=null
       val jump=PrivateChatPriority.target(cmd,selected.map{it.target})

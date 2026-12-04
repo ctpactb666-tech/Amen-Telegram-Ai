@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.sp
  var images by remember(t){mutableStateOf(initial.images)}
  var autoSend by remember(t){mutableStateOf(initial.autoSendDocuments)}
  var autoImageModel by remember(t){mutableStateOf(initial.autoImageModel)}
+ var readDocuments by remember(t){mutableStateOf(initial.readDocuments)}
  val configuredImage=s.get("image_generation_model").takeIf{AutoImagePolicy.validModel(it)}.orEmpty()
  val packs=remember(t){runCatching{LearnedManuals(s).active()}.getOrDefault(emptyList())}
  AmenSection("Назначение чата","Выбери, на какие вопросы отвечать")
@@ -37,6 +38,9 @@ import androidx.compose.ui.unit.sp
  }
  if(configuredImage.isBlank())Text("Сначала сохрани модель изображений в разделе «Документы и медиа».",fontSize=11.sp,color=AmenMuted)
  Text("Автогенерация требует явного согласия участника на передачу описания в указанную модель OpenRouter, платного режима и проверенного лимита API-ключа. Отправка изображений как файлов — только в исходный чат. Без автоматического повтора.",fontSize=12.sp,color=AmenMuted)
+ AmenSection("Входящие документы","Очередь локального анализа")
+ Row(verticalAlignment=Alignment.CenterVertically){Checkbox(readDocuments,{readDocuments=it},enabled=enabled&&mode!="scm");Text("Принимать запросы по документам",fontSize=12.sp)}
+ if(readDocuments)Text("В локальном режиме: TXT, DOCX, XLSX, PPTX. Участник добавляет /amen_doc и вопрос в подпись файла. Владелец скачивает файл штатно и открывает запрос в разделе «Документы и медиа». Автоматическая загрузка пока недоступна.",fontSize=12.sp,color=AmenMuted)
  Text("Справка — локально. Обычная беседа — после согласия. Правила применяются только к этому чату или топику.",fontSize=11.sp,color=AmenMuted)
- AmenGradientButton("Сохранить правила",enabled&&(mode!="custom"||topics.isNotBlank()||selected.isNotEmpty())){rules.save(t,ChatRule(mode,topics,selected,custom,documents,images,autoSend&&documents&&mode!="scm",autoImageModel.takeIf{images&&mode!="scm"}.orEmpty()));onSaved()}
+ AmenGradientButton("Сохранить правила",enabled&&(mode!="custom"||topics.isNotBlank()||selected.isNotEmpty())){rules.save(t,ChatRule(mode,topics,selected,custom,documents,images,autoSend&&documents&&mode!="scm",autoImageModel.takeIf{images&&mode!="scm"}.orEmpty(),readDocuments&&mode!="scm"));onSaved()}
 }
