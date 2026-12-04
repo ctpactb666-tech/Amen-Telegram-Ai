@@ -5,7 +5,9 @@ class WebConversationTest{
  @Test fun boundedHistory(){
   val h=WebTurnHistory()
   for(i in 1..6)h.record("a","q"+i,"a"+i,1000L+i)
-  assertEquals(listOf("q3","q4","q5","q6"),h.get("a",2000L).map{it.question})
+  assertEquals((1..6).map{"q"+it},h.get("a",2000L).map{it.question})
+  for(i in 7..10)h.record("a","q"+i,"a"+i,1000L+i)
+  assertEquals(listOf("q3","q4","q5","q6","q7","q8","q9","q10"),h.get("a",2000L).map{it.question})
   assertTrue(h.get("b",2000L).isEmpty());assertTrue(h.get("a",400000L).isEmpty())
  }
  @Test fun gameMovesRequireConfirmedReply(){
