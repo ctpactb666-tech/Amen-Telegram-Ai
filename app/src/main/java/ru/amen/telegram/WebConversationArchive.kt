@@ -10,10 +10,10 @@ internal object SharedConversationPolicy{
  fun retained(at:Long,durable:Boolean,now:Long)=at>0&&at<=now&&(durable||now-at<=RETENTION)
  fun scope(t:WebReplyPolicy.Target)=t.peer+"|"+t.topic
  fun recent(rows:List<SharedTurn>,scope:String,config:String,members:Set<String>,now:Long):List<SharedTurn> =
-  rows.filter{it.scope==scope&&it.config==config&&it.sender in members&&retained(it.at,it.durable,now)}.takeLast(4)
+  rows.filter{it.scope==scope&&it.config==config&&it.sender in members&&retained(it.at,it.durable,now)}.takeLast(WebTurnHistory.MAX_TURNS)
  /** A fresh local-only session may reuse expressly portable rows without sending them to a new provider. */
  fun localRecent(rows:List<SharedTurn>,scope:String,config:String,members:Set<String>,now:Long):List<SharedTurn> =
-  rows.filter{it.scope==scope&&(it.config==config||it.portable)&&it.sender in members&&retained(it.at,it.durable,now)}.takeLast(4)
+  rows.filter{it.scope==scope&&(it.config==config||it.portable)&&it.sender in members&&retained(it.at,it.durable,now)}.takeLast(WebTurnHistory.MAX_TURNS)
 }
 internal class WebConversationArchive(private val s:Store){
  companion object {const val KEY="web_conversation_archive_v1";private val lock=Any();private var cipher:String?=null;private var cache:List<SharedTurn> = emptyList()}
