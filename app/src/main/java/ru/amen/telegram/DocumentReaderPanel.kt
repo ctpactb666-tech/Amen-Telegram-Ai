@@ -79,7 +79,7 @@ import kotlinx.coroutines.*
      }
      Text("Модель: "+provider+" · "+model,fontSize=12.sp,color=AmenMuted)
     }
-    OutlinedTextField(question,{question=it.take(500)},label={Text("Вопрос по документу")},modifier=Modifier.fillMaxWidth(),minLines=2,enabled=!busy)
+    OutlinedTextField(question,{question=it.take(500);answer="";status=""},label={Text("Вопрос по документу")},modifier=Modifier.fillMaxWidth(),minLines=2,enabled=!busy)
     AmenGradientButton("Ответить по фрагменту",ready){approval=true}
     if(approval)AlertDialog(onDismissRequest={approval=false},title={Text(if(kind!="pdf"&&local)"Локальный анализ" else "Передать выбранный фрагмент?")},text={Text(if(kind=="pdf")"В Vision-модель будут переданы изображения выбранных страниц PDF. Возможны расходы." else if(local)"AI получит только выбранный фрагмент и вопрос. Общая память не используется." else "Провайдер "+provider+" получит выбранный фрагмент и вопрос. Возможны расходы. Подтверди право на передачу данных.")},confirmButton={TextButton(enabled=ready,onClick={
      approval=false;val selected=uri?:return@TextButton;val q=question;val fragment=excerpt;val type=kind;val page=first.toIntOrNull()?:1;val n=count
@@ -92,12 +92,13 @@ import kotlinx.coroutines.*
     if(answer.isNotBlank()){
      OutlinedTextField(answer,{},readOnly=true,label={Text("Ответ AI")},modifier=Modifier.fillMaxWidth(),minLines=3,maxLines=12)
      TextButton(enabled=!busy,onClick={c.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Amen AI",answer));status="Ответ скопирован"}){Text("Скопировать ответ")}
+     key(name,question,answer,offset,first,count){DocumentLearningPanel(s,enabled&&!busy,request)}
     }
    }
    if(!enabled)Text("Останови фоновый AI для ручного анализа.",fontSize=12.sp,color=AmenMuted)
    if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
    if(status.isNotBlank())Text(status,fontSize=12.sp,color=AmenMuted)
-   Text("Текст и ответы не записываются в обучение или историю. Таблицы читаются без пересчёта формул, изображения внутри Office-файлов не анализируются. Лимит файла — 16 МБ.",fontSize=11.sp,color=AmenMuted)
+   Text("Текст и ответы не записываются автоматически. В обучение попадает только вручную подготовленная и утверждённая методичка. Таблицы читаются без пересчёта формул, изображения внутри Office-файлов не анализируются. Лимит файла — 16 МБ.",fontSize=11.sp,color=AmenMuted)
   }
  }
 }

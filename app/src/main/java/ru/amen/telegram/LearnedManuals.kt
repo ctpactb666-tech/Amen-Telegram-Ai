@@ -104,6 +104,11 @@ internal class LearnedManuals(private val s:Store){
   require(updated.sumOf{m->m.rules.sumOf{r->r.questions.sumOf{it.length}}}<=50000){"Слишком много вариантов вопросов; сократи список"}
   write(updated)
  }
+ fun saveDocumentReference(title:String,question:String,answer:String,publicUse:Boolean,approved:Boolean)=synchronized(lock){
+  require(DocumentLearningPolicy.valid(title,question,answer,approved)){"Проверь название, вопрос, ответ и разрешение"}
+  require(read().none{it.title.equals(title.trim(),true)}){"Название уже занято. Выбери другое название для новой методички."}
+  save(title,question,answer,publicUse)
+ }
  fun removeRule(pack:String,rule:String)=synchronized(lock){write(read().map{if(it.id==pack)it.copy(rules=it.rules.filterNot{r->r.id==rule}) else it}.filter{it.rules.isNotEmpty()})}
  fun direct(question:String,filter:(String)->Boolean={true}):String?{
   if(!s.flag("learning",true))return null
