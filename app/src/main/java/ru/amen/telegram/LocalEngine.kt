@@ -7,7 +7,7 @@ import android.os.PowerManager
 import com.google.mediapipe.tasks.genai.llminference.LlmInference
 import com.google.mediapipe.tasks.genai.llminference.LlmInferenceSession
 import java.io.File
-import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
@@ -20,7 +20,7 @@ object LocalEngine {
  private var expiryGeneration=0L
  @Volatile private var resident=false
  fun isResident()=resident
- private val timer=Executors.newSingleThreadScheduledExecutor()
+ private val timer=ScheduledThreadPoolExecutor(1).apply{removeOnCancelPolicy=true}
  private val trimQueued=java.util.concurrent.atomic.AtomicBoolean(false)
  private val releaseRequested=java.util.concurrent.atomic.AtomicBoolean(false)
  fun requestRelease(){releaseRequested.set(true);queueTrim(null)}
@@ -38,7 +38,7 @@ object LocalEngine {
  private fun closeEngine(){val old=engine;engine=null;fingerprint="";resident=false;runCatching{old?.close()};if(ggufLoaded){ggufLoaded=false;GgufEngine.close()}}
  private fun schedule(seconds:Int){
   cancelExpiry()
-  if(seconds<=0){closeEngine();return}
+  if(seconds<=0||releaseRequested.get()){closeEngine();return}
   val generation=expiryGeneration
   expiry=timer.schedule({synchronized(this){if(generation==expiryGeneration){closeEngine();expiry=null}}},seconds.toLong(),TimeUnit.SECONDS)
  }
@@ -64,12 +64,13 @@ object LocalEngine {
  @Synchronized fun generate(context:Context,file:File,prompt:String,keep:Boolean):String{
   cancelExpiry()
   val store=Store(context)
-  val plan=PerformanceSettings.plan(context,store,keep)
   val prior=RootRuntime.raisePriority(context,store)
   val started=android.os.SystemClock.elapsedRealtime()
   RootWatchdog.inferenceSince=started
   try{
    val e=open(context,file)
+   // Recheck resources after a cold load; memory and temperature can change during loading.
+   val plan=PerformanceSettings.plan(context,store,keep)
    val remaining=(WatchdogPolicy.SLOW_MS-(android.os.SystemClock.elapsedRealtime()-started)).coerceAtMost(120000L)
    check(remaining>=15000L){"Загрузка модели заняла слишком много времени; запрос отменён"}
    if(e==null){val cores=CoreAffinity.chosen(context,store);return GgufEngine.generate(prompt,if(cores.isEmpty())plan.threads else minOf(plan.threads,cores.size),plan.outputTokens,remaining.toInt(),cores)}

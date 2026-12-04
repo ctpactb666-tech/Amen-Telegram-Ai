@@ -663,8 +663,11 @@ class MainActivity:ComponentActivity(){
  val account by PersonalAccount.state.collectAsState()
  val personalLists by PersonalDirectory.state.collectAsState()
  val allowedGroups=if(SenderPolicy.mode(s)==SenderMode.PERSONAL)personalLists.chats.count{it.kind=="group"&&PersonalPermissions.enabled(s,personalLists.owner,"group",it.id)} else remember(revision){runCatching{val token=s.secret("bot");if(token.isBlank())0 else ChatDirectory(s,token).let{d->d.all().count{it.group&&it.topic==0L&&d.enabled(it)}}}.getOrDefault(0)}
- val knowledgeCount by produceState<Int?>(initialValue=null,revision,screenVisible){
-  if(screenVisible)value=withContext(Dispatchers.IO){runCatching{KnowledgeFolders.count(s)+LearningStore(s).examples().count{it.enabled}+LearnedManuals(s).active().sumOf{it.rules.size}}.getOrNull()}
+ var knowledgeCount by remember{mutableStateOf<Int?>(null)}
+ LaunchedEffect(revision,screenVisible){
+  if(screenVisible){
+   knowledgeCount=withContext(Dispatchers.IO){runCatching{KnowledgeFolders.count(s)+LearningStore(s).examples().count{it.enabled}+LearnedManuals(s).active().sumOf{it.rules.size}}.getOrNull()}
+  }
  }
  val serviceActive=if(webSelected)webRunning else running
  val repliesActive=if(webSelected)webFresh&&ActivityGate.allowed(s) else running&&s.flag("auto_send")&&ActivityGate.allowed(s)&&!AssistantService.botDiscoveryOnly
