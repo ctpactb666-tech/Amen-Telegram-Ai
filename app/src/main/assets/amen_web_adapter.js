@@ -609,7 +609,7 @@ function artifactBound(expected,name){
  return artifactIntent&&artifactIntent.name===name&&artifactIntent.mid===expected?.mid&&artifactIntent.peer===expected?.peer&&artifactIntent.topic===expected?.topic&&artifactIntent.route===expected?.route;
 }
 function artifactOpen(expected,name){
- if(!/^amen-[a-f0-9]{8}\.(pdf|docx|txt|xlsx)$/.test(name)||!/^@(text|group):/.test(expected?.command||''))return 'invalid-file';
+ if(!/^amen-[a-f0-9]{8}\.(pdf|docx|txt|xlsx|pptx)$/.test(name)||!/^@(text|group):/.test(expected?.command||''))return 'invalid-file';
  const c=verified(expected,false);if(!c)return 'target-changed';
  if(composerGuard(c,expected)||normalize(c.input.innerText||c.input.textContent)||c.input.querySelector('img,video,svg,[data-document-id]'))return 'unsafe-composer';
  if(Array.from(document.querySelectorAll('.btn-menu.active,.btn-menu-item')).some(visible))return 'menu-already-open';

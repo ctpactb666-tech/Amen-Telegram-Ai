@@ -3,7 +3,7 @@ internal object ArtifactDeliveryPolicy{
  fun sameSource(entry:ChatArtifactQueue.Entry,target:WebReplyPolicy.Target,mid:Long)=
   mid>0L&&entry.sourceMid==mid&&entry.peer==target.peer&&entry.topic==target.topic&&entry.route==target.route
  fun claimable(entry:ChatArtifactQueue.Entry,target:WebReplyPolicy.Target,mid:Long)=
-  target.valid()&&sameSource(entry,target,mid)&&entry.delivery=="ready"&&entry.ready&&entry.kind in listOf("pdf","txt","docx","xlsx")&&ChatArtifactQueue.validFile(entry.kind,entry.file)
+  target.valid()&&sameSource(entry,target,mid)&&entry.delivery=="ready"&&entry.ready&&entry.kind in listOf("pdf","txt","docx","xlsx","pptx")&&ChatArtifactQueue.validFile(entry.kind,entry.file)
  fun transition(from:String,to:String)=from=="attempting"&&to in setOf("submitted","uncertain","manual")
  fun reason(code:String)=when(code){
   "file-target-changed","permission-changed"->"Разрешение или исходный чат изменились"

@@ -16,6 +16,8 @@ class ChatArtifactPolicyTest {
   assertEquals(ChatArtifactPolicy.Request("xlsx","список расходов"),ChatArtifactPolicy.parse("Создай Excel: список расходов"))
   assertEquals(ChatArtifactPolicy.Request("xlsx","товары и цены"),ChatArtifactPolicy.parse("Сделай таблицу Excel: товары и цены"))
   assertTrue(ChatArtifactQueue.validFile("xlsx","amen-0123abcd.xlsx"))
+  assertEquals(ChatArtifactPolicy.Request("pptx","история компьютеров"),ChatArtifactPolicy.parse("Создай презентацию PowerPoint: история компьютеров"))
+  assertTrue(ChatArtifactQueue.validFile("pptx","amen-0123abcd.pptx"))
   assertEquals(ChatArtifactPolicy.Request("docx","инструкция"),ChatArtifactPolicy.parse("Создай Word:инструкция"))
   assertEquals(ChatArtifactPolicy.Request("docx","отчёт"),ChatArtifactPolicy.parse("Подготовь DOCX отчёт"))
   assertTrue(ChatArtifactQueue.validFile("docx","amen-0123abcd.docx"))

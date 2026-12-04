@@ -136,15 +136,15 @@ internal class WebOnlineSession {
    if(request.kind=="image"){
     return try{ChatArtifactQueue.add(s,title,request.kind,request.prompt,"",target,sourceMid);"Запрос на изображение сохранён для владельца. Генерация и отправка требуют его подтверждения."}catch(e:Exception){"Не удалось сохранить запрос на изображение."}
    }
-   val task=if(request.kind=="xlsx")"Создай таблицу. "+OfficeSpreadsheet.INSTRUCTION+" Задание: "+request.prompt else "Подготовь только содержимое документа: "+request.prompt
+   val task=when(request.kind){"xlsx"->OfficeSpreadsheet.INSTRUCTION+" Задание: "+request.prompt;"pptx"->OfficeSlides.INSTRUCTION+" Задание: "+request.prompt;else->"Подготовь только содержимое документа: "+request.prompt}
    val content=reply(context,s,target,command,task,model,conversation,name,quoted)?.removePrefix("Amen AI: ")?.trim()?:return null
    if(content.isBlank()||content==AssistancePolicy.REDIRECT||content==ReplyQuality.FAILURE)return content
    return try{
-    val file=when(request.kind){"pdf"->AmenFiles.pdf(context,content);"docx"->AmenFiles.docx(context,content);"xlsx"->AmenFiles.xlsx(context,content);else->AmenFiles.text(context,content)}
+    val file=when(request.kind){"pdf"->AmenFiles.pdf(context,content);"docx"->AmenFiles.docx(context,content);"xlsx"->AmenFiles.xlsx(context,content);"pptx"->AmenFiles.pptx(context,content);else->AmenFiles.text(context,content)}
     val entry=try{ChatArtifactQueue.add(s,title,request.kind,request.prompt,file.name,target,sourceMid)}catch(e:Exception){file.delete();throw e}
     if(rule.canAutoSendDocument())onArtifact?.invoke(entry)
     "Документ "+request.kind.uppercase()+" создан. Владелец сможет проверить и отправить файл вручную."
-   }catch(e:Exception){if(request.kind=="xlsx")"Не удалось сформировать корректную таблицу Excel. Уточни столбцы и данные." else "Не удалось создать файл. Вот текст: "+content}
+   }catch(e:Exception){if(request.kind=="xlsx")"Не удалось сформировать корректную таблицу Excel. Уточни столбцы и данные." else if(request.kind=="pptx")"Не удалось сформировать презентацию. Уточни тему и содержание слайдов." else "Не удалось создать файл. Вот текст: "+content}
   }
   return reply(context,s,target,command,query,model,conversation,name,quoted)
  }

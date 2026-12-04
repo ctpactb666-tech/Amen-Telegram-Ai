@@ -875,7 +875,7 @@ class MainActivity:ComponentActivity(){
  }
  Tile("Для Telegram Web","Назначь выбранную Vision-модель нужным чатам и включи Vision. Для облака понадобится действующий ключ и новое согласие участника.")
  if(!running&&!webRunning)Flag("Vision в Telegram Web","Только выбранная модель и новое согласие на обработку медиа",s,"web_vision",false)
- LinkTile("Документы и изображения","PDF / Word / Excel / TXT / фото · запросы чатов и ручная отправка"){nav("Черновики")}
+ LinkTile("Документы и изображения","PDF / Word / Excel / PowerPoint / фото · запросы чатов и ручная отправка"){nav("Черновики")}
  if(webSelected){
  AmenSection("Правила Telegram Web","Отдельный режим")
  Tile("Разрешённые чаты","Выбери чаты и запусти службу с главного экрана. Ответы только в выбранных чатах.")
@@ -1202,14 +1202,21 @@ class MainActivity:ComponentActivity(){
  var imageCatalog by remember{mutableStateOf(emptyList<String>())}
  var catalogVisible by remember{mutableStateOf(false)}
  var artifactRequests by remember{mutableStateOf(emptyList<ChatArtifactQueue.Entry>())}
+ var artifactSearch by rememberSaveable{mutableStateOf("")}
+ var artifactFilter by rememberSaveable{mutableStateOf("Все")}
+ var docFormat by rememberSaveable{mutableStateOf("pdf")}
+ var mediaOpen by rememberSaveable{mutableStateOf(false)}
  LaunchedEffect(Unit){while(isActive){artifactRequests=withContext(Dispatchers.IO){runCatching{ChatArtifactQueue.all(s)}.getOrDefault(emptyList())};delay(2000)}}
  AmenSection("Запросы из Telegram","Разрешения настраиваются отдельно в правилах каждого чата")
- if(artifactRequests.isEmpty())Tile("Нет запросов","Например: создай PDF: инструкция по настройке")
- artifactRequests.forEach{item->
+ AmenArtifactOverview(artifactRequests,artifactFilter){artifactFilter=it}
+ if(artifactRequests.isNotEmpty())AmenSearch(artifactSearch){artifactSearch=it}
+ val visibleRequests=artifactRequests.filter{item->(artifactSearch.isBlank()||listOf(item.title,item.prompt,item.kind).any{it.contains(artifactSearch,true)})&&when(artifactFilter){"Готовые"->item.ready&&item.delivery !in listOf("attempting","uncertain");"Проверка"->!item.ready||item.delivery in listOf("attempting","uncertain");else->true}}
+ if(visibleRequests.isEmpty())Tile("Нет запросов","Например: создай PDF: инструкция по настройке")
+ visibleRequests.forEach{item->
   val readyFile=if(item.ready)ArtifactStorage.find(this@MainActivity,item.file) else null
   val available=readyFile?.isFile==true
   Tile(item.title,item.kind.uppercase()+" · "+(if(item.delivery=="submitted")"Отправка обнаружена" else if(item.delivery=="attempting"&&webRunning)"Отправка начата" else if(item.delivery in listOf("attempting","uncertain"))"Нужна проверка отправки" else if(available)"Готов к проверке" else if(item.ready)"Файл отсутствует в хранилище" else "Ожидает подтверждения")+"\n"+item.prompt)
-  if(item.kind=="image"&&!item.ready)Action("Подготовить изображение",!busy){question=item.prompt;attached=null;fileResult=null;imageRequestId=item.id;status="Запрос выбран · проверь описание и модель"}
+  if(item.kind=="image"&&!item.ready)Action("Подготовить изображение",!busy){question=item.prompt;attached=null;fileResult=null;imageRequestId=item.id;mediaOpen=true;status="Запрос выбран · проверь описание и модель"}
   if(available)Action("Выбрать готовый файл",!busy&&!webRunning){
    val selected=checkNotNull(readyFile);fileResult=selected;fileType=AmenFiles.mime(selected);imageRequestId=null;status="Готов к ручной отправке в "+item.title
   }
@@ -1219,12 +1226,16 @@ class MainActivity:ComponentActivity(){
   runCatching{check(!WebBackgroundService.running);ChatArtifactQueue.remove(s,item.id)}.onSuccess{if(imageRequestId==item.id)imageRequestId=null;artifactRequests=runCatching{ChatArtifactQueue.all(s)}.getOrDefault(emptyList())}.onFailure{status="Не удалось убрать запрос"};removeArtifact=null
  }){Text("Убрать")}},dismissButton={TextButton(onClick={removeArtifact=null}){Text("Отмена")}})}
  if(imageRequestId!=null)TextButton(onClick={imageRequestId=null}){Text("Отвязать выбранный запрос")}
- OutlinedTextField(question,{question=it},label={Text("Ситуация / вопрос / описание изображения")},modifier=Modifier.fillMaxWidth(),minLines=3)
+ AmenSection("Создать файл","Введи задание и выбери формат")
+ AmenDocumentFormats(docFormat){docFormat=it}
+ OutlinedTextField(question,{question=it},label={Text("Задание для AI")},modifier=Modifier.fillMaxWidth(),minLines=3)
  val attachPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null){attached=uri;fileResult=null;imageRequestId=null}}
  val saveFile=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
   val file=fileResult
   if(uri!=null&&file!=null)work{contentResolver.openOutputStream(uri,"wt")?.use{out->file.inputStream().use{it.copyTo(out)}}?:error("Файл недоступен");"Файл сохранён"}
  }
+ TextButton(onClick={mediaOpen=!mediaOpen},modifier=Modifier.fillMaxWidth()){Text(if(mediaOpen)"Скрыть инструменты изображений" else "Изображения и чтение вложений")}
+ if(mediaOpen){
  Action(if(attached==null)"Выбрать фото / GIF / PDF" else "Заменить вложение",!busy){attachPicker.launch(arrayOf("image/*","application/pdf"))}
  if(attached!=null)TextButton(onClick={attached=null}){Text("Убрать вложение")}
  Tile("Vision",VisionTools.selected(s).ifBlank{"Выбери совместимую онлайн-модель в правилах ответов"})
@@ -1251,6 +1262,7 @@ class MainActivity:ComponentActivity(){
    VisionTools.generate(this@MainActivity,s,model,prompt,ref)
   };fileType=when(fileResult?.extension){"png"->"image/png";"webp"->"image/webp";else->"image/jpeg"};s.put("image_generation_model",model);status="Изображение создано";if(requestId!=null){val generated=checkNotNull(fileResult);withContext(Dispatchers.IO){ChatArtifactQueue.completeImage(s,requestId,generated.name)};imageRequestId=null;status="Изображение готово в очереди запросов"}}catch(e:CancellationException){throw e}catch(e:Exception){status="Не удалось создать изображение: "+Api.errorMessage(e)}finally{workBusy=false}}
  }){Text("Подтверждаю")}},dismissButton={TextButton(onClick={confirmImage=false}){Text("Отмена")}})
+ }
  if(fileResult!=null){
   Tile("Готовый файл",fileResult!!.name)
   Action("Сохранить файл",!busy){saveFile.launch(fileResult!!.name)}
@@ -1263,7 +1275,7 @@ class MainActivity:ComponentActivity(){
  Text("Используй собственный текст или данные, на обработку которых есть согласие. Черновики не отправляются в Telegram автоматически.")
  Text("Модель: "+ModelPolicy.provider(s)+" · "+s.get("model_"+ModelPolicy.provider(s)))
  Action("Сформировать черновик",!busy&&question.isNotBlank()){
- val q=question;scope.launch{
+ val q=when(docFormat){"xlsx"->OfficeSpreadsheet.INSTRUCTION+" Задание: "+question;"pptx"->OfficeSlides.INSTRUCTION+" Задание: "+question;else->question};scope.launch{
  workBusy=true;status=""
  try{answer=withContext(Dispatchers.IO){Api.draft(this@MainActivity,s,q)}}
  catch(e:CancellationException){throw e}catch(e:Exception){status="Не удалось сформировать ответ. Проверь модель и ключ."}
@@ -1271,19 +1283,15 @@ class MainActivity:ComponentActivity(){
  }
  }
  OutlinedTextField(answer,{answer=it},label={Text("Ответ — можно исправить")},modifier=Modifier.fillMaxWidth(),minLines=4)
- Action("Сформировать PDF",!busy&&answer.isNotBlank()){
-  val text=answer;scope.launch{workBusy=true;try{fileResult=withContext(Dispatchers.IO){AmenFiles.pdf(this@MainActivity,text)};fileType="application/pdf";status="PDF готов"}catch(e:Exception){status="Ошибка создания PDF"}finally{workBusy=false}}
+ AmenGradientButton("Создать "+docFormat.uppercase(),!busy&&answer.isNotBlank()){
+  val body=answer;val format=docFormat
+  scope.launch{workBusy=true;try{
+   val generated=withContext(Dispatchers.IO){when(format){"txt"->AmenFiles.text(this@MainActivity,body);"docx"->AmenFiles.docx(this@MainActivity,body);"xlsx"->AmenFiles.xlsx(this@MainActivity,body);"pptx"->AmenFiles.pptx(this@MainActivity,body);else->AmenFiles.pdf(this@MainActivity,body)}}
+   fileResult=generated;fileType=AmenFiles.mime(generated);status=format.uppercase()+" готов"
+  }catch(e:CancellationException){throw e}catch(e:Exception){status=when(format){"xlsx"->"Проверь таблицу: нужны столбцы через TAB или Markdown";"pptx"->"Проверь слайды: заголовок ## и 1–5 коротких строк";else->"Не удалось создать файл"}}finally{workBusy=false}}
  }
- Action("Сформировать TXT",!busy&&answer.isNotBlank()){
-  val text=answer;scope.launch{workBusy=true;try{fileResult=withContext(Dispatchers.IO){AmenFiles.text(this@MainActivity,text)};fileType="text/plain";status="TXT готов"}catch(e:Exception){status="Ошибка создания TXT"}finally{workBusy=false}}
- }
- Action("Сформировать Word (DOCX)",!busy&&answer.isNotBlank()){
-  val body=answer;scope.launch{workBusy=true;try{fileResult=withContext(Dispatchers.IO){AmenFiles.docx(this@MainActivity,body)};fileType=AmenFiles.mime(checkNotNull(fileResult));status="DOCX готов"}catch(e:CancellationException){throw e}catch(e:Exception){status="Ошибка создания DOCX"}finally{workBusy=false}}
- }
- Action("Сформировать Excel (XLSX)",!busy&&answer.isNotBlank()){
-  val body=answer;scope.launch{workBusy=true;try{fileResult=withContext(Dispatchers.IO){AmenFiles.xlsx(this@MainActivity,body)};fileType=AmenFiles.mime(checkNotNull(fileResult));status="XLSX готов"}catch(e:CancellationException){throw e}catch(e:Exception){status="Нужна таблица с разделителями TAB или Markdown; проверь формат"}finally{workBusy=false}}
- }
- Text("Для Excel введи таблицу в поле ответа: столбцы через TAB либо Markdown-таблица с вертикальными чертами.",fontSize=12.sp,color=AmenMuted)
+ if(docFormat=="xlsx")Text("Таблица: столбцы через TAB или Markdown.",fontSize=12.sp,color=AmenMuted)
+ if(docFormat=="pptx")Text("Слайды: каждый начинается с ## Заголовок, далее 1–5 коротких строк.",fontSize=12.sp,color=AmenMuted)
  Action("Скопировать ответ",!busy&&answer.isNotBlank()){
  val cb=getSystemService(android.content.ClipboardManager::class.java);cb.setPrimaryClip(android.content.ClipData.newPlainText("Amen",answer));status="Ответ скопирован"
  }
