@@ -225,13 +225,9 @@ class MainActivity:ComponentActivity(){
  fun startWeb(){
   if(WebBackgroundService.running||AssistantService.running)return
   val selected=runCatching{WebBookmarks(s).all().filter{it.enabled}}.getOrElse{status="Не удалось прочитать список чатов";return}
-  if(!s.flag("web_login_confirmed")){webStep(1);nav("Telegram Web без API");status="Подтверди вход в Telegram";return}
-  if(!WebPrivacyPolicy.ready(s)){webStep(3);nav("Telegram Web без API");status="Сначала примени выбранную видимость в Telegram";return}
-  if(selected.isEmpty()){webStep(6);nav("Telegram Web без API");status="Выбери хотя бы один личный чат, группу или топик";return}
-  if(!WebReplyPolicy.selectedTargetsReady(selected.map{it.target})){webStep(6);nav("Telegram Web без API");status="Проверь список чатов: максимум "+WebReplyPolicy.MAX_ROTATION_CHATS+", без повторов и недоступных адресов";return}
-  if(selected.any{!WebModelChoice.ready(this@MainActivity,s,it.model.ifBlank{ReplyModel.webDefault(s)})}){webStep(6);nav("Telegram Web без API");status="Назначь доступную онлайн или локальную модель";return}
-  if(!s.flag("consent_platform_permission")){webStep(5);nav("Telegram Web без API");status="Не подтверждено разрешение на автоматизацию Telegram";return}
-  runCatching{
+  val blocker=WebSetupReadiness.blocker(s.flag("web_login_confirmed"),WebPrivacyPolicy.ready(s),WebReplyPolicy.selectedTargetsReady(selected.map{it.target}),selected.isNotEmpty()&&selected.all{WebModelChoice.ready(this@MainActivity,s,it.model.ifBlank{ReplyModel.webDefault(s)})},s.flag("consent_platform_permission"))
+ if(blocker!=null){webStep(blocker.step);nav("Telegram Web без API");status=blocker.explanation;return}
+ runCatching{
    ConnectionProfiles.activate(s,ConnectionProfile.WEB)
    WebInvitationRun.begin(s)
    s.setFlag("web_background_start_confirmed",true)
@@ -455,7 +451,9 @@ class MainActivity:ComponentActivity(){
     AmenPermissionRow("Конфиденциальность",WebPrivacyPolicy.ready(s),if(WebPrivacyPolicy.ready(s))WebPrivacyPolicy.label(WebPrivacyPolicy.mode(s)) else "Примени выбранный режим")
     if(!WebPrivacyPolicy.ready(s))Action("Применить конфиденциальность",!running){openWebBookmark(null,true)}
     if(!s.flag("consent_platform_permission"))Action("Проверить разрешение платформы"){webStep(5)}
-    Action("Включить AI",s.flag("web_login_confirmed")&&chatsReady&&modelsReady&&WebPrivacyPolicy.ready(s)&&!running&&s.flag("consent_platform_permission")){
+    val blocker=WebSetupReadiness.blocker(s.flag("web_login_confirmed"),WebPrivacyPolicy.ready(s),chatsReady,modelsReady,s.flag("consent_platform_permission"))
+   if(blocker!=null)Text(blocker.explanation,color=AmenMuted,fontSize=12.sp)
+   Action("Включить AI",blocker==null&&!running){
      startWeb()
      if(s.flag("web_background_requested"))nav("Рабочий Web")
     }
@@ -467,7 +465,7 @@ class MainActivity:ComponentActivity(){
    if(webSetupStep<7)Box(Modifier.weight(1f)){AmenGradientButton("Далее →",!busy&&!archivePending){
     when{
      webSetupStep==1&&!s.flag("web_login_confirmed")->openWebBookmark(null,login=true)
-     webSetupStep==2&&!modelReady->{status="Выбери доступную модель ответов"}
+     webSetupStep==2&&!modelReady&&!(selected.isNotEmpty()&&selected.all{WebModelChoice.ready(this@MainActivity,s,it.model.ifBlank{webModel})})->{status="Выбери доступную общую модель или назначь модели чатам"}
      webSetupStep==3&&!WebPrivacyPolicy.ready(s)->openWebBookmark(null,true)
      webSetupStep==5&&!s.flag("consent_platform_permission")->{status="Подтверди разрешение платформы, если оно получено"}
      webSetupStep==6&&!WebReplyPolicy.selectedTargetsReady(selected.map{it.target})->{status="Выбери хотя бы один чат"}

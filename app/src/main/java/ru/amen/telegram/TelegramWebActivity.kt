@@ -298,6 +298,7 @@ class TelegramWebActivity:Activity(){
  private fun saveBookmark(target:WebReplyPolicy.Target,title:String):Boolean=runCatching{
   val rows=bookmarks.all().filterNot{it.target.peer==target.peer&&it.target.topic==target.topic}
   check(rows.size<WebBookmarks.LIMIT){"Список сохранённых чатов заполнен"}
+  check(rows.none{it.target.route==target.route}){"Адрес Web уже привязан к другому чату"}
   bookmarks.save(rows+WebBookmark(target,title,chatModels[target].orEmpty(),true));true
  }.getOrDefault(false)
  private fun showSelected(){
@@ -317,7 +318,7 @@ class TelegramWebActivity:Activity(){
      .setItems(items.map{it.second+if(it.first.topic.isBlank())"" else " · "+it.first.topic}.toTypedArray()){_,index->
       val target=items[index].first
       selectedChats.remove(target);chatModels.remove(target)
-      runCatching{bookmarks.save(bookmarks.all().filterNot{it.target.peer==target.peer&&it.target.topic==target.topic})}.onFailure{label.text="Не удалось удалить сохранённую закладку"}
+      runCatching{bookmarks.remove(target.peer,target.topic)}.onFailure{label.text="Не удалось удалить сохранённую закладку"}
       updateFavorites();refreshModel()
      }.setNegativeButton("Отмена",null).show()
    }.show()

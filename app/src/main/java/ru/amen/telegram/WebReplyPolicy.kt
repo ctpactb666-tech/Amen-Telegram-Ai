@@ -9,7 +9,7 @@ object WebReplyPolicy {
  // The request must first be observed during the current run within five minutes. Allow bounded local inference time; the DOM destination and message are checked again before sending.
  const val MAX_RESPONSE_AGE_MS=300000L
  const val MAX_ROTATION_CHATS=20
- fun selectedTargetsReady(targets:List<Target>)=targets.size in 1..MAX_ROTATION_CHATS&&targets.all{it.valid()}&&targets.distinct().size==targets.size
+ fun selectedTargetsReady(targets:List<Target>)=targets.size in 1..MAX_ROTATION_CHATS&&targets.all{it.valid()}&&targets.map{it.peer to it.topic}.distinct().size==targets.size&&targets.map{it.route}.distinct().size==targets.size
  /** Round-robin across explicitly enabled groups and personal chats; never open unselected peers. */
  fun nextSelectedTarget(current:Target,available:List<Target>,requested:Target?=null,returnTo:Target?=null):Target?{
   val allowed=available.filter{it.valid()}.distinct()
