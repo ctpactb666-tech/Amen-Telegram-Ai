@@ -65,11 +65,11 @@ private val stepDescriptions=listOf("Восстановление знаний",
   }
  }
 }
-@Composable internal fun AmenHomeBanner(running:Boolean,active:Boolean,toggle:()->Unit){
+@Composable internal fun AmenHomeBanner(running:Boolean,active:Boolean,phase:WebStatusPhase?=null,toggle:()->Unit){
  Surface(shape=RoundedCornerShape(20.dp),modifier=Modifier.fillMaxWidth(),color=AmenPanel,border=BorderStroke(1.dp,if(active)AmenGreen else AmenBorder)){
   Row(Modifier.background(Brush.horizontalGradient(listOf(Color(0xFF0D4639),Color(0xFF071718)))).padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
    AmenMark(Modifier.size(68.dp))
-   Column(Modifier.weight(1f)){Text(if(active)"AI запущен" else if(running)"AI подключается / пауза" else "AI остановлен",fontSize=21.sp,lineHeight=24.sp,fontWeight=FontWeight.Bold,color=AmenWhite);Text(if(active)"Автоответы активны · фоновая служба" else "Управление помощником",fontSize=12.sp,color=AmenMuted)}
+   Column(Modifier.weight(1f)){Text(phase?.title?:if(active)"AI запущен" else if(running)"AI подключается / пауза" else "AI остановлен",fontSize=21.sp,lineHeight=24.sp,fontWeight=FontWeight.Bold,color=AmenWhite);Text(if(active)"Автоответы активны · фоновая служба" else "Управление помощником",fontSize=12.sp,color=AmenMuted)}
    Switch(running,{toggle()},colors=SwitchDefaults.colors(checkedTrackColor=Color(0xFF009E72),checkedThumbColor=Color.White))
   }
  }

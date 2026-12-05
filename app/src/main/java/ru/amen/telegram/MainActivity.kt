@@ -673,14 +673,18 @@ class MainActivity:ComponentActivity(){
   }
  }
  val serviceActive=if(webSelected)webRunning else running
- val repliesActive=if(webSelected)webFresh&&ActivityGate.allowed(s) else running&&s.flag("auto_send")&&ActivityGate.allowed(s)&&!AssistantService.botDiscoveryOnly
+ val scheduleAllowed=ActivityGate.allowed(s)
+ val recovery by WebBackgroundService.recovery.collectAsState()
+ val webPhase=if(webSelected)WebStatusPolicy.phase(webRunning,webFresh,scheduleAllowed,recovery!=null,recovery?.offline==true,s.get("web_background_error").isNotBlank()) else null
+ val repliesActive=if(webSelected)webPhase==WebStatusPhase.ACTIVE else running&&s.flag("auto_send")&&scheduleAllowed&&!AssistantService.botDiscoveryOnly
  val connectionReady=if(webSelected)webFresh else running&&!AssistantService.botDiscoveryOnly
  val enabledWeb=webBookmarks.filter{it.enabled}
  val mainModel=if(webSelected)ReplyModel.webDefault(s) else ReplyModel.botDefault(s)
  val reserve=if(webSelected)WebModelChoice.fallback(this@MainActivity,s) else ""
  val chatSummary=if(webSelected)"Группы: "+enabledWeb.count{it.target.peer.startsWith("-")&&it.target.topic.isBlank()}+" · темы: "+enabledWeb.count{it.target.topic.isNotBlank()}+" · личные: "+enabledWeb.count{!it.target.peer.startsWith("-")} else "Группы: "+allowedGroups
  AmenHomeConnection(activeProfile?.label?:"Telegram не выбран",connectionReady,webSelected&&s.flag("web_login_confirmed"),onClick={nav(if(webSelected)"Telegram Web без API" else "Подключение Telegram")})
- if(width)AmenHomeBanner(serviceActive,repliesActive){toggleAssistant()} else AmenPower(serviceActive,repliesActive,motion){toggleAssistant()}
+ if(width)AmenHomeBanner(serviceActive,repliesActive,webPhase){toggleAssistant()} else AmenPower(serviceActive,repliesActive,motion,webPhase){toggleAssistant()}
+ if(webPhase!=null)AmenWebStatusPanel(webPhase,webServiceStatus,recovery,screenVisible,onDiagnostics={nav("Диагностика")})
  AmenDashboardTiles(listOf(
   AmenShortcut("Модели AI",WebModelChoice.label(mainModel).ifBlank{"Не выбрана"}+(if(reserve.isNotBlank())"\nРезерв: "+reserve else ""),"Модели"),
   AmenShortcut("Обучение и память",knowledgeCount?.let{it.toString()+" материалов и примеров"}?:"Подсчёт материалов…","Обучение"),
@@ -1677,6 +1681,12 @@ class MainActivity:ComponentActivity(){
  }
  "Диагностика"->ScreenContent {
  AmenSection("Диагностика","Проверка готовности помощника")
+ if(webSelected){
+  val recovery by WebBackgroundService.recovery.collectAsState()
+  val phase=WebStatusPolicy.phase(webRunning,webFresh,ActivityGate.allowed(s),recovery!=null,recovery?.offline==true,s.get("web_background_error").isNotBlank())
+  AmenWebStatusPanel(phase,webServiceStatus,recovery,screenVisible)
+  LinkTile("Фоновый Web","Разрешения Android и восстановление связи"){nav("Фоновый Web")}
+ }
  var refresh by remember{mutableIntStateOf(0)}
  var checks by remember{mutableStateOf(emptyList<ReadinessItem>())}
  var failure by remember{mutableStateOf(false)}

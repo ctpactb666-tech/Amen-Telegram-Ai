@@ -146,7 +146,7 @@ internal fun amenIcon(title:String):ImageVector=when{
  Box(Modifier.size(7.dp).background(tone,CircleShape));Text(if(active)activeText else inactiveText,fontSize=11.sp,color=tone)
  }
 }
-@Composable internal fun AmenPower(running:Boolean,autoReply:Boolean,animate:Boolean=true,onClick:()->Unit){
+@Composable internal fun AmenPower(running:Boolean,autoReply:Boolean,animate:Boolean=true,phase:WebStatusPhase?=null,onClick:()->Unit){
  val active=running&&autoReply
  val tone=if(active)AmenGreen else if(running)AmenViolet else AmenMuted
  val pulse=if(active&&animate){
@@ -207,7 +207,7 @@ internal fun amenIcon(title:String):ImageVector=when{
  Surface(color=Color(0xFF0B2227),shape=RoundedCornerShape(15.dp),border=BorderStroke(1.dp,tone.copy(alpha=.6f)),modifier=Modifier.fillMaxWidth()){
   Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
    Box(Modifier.size(11.dp).background(tone,CircleShape))
-   Column(Modifier.weight(1f)){Text(if(active)"AI активен" else if(running)"AI подключается / пауза" else "AI остановлен",fontWeight=FontWeight.Bold,fontSize=15.sp,color=AmenWhite);Text(if(active)"Автоответы в разрешённых чатах" else if(running)"Нажми для остановки" else "Нажми для запуска",fontSize=11.sp,color=AmenMuted)}
+   Column(Modifier.weight(1f)){Text(phase?.title?:if(active)"AI активен" else if(running)"AI подключается / пауза" else "AI остановлен",fontWeight=FontWeight.Bold,fontSize=15.sp,color=AmenWhite);Text(if(active)"Автоответы в разрешённых чатах" else if(running)"Нажми для остановки" else "Нажми для запуска",fontSize=11.sp,color=AmenMuted)}
    Switch(running,{onClick()},colors=SwitchDefaults.colors(checkedTrackColor=Color(0xFF009E72),checkedThumbColor=Color.White))
   }
  }
