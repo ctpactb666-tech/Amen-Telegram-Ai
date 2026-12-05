@@ -2,6 +2,17 @@ package ru.amen.telegram
 import org.junit.Test
 import org.junit.Assert.*
 class ChatRuleTest{
+ @Test fun damagedRuleCannotEnableRepliesOrFiles(){
+  val blocked=WebChatRules.invalidRule()
+  assertFalse(blocked.valid())
+  assertFalse(blocked.openConversation())
+  assertFalse(blocked.matches("Привет"))
+  assertFalse(blocked.selected("scm"))
+  assertFalse(blocked.selected("examples"))
+  assertFalse(blocked.allowScm())
+  assertFalse(blocked.canAutoSendDocument())
+  assertFalse(blocked.canAutoImage())
+ }
  @Test fun scopedManuals(){
   val r=ChatRule("scm","",setOf("scm"),true)
   assertTrue(r.allowScm());assertFalse(r.openConversation());assertFalse(r.selected("creator"))

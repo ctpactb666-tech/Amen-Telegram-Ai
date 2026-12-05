@@ -89,13 +89,18 @@ jobs:
             echo "build=true" >> "$GITHUB_OUTPUT"
           elif [[ -n "$AMEN_SIGNING_BASE64" && -n "$AMEN_SIGNING_STORE_PASSWORD" && -n "$AMEN_SIGNING_ALIAS" && -n "$AMEN_SIGNING_KEY_PASSWORD" ]]; then
             echo "build=true" >> "$GITHUB_OUTPUT"
-          elif [[ "${{ github.event_name }}" == workflow_dispatch ]]; then
-            echo "::error::Permanent signing secrets are missing. Restore the original key in repository Actions secrets."
-            exit 1
           else
             echo "build=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Code checks completed; APK publication skipped because permanent signing secrets are missing."
-            echo "No APK published: permanent signing secrets missing." >> "$GITHUB_STEP_SUMMARY"
+            echo "## APK NOT BUILT" >> "$GITHUB_STEP_SUMMARY"
+            echo "Code checks passed, but the original signing configuration is incomplete." >> "$GITHUB_STEP_SUMMARY"
+            for name in AMEN_SIGNING_BASE64 AMEN_SIGNING_STORE_PASSWORD AMEN_SIGNING_ALIAS AMEN_SIGNING_KEY_PASSWORD; do
+              if [[ -z "${!name:-}" ]]; then
+                echo "::error::Missing repository Actions secret: $name"
+                echo "- Missing: $name" >> "$GITHUB_STEP_SUMMARY"
+              fi
+            done
+            echo "Restore the original key in repository Actions secrets; no replacement key will be generated." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
       - name: Require permanent signing key
         if: steps.signing.outputs.build == 'true' && env.AMEN_TEST_SIGNING == 'false'
@@ -146,6 +151,9 @@ jobs:
             dist-apk/
           if-no-files-found: error
           retention-days: 7
+      - name: Confirm APK publication
+        if: success() && steps.signing.outputs.build == 'true'
+        run: echo "## Verified APK uploaded" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload test and lint reports
         if: always()
         uses: actions/upload-artifact@v4
