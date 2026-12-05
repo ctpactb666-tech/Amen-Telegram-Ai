@@ -3,15 +3,15 @@ import org.json.JSONObject
 import org.json.JSONArray
 internal data class ChatRule(val mode:String="general",val topics:String="",val manuals:Set<String> = emptySet(),val custom:Boolean=false,val documents:Boolean=false,val images:Boolean=false,val autoSendDocuments:Boolean=false,val autoImageModel:String="",val readDocuments:Boolean=false){
  fun valid()=mode in listOf("general","scm","clients","custom")&&topics.length<=800&&manuals.size<=30&&(autoImageModel.isBlank()||AutoImagePolicy.validModel(autoImageModel))
- fun selected(id:String)=when{mode=="blocked"->false;custom->id in manuals;mode=="scm"->id=="scm";mode=="clients"->id!="scm";else->true}
+ fun selected(id:String)=when{!valid()->false;custom->id in manuals;mode=="scm"->id=="scm";mode=="clients"->id!="scm";else->true}
  fun allowScm()=if(mode=="scm")selected("scm") else mode=="general"&&selected("scm")||mode=="custom"&&selected("scm")
- fun openConversation()=mode!="scm"&&mode!="blocked"
+ fun openConversation()=valid()&&mode!="scm"
  fun canAutoSendDocument()=documents&&autoSendDocuments&&openConversation()
  fun canAutoImage()=images&&openConversation()&&AutoImagePolicy.validModel(autoImageModel)
  fun terms()=topics.split(',', ';','\n').map{ManualMatch.normalize(it)}.filter{it.length>=3}.distinct().take(30)
  fun matches(text:String):Boolean{
-  if(mode=="general")return true
   if(!openConversation())return false
+  if(mode=="general")return true
   val t=ManualMatch.normalize(text)
   val choices=terms().ifEmpty{if(mode=="clients")listOf("компьют","ноутбук","windows","виндовс","телефон","програм","ошиб","интернет","ремонт","настро","помощ","привет","здравствуйте","спасибо") else emptyList()}
   return choices.any{t.contains(it)}

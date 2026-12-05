@@ -13,6 +13,11 @@ class ChatRuleTest{
   assertFalse(blocked.canAutoSendDocument())
   assertFalse(blocked.canAutoImage())
  }
+ @Test fun anyInvalidModeOrOversizedRuleIsClosed(){
+  for(r in listOf(ChatRule(mode="unknown"),ChatRule(topics="x".repeat(801)),ChatRule(manuals=(1..31).map{it.toString()}.toSet()))){
+   assertFalse(r.valid());assertFalse(r.openConversation());assertFalse(r.matches("Привет"));assertFalse(r.selected("scm"));assertFalse(r.canAutoSendDocument())
+  }
+ }
  @Test fun scopedManuals(){
   val r=ChatRule("scm","",setOf("scm"),true)
   assertTrue(r.allowScm());assertFalse(r.openConversation());assertFalse(r.selected("creator"))

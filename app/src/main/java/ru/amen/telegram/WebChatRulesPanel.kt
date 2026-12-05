@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.sp
  val rules=remember(s,t){WebChatRules(s)}
  val initial=remember(t){rules.get(t)}
  var mode by remember(t){mutableStateOf(initial.mode)}
+ var saveError by remember(t){mutableStateOf("")}
  var topics by remember(t){mutableStateOf(initial.topics)}
  var custom by remember(t){mutableStateOf(initial.custom)}
  var selected by remember(t){mutableStateOf(initial.manuals)}
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.sp
  val configuredImage=s.get("image_generation_model").takeIf{AutoImagePolicy.validModel(it)}.orEmpty()
  val packs=remember(t){runCatching{LearnedManuals(s).active()}.getOrDefault(emptyList())}
  AmenSection("Назначение чата","Выбери, на какие вопросы отвечать")
+ if(!initial.valid())Text("Правила повреждены. Автоответы заблокированы. Выбери назначение чата и сохрани новые правила.",color=MaterialTheme.colorScheme.error,fontSize=12.sp)
  val options=listOf("general" to "Свободная беседа","scm" to "Помощь SCM Bot","clients" to "Клиенты / компьютеры","custom" to "Свои темы")
  options.forEach{(id,title)->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(mode==id,{mode=id;if(id=="scm"){custom=true;selected=setOf("scm")}},enabled=enabled);Text(title,fontSize=13.sp)}}
  if(mode=="clients"||mode=="custom")OutlinedTextField(topics,{topics=it.take(800)},enabled=enabled,label={Text("Темы / ключевые слова через запятую")},modifier=Modifier.fillMaxWidth(),minLines=2)
@@ -42,5 +44,7 @@ import androidx.compose.ui.unit.sp
  Row(verticalAlignment=Alignment.CenterVertically){Checkbox(readDocuments,{readDocuments=it},enabled=enabled&&mode!="scm");Text("Принимать запросы по документам",fontSize=12.sp)}
  if(readDocuments)Text("В локальном режиме: TXT, DOCX, XLSX, PPTX. Участник добавляет /amen_doc и вопрос в подпись файла. Владелец скачивает файл штатно и открывает запрос в разделе «Документы и медиа». Автоматическая загрузка пока недоступна.",fontSize=12.sp,color=AmenMuted)
  Text("Справка — локально. Обычная беседа — после согласия. Правила применяются только к этому чату или топику.",fontSize=11.sp,color=AmenMuted)
- AmenGradientButton("Сохранить правила",enabled&&(mode!="custom"||topics.isNotBlank()||selected.isNotEmpty())){rules.save(t,ChatRule(mode,topics,selected,custom,documents,images,autoSend&&documents&&mode!="scm",autoImageModel.takeIf{images&&mode!="scm"}.orEmpty(),readDocuments&&mode!="scm"));onSaved()}
+ val proposed=ChatRule(mode,topics,selected,custom,documents,images,autoSend&&documents&&mode!="scm",autoImageModel.takeIf{images&&mode!="scm"}.orEmpty(),readDocuments&&mode!="scm")
+ if(saveError.isNotBlank())Text(saveError,color=MaterialTheme.colorScheme.error,fontSize=12.sp)
+ AmenGradientButton("Сохранить правила",enabled&&proposed.valid()&&(mode!="custom"||topics.isNotBlank()||selected.isNotEmpty())){runCatching{rules.save(t,proposed)}.onSuccess{saveError="";onSaved()}.onFailure{saveError="Не удалось сохранить правила. Проверь настройки и повтори."}}
 }

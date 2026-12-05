@@ -163,6 +163,7 @@ internal class WebOnlineSession {
  }
  private fun reply(context:Context,s:Store,target:WebReplyPolicy.Target,command:String,query:String,model:String,conversation:String,name:String,quoted:String):String?{
   val rule=WebChatRules(s).get(target)
+  if(!rule.valid())return null
   val participant=sender(command)
   if(IgnoredBotPolicy.blocked(s,target,participant?:if(target.peer.startsWith("-"))"" else "private"))return null
   if(participant!=null&&ParticipantMemoryPolicy.participant(target,participant)!=null){
