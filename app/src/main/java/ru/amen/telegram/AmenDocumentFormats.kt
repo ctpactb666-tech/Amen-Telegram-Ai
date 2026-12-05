@@ -34,12 +34,20 @@ import androidx.compose.ui.unit.sp
 @Composable internal fun AmenArtifactOverview(items:List<ChatArtifactQueue.Entry>,filter:String,onFilter:(String)->Unit){
  val review=items.count{ArtifactDeliveryPolicy.needsReview(it)}
  val counts=listOf("Все" to items.size,"Готовые" to items.size-review,"Проверка" to review)
- Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-  counts.forEach{(name,count)->
-   Surface(onClick={onFilter(name)},modifier=Modifier.weight(1f),shape=RoundedCornerShape(12.dp),color=AmenPanel,border=BorderStroke(1.dp,if(filter==name)AmenGreen else AmenBorder)){
-    Column(Modifier.padding(9.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
-     Text(count.toString(),color=if(filter==name)AmenGreen else AmenWhite,fontWeight=FontWeight.Bold,fontSize=20.sp)
-     Text(name,fontSize=11.sp,color=AmenMuted)
+ BoxWithConstraints(Modifier.fillMaxWidth()){
+  val columns=LayoutPolicy.metricColumns(maxWidth.value.toInt(),androidx.compose.ui.platform.LocalDensity.current.fontScale)
+  Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+   counts.chunked(columns).forEach{group->
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+     group.forEach{(name,count)->
+      Surface(onClick={onFilter(name)},modifier=Modifier.weight(1f),shape=RoundedCornerShape(12.dp),color=AmenPanel,border=BorderStroke(1.dp,if(filter==name)AmenGreen else AmenBorder)){
+       Column(Modifier.padding(9.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+        Text(count.toString(),color=if(filter==name)AmenGreen else AmenWhite,fontWeight=FontWeight.Bold,fontSize=20.sp)
+        Text(name,fontSize=11.sp,color=AmenMuted)
+       }
+      }
+     }
+     repeat(columns-group.size){Spacer(Modifier.weight(1f))}
     }
    }
   }

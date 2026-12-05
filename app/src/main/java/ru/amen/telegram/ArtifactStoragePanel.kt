@@ -46,9 +46,16 @@ private data class StorageSnapshot(val entries:List<StoredArtifact>,val used:Lon
  Text(if(loading)"Обновление данных хранилища…" else "Занято "+size(used)+" из "+size(limit*ArtifactQuota.MIB)+" · свободно на устройстве "+size(free),fontSize=13.sp)
  LinearProgressIndicator(progress={(used.toDouble()/(limit*ArtifactQuota.MIB)).coerceIn(0.0,1.0).toFloat()},modifier=Modifier.fillMaxWidth(),color=AmenBlue,trackColor=AmenBorder)
  Text("Лимит файлов",fontSize=12.sp,color=AmenMuted)
- ArtifactQuota.choices.chunked(3).forEach{group->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+ BoxWithConstraints(Modifier.fillMaxWidth()){
+ val columns=LayoutPolicy.quotaColumns(maxWidth.value.toInt(),androidx.compose.ui.platform.LocalDensity.current.fontScale)
+ Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
+ ArtifactQuota.choices.chunked(columns).forEach{group->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
   group.forEach{n->FilterChip(selected=limit==n,onClick={processing=true;scope.launch{try{withContext(Dispatchers.IO){ArtifactStorage.setLimit(s,n)};limit=n;message=if(used>n*ArtifactQuota.MIB)"Новый лимит меньше занятого места. Удали файлы или увеличь лимит." else "Лимит сохранён";refresh++}catch(e:CancellationException){throw e}catch(e:Exception){message="Не удалось сохранить лимит"}finally{processing=false}}},enabled=enabled&&!processing&&!loading,label={Text(if(n==512)"0,5 ГБ" else (n/1024).toString()+" ГБ",fontSize=11.sp)},modifier=Modifier.weight(1f))}
+ repeat(columns-group.size){Spacer(Modifier.weight(1f))}
  }}
+ 
+ }
+ }
  Text("Лимит не резервирует место заранее. При заполнении новые файлы не сохраняются. Модели и память обучения учитываются отдельно.",fontSize=12.sp,color=AmenMuted)
  if(manage){
   Text("Файлов: "+entries.size,fontSize=13.sp)

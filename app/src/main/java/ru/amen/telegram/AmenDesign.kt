@@ -261,7 +261,7 @@ internal fun amenIcon(title:String):ImageVector=when{
 internal data class AmenShortcut(val title:String,val detail:String,val target:String)
 @Composable internal fun AmenShortcuts(items:List<AmenShortcut>,compact:Boolean=false,nav:(String)->Unit){
  BoxWithConstraints(Modifier.fillMaxWidth()){
- val count=if(compact&&maxWidth>=620.dp)4 else if(maxWidth>=620.dp)3 else if(maxWidth>=240.dp)2 else 1
+ val count=LayoutPolicy.shortcutColumns(maxWidth.value.toInt(),androidx.compose.ui.platform.LocalDensity.current.fontScale,compact)
  Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
  items.chunked(count).forEach{group->
  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -325,18 +325,24 @@ internal data class AmenShortcut(val title:String,val detail:String,val target:S
 @Composable internal fun AmenMetrics(replies:Long,groups:Int,knowledge:Int?,groupLabel:String="разрешено\nгрупп"){
  val entries=listOf(Triple("ответов\nсегодня",replies.toString(),Icons.Outlined.Forum),Triple(groupLabel,groups.toString(),Icons.Outlined.Groups),Triple("знаний\nв памяти",knowledge?.toString()?:"—",Icons.Outlined.MenuBook))
  BoxWithConstraints(Modifier.fillMaxWidth()){
- val count=if(maxWidth>=240.dp)3 else 1
- Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
- entries.chunked(count).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
- row.forEachIndexed{i,item->Surface(color=AmenPanel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,AmenBorder),modifier=Modifier.weight(1f).height(76.dp)){
- Column(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(if(i==1)AmenViolet.copy(alpha=.16f) else AmenBlue.copy(alpha=.12f),Color.Transparent))).padding(5.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
- Icon(item.third,contentDescription=null,tint=if(i==1)AmenViolet else AmenBlue,modifier=Modifier.size(21.dp))
- Text(item.second,fontSize=19.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold)
- Text(item.first,fontSize=10.sp,lineHeight=13.sp,color=AmenMuted,textAlign=TextAlign.Center,maxLines=2)
- }
- }}
- }}
- }
+  val count=LayoutPolicy.metricColumns(maxWidth.value.toInt(),androidx.compose.ui.platform.LocalDensity.current.fontScale)
+  Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+   entries.chunked(count).forEach{row->
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+     row.forEach{item->
+      val tint=if(item.third==Icons.Outlined.Groups)AmenViolet else AmenBlue
+      Surface(color=AmenPanel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,AmenBorder),modifier=Modifier.weight(1f).heightIn(min=82.dp)){
+       Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(tint.copy(alpha=.12f),Color.Transparent))).padding(vertical=9.dp,horizontal=6.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+        Icon(item.third,contentDescription=null,tint=tint,modifier=Modifier.size(21.dp))
+        Text(item.second,fontSize=19.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold)
+        Text(item.first,fontSize=10.sp,lineHeight=13.sp,color=AmenMuted,textAlign=TextAlign.Center)
+       }
+      }
+     }
+     repeat(count-row.size){Spacer(Modifier.weight(1f))}
+    }
+   }
+  }
  }
 }
 @Composable internal fun AmenAvatar(title:String,group:Boolean,owner:Long=0,photoId:Int=0){

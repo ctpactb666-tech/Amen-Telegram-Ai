@@ -76,13 +76,13 @@ private val stepDescriptions=listOf("Восстановление знаний",
 }
 @Composable internal fun AmenDashboardTiles(items:List<AmenShortcut>,nav:(String)->Unit){
  BoxWithConstraints(Modifier.fillMaxWidth()){
-  val columns=if(maxWidth.value/androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)>=390f)2 else 1
+  val columns=LayoutPolicy.dashboardColumns(maxWidth.value.toInt(),androidx.compose.ui.platform.LocalDensity.current.fontScale)
   Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
    items.chunked(columns).forEach{group->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
     group.forEach{item->Surface(onClick={nav(item.target)},modifier=Modifier.weight(1f).heightIn(min=82.dp),shape=RoundedCornerShape(16.dp),color=AmenPanel,border=BorderStroke(1.dp,AmenBlue.copy(alpha=.4f))){
      Row(Modifier.background(Brush.verticalGradient(listOf(Color(0xFF12352F),AmenPanel))).padding(11.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
       Box(Modifier.size(42.dp).background(Brush.linearGradient(listOf(Color(0xFF13674F),Color(0xFF0B322C))),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){Icon(amenIcon(item.title),null,tint=AmenBlue,modifier=Modifier.size(25.dp))}
-      Column(Modifier.weight(1f)){Text(item.title,fontSize=14.sp,lineHeight=17.sp,fontWeight=FontWeight.Bold,color=AmenWhite);Text(item.detail,fontSize=11.sp,lineHeight=15.sp,color=AmenMuted,maxLines=3,overflow=TextOverflow.Ellipsis)}
+      Column(Modifier.weight(1f)){Text(item.title,fontSize=14.sp,lineHeight=17.sp,fontWeight=FontWeight.Bold,color=AmenWhite);Text(item.detail,fontSize=11.sp,lineHeight=15.sp,color=AmenMuted)}
       Icon(Icons.Outlined.ChevronRight,null,tint=AmenBlue,modifier=Modifier.size(18.dp))
      }
     }}

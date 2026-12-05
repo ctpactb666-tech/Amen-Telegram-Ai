@@ -2,6 +2,18 @@ package ru.amen.telegram
 import org.junit.Assert.*
 import org.junit.Test
 class LayoutPolicyTest{
+ @Test fun adaptiveMetricsAndCards(){
+  assertEquals(2,LayoutPolicy.metricColumns(290))
+  assertEquals(3,LayoutPolicy.metricColumns(360))
+  assertEquals(1,LayoutPolicy.metricColumns(300,1.5f))
+  assertEquals(1,LayoutPolicy.dashboardColumns(420))
+  assertEquals(2,LayoutPolicy.dashboardColumns(500))
+  assertEquals(1,LayoutPolicy.dashboardColumns(500,1.5f))
+  assertEquals(1,LayoutPolicy.shortcutColumns(260))
+  assertEquals(4,LayoutPolicy.shortcutColumns(680,compact=true))
+  assertEquals(2,LayoutPolicy.quotaColumns(280))
+  assertEquals(1,LayoutPolicy.quotaColumns(280,1.5f))
+ }
  @Test fun compact(){assertEquals(LayoutPlan(0),LayoutPolicy.plan(359))}
  @Test fun medium(){assertEquals(LayoutPlan(192),LayoutPolicy.plan(600))}
  @Test fun tablet(){assertEquals(LayoutPlan(240),LayoutPolicy.plan(840))}
